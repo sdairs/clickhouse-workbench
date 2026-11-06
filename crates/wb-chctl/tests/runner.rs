@@ -46,22 +46,28 @@ fn pid_alive(pid: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Waits (up to 2 s) for `path` to hold a pid.
+/// Waits for `path` to hold a pid. The 30 s deadline only turns a hang into a failure.
 async fn read_pid(path: &Path) -> String {
-    for _ in 0..200 {
-        if let Ok(s) = std::fs::read_to_string(path)
-            && !s.trim().is_empty()
-        {
-            return s;
+    for _ in 0..3000 {
+        if let Some(pid) = pid_in(path) {
+            return pid;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     panic!("no pid in {}", path.display());
 }
 
-/// Waits (up to 2 s) for `pid` to be gone; the kill is synchronous but reaping can lag a moment.
+/// The pid in `path`, if one was written.
+fn pid_in(path: &Path) -> Option<String> {
+    std::fs::read_to_string(path)
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+}
+
+/// Waits for `pid` to be gone; the kill is synchronous but reaping can lag a moment. The 30 s
+/// deadline only turns a hang into a failure.
 async fn assert_gone(pid: &str) {
-    for _ in 0..200 {
+    for _ in 0..3000 {
         if !pid_alive(pid) {
             return;
         }
@@ -247,11 +253,13 @@ async fn timeout_kills_the_child() {
         .env("STUB_PIDFILE", pidfile.to_str().unwrap())
         .env("STUB_SLEEP", "10")
         .timeout(Duration::from_millis(200));
-    let t0 = Instant::now();
+    // `Timeout` (not `Ok` after the 10 s sleep) shows the runner didn't wait for the child. It
+    // kills and reaps the child before returning, so the pidfile can't appear afterwards; on a
+    // loaded machine the timeout can land before the child wrote it, and then there is no pid.
     assert!(matches!(r.run(inv).await, Err(ChctlError::Timeout)));
-    assert!(t0.elapsed() < Duration::from_secs(1), "{:?}", t0.elapsed());
-    let pid = read_pid(&pidfile).await;
-    assert_gone(&pid).await;
+    if let Some(pid) = pid_in(&pidfile) {
+        assert_gone(&pid).await;
+    }
     assert_eq!(sink.latest().pop().unwrap().outcome, Outcome::TimedOut);
 }
 
@@ -279,6 +287,24 @@ async fn dropping_the_future_kills_the_child_and_records_cancelled() {
     );
 }
 
+/// Polls `cond` until it holds. A generous deadline only turns a hang into a failure; no
+/// assertion depends on how fast the machine is.
+async fn wait_until(what: &str, mut cond: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !cond() {
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+fn log_starts(log: &Path) -> usize {
+    std::fs::read_to_string(log)
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| l.starts_with("start"))
+        .count()
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn concurrency_is_limited() {
     let (r, sink) = runner_with(RunnerConfig {
@@ -287,24 +313,42 @@ async fn concurrency_is_limited() {
     });
     let dir = tempfile::tempdir().unwrap();
     let log = dir.path().join("log");
-    let log_s = log.to_str().unwrap().to_owned();
-    let t0 = Instant::now();
+    let gate = dir.path().join("gate");
+    let (log_s, gate_s) = (
+        log.to_str().unwrap().to_owned(),
+        gate.to_str().unwrap().to_owned(),
+    );
+    // Each child logs its start, then blocks until the test opens the gate.
     let inv = || {
         Invocation::new(["a"])
             .env("STUB_LOG", &log_s)
-            .env("STUB_SLEEP", "0.3")
+            .env("STUB_GATE", &gate_s)
+    };
+    let mut gate_opened = None;
+    let controller = async {
+        wait_until("two children to start", || log_starts(&log) == 2).await;
+        // Two hold the permits; the other three never got one.
+        let outcomes: Vec<_> = sink.latest().into_iter().map(|r| r.outcome).collect();
+        let running = outcomes.iter().filter(|o| **o == Outcome::Running).count();
+        let queued = outcomes.iter().filter(|o| **o == Outcome::Queued).count();
+        assert_eq!((running, queued), (2, 3), "{outcomes:?}");
+        assert_eq!(log_starts(&log), 2);
+        gate_opened = Some((Instant::now(), std::time::SystemTime::now()));
+        std::fs::write(&gate, "").unwrap();
     };
     let results = tokio::join!(
         r.run(inv()),
         r.run(inv()),
         r.run(inv()),
         r.run(inv()),
-        r.run(inv())
+        r.run(inv()),
+        controller
     );
+    let finished = Instant::now();
     for res in [results.0, results.1, results.2, results.3, results.4] {
         res.unwrap();
     }
-    let elapsed = t0.elapsed();
+    let (opened, opened_at) = gate_opened.unwrap();
     let text = std::fs::read_to_string(&log).unwrap();
     let (mut now, mut max) = (0i32, 0i32);
     for line in text.lines() {
@@ -317,31 +361,49 @@ async fn concurrency_is_limited() {
     }
     assert_eq!(text.lines().count(), 10, "{text}");
     assert!(max <= 2, "{max} at once:\n{text}");
-    assert!(elapsed >= Duration::from_millis(850), "{elapsed:?}");
-    // Waiting for a permit is not part of the recorded duration.
-    for rec in sink.latest() {
-        assert!(rec.duration_ms.unwrap() < 800, "{rec:?}");
-    }
     // Every record was queued before it ran.
-    let first_outcomes: Vec<_> = sink
+    let queued_ids: Vec<_> = sink
         .records()
         .iter()
         .filter(|r| r.outcome == Outcome::Queued)
         .map(|r| r.id)
         .collect();
-    assert_eq!(first_outcomes.len(), 5);
+    assert_eq!(queued_ids.len(), 5);
+    // The three that waited started only once the gate let a holder finish, and the wait for a
+    // permit is not part of their recorded duration: it fits inside gate-open..join-return.
+    let window = u64::try_from(finished.duration_since(opened).as_millis()).unwrap();
+    let late: Vec<_> = sink
+        .latest()
+        .into_iter()
+        .filter(|rec| rec.started_at >= opened_at)
+        .collect();
+    assert_eq!(late.len(), 3, "{:?}", sink.latest());
+    for rec in late {
+        assert_eq!(rec.outcome, Outcome::Ok);
+        assert!(rec.duration_ms.unwrap() <= window, "{rec:?} > {window} ms");
+    }
 }
 
 #[tokio::test]
 async fn a_background_child_holding_the_pipes_does_not_block() {
     let (r, _) = runner();
+    let dir = tempfile::tempdir().unwrap();
+    let orphan_pidfile = dir.path().join("orphan");
+    // The orphan holds stdout/stderr far longer than any test run; the runner must return
+    // while it is still alive, which no machine load can fake.
     let inv = Invocation::new(["local", "clickhouse", "start"])
         .env("STUB_STDOUT", "{\"ok\":true}")
-        .env("STUB_ORPHAN", "3");
-    let t0 = Instant::now();
+        .env("STUB_ORPHAN", "300")
+        .env("STUB_ORPHAN_PIDFILE", orphan_pidfile.to_str().unwrap());
     let out = r.run(inv).await.unwrap();
-    assert!(t0.elapsed() < Duration::from_secs(1), "{:?}", t0.elapsed());
+    let orphan = read_pid(&orphan_pidfile).await;
+    let still_holding = pid_alive(&orphan);
+    let _ = std::process::Command::new("kill")
+        .arg(orphan.trim())
+        .status();
+    assert!(still_holding, "the orphan exited before the run returned");
     assert_eq!(out.stdout, "{\"ok\":true}");
+    assert_gone(&orphan).await;
 }
 
 // ---- env and secrets -------------------------------------------------------------------------

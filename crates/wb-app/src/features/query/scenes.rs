@@ -51,6 +51,7 @@ pub(super) fn behind(s: &mut AppState, target: &str, text: &str) -> TabId {
     t.set_text(text);
     t.edit.focused = true;
     t.database = Some("analytics".into());
+    crate::features::schema::scenes::prime_catalog(s);
     id
 }
 

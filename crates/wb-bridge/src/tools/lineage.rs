@@ -1,5 +1,5 @@
 //! `get_lineage_summary`: node counts, sources, MVs (from → to) and targets, at most 300 nodes,
-//! through the app's provider (which answers `not_available` until WB-035's fetch lands).
+//! through the app's provider (which summarises WB-035's cached graph, FU-06).
 
 use serde_json::json;
 

@@ -39,6 +39,7 @@ fn tab(s: &mut AppState, sql: &str) -> TabId {
     t.set_text(sql);
     t.database = Some("analytics".into());
     t.edit.focused = false;
+    crate::features::schema::scenes::prime_catalog(s);
     id
 }
 

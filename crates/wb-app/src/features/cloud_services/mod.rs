@@ -18,9 +18,9 @@
 //! `cloud_services/page/endpoint/<protocol>` (`…/copy-host`, `…/copy-user`, `…/copy-url`),
 //! `cloud_services/page/ip/<i>`, `cloud_services/page/command/copy`, `cloud_services/page/gone/close`.
 //!
-//! Collapse state is kept for the session only: persisting it needs a `FileKind` or a
-//! feature-section hook in `workspace.json` (WB-007), which this issue does not own (recorded as
-//! drift in the issue file).
+//! Collapsed org sections (their ClickHouse and Postgres rows alike) are saved in
+//! `workspace.json` under `extra.cloud_services` ([`save_to`], [`restore`]; FU-06), the way
+//! `local_servers` keeps `extra.local_servers`. Toggling a section saves at once.
 
 pub mod inspector;
 pub mod orgs;
@@ -34,7 +34,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use rune::Tx;
+use serde::{Deserialize, Serialize};
 use wb_core::TargetId;
+use wb_core::persist::WorkspaceFile;
 
 use crate::action::Action;
 use crate::feature::{Feature, Selection, SidebarSpec, TabSpec};
@@ -120,6 +122,47 @@ impl State {
     pub fn changed(&mut self) {
         self.generation += 1;
     }
+}
+
+/// The `workspace.json` `extra` key for this feature's saved state.
+pub const EXTRA_KEY: &str = "cloud_services";
+
+/// What `workspace.json` keeps: the collapsed org sections, by org id.
+#[derive(Default, Serialize, Deserialize)]
+struct Saved {
+    #[serde(default)]
+    collapsed: BTreeSet<String>,
+}
+
+/// Restores the collapsed sections from `ws.extra` (`persist::start`).
+pub fn restore(s: &mut AppState, ws: &WorkspaceFile) {
+    if let Some(v) = ws
+        .extra
+        .get(EXTRA_KEY)
+        .and_then(|v| serde_json::from_value::<Saved>(v.clone()).ok())
+    {
+        s.cloud_services.collapsed = v.collapsed;
+    }
+}
+
+/// Writes the collapsed sections into `ws.extra` (`persist::save_workspace`).
+pub fn save_to(st: &State, ws: &mut WorkspaceFile) {
+    let saved = Saved {
+        collapsed: st.collapsed.clone(),
+    };
+    if let Ok(v) = serde_json::to_value(&saved) {
+        ws.extra.insert(EXTRA_KEY.to_owned(), v);
+    }
+}
+
+/// Collapses or expands `org`'s section, and saves.
+pub fn toggle_collapsed(s: &mut AppState, org: &str) {
+    let c = &mut s.cloud_services.collapsed;
+    if !c.remove(org) {
+        c.insert(org.to_owned());
+    }
+    s.cloud_services.changed();
+    crate::persist::save_workspace(s);
 }
 
 fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {

@@ -7,10 +7,12 @@
 #   STUB_ARGS_DUMP   write argv, one per line, to this file
 #   STUB_STDIN_DUMP  copy stdin to this file
 #   STUB_SLEEP       seconds to sleep (exec'd, so the pid stays the same)
+#   STUB_GATE        wait until this file exists (the test opens the gate; no wall-clock margin)
 #   STUB_STDOUT      printed to stdout;  STUB_STDOUT_FILE  copied to stdout
 #   STUB_STDERR      printed to stderr;  STUB_STDERR_FILE  copied to stderr
 #   STUB_LINES       N: print "line 1".."line N" with a short pause between
 #   STUB_ORPHAN      seconds a background child holds stdout/stderr open after this exits
+#   STUB_ORPHAN_PIDFILE  write that background child's pid
 #   STUB_SIGNAL      kill itself with this signal
 #   STUB_EXIT        exit code (default 0)
 if [ "$1" = "--version" ]; then
@@ -34,6 +36,11 @@ fi
 [ -n "$STUB_STDOUT_FILE" ] && cat "$STUB_STDOUT_FILE"
 [ -n "$STUB_STDERR" ] && printf '%s' "$STUB_STDERR" >&2
 [ -n "$STUB_STDERR_FILE" ] && cat "$STUB_STDERR_FILE" >&2
+if [ -n "$STUB_GATE" ]; then
+    while [ ! -e "$STUB_GATE" ]; do
+        sleep 0.01
+    done
+fi
 if [ -n "$STUB_SLEEP" ]; then
     if [ -n "$STUB_LOG" ]; then
         sleep "$STUB_SLEEP"
@@ -41,7 +48,10 @@ if [ -n "$STUB_SLEEP" ]; then
         exec sleep "$STUB_SLEEP"
     fi
 fi
-[ -n "$STUB_ORPHAN" ] && sleep "$STUB_ORPHAN" &
+if [ -n "$STUB_ORPHAN" ]; then
+    sleep "$STUB_ORPHAN" &
+    [ -n "$STUB_ORPHAN_PIDFILE" ] && echo "$!" > "$STUB_ORPHAN_PIDFILE"
+fi
 [ -n "$STUB_LOG" ] && echo "end $$" >> "$STUB_LOG"
 [ -n "$STUB_SIGNAL" ] && kill -"$STUB_SIGNAL" $$
 exit "${STUB_EXIT:-0}"

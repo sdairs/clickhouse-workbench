@@ -112,6 +112,32 @@ pub fn behind(s: &mut AppState) -> TargetId {
     target
 }
 
+/// Lands the captured database list for the active query tab's target (when it is a running
+/// ClickHouse target), as `poll` would after the load: other features' scenes with a query tab
+/// (`query-*`, `results-*`) show a real tree instead of "Loading…", since headless runs have no
+/// runtime to load on (FU-06).
+pub fn prime_catalog(s: &mut AppState) {
+    let Some(tab) = crate::features::query::active(s) else {
+        return;
+    };
+    let Some(target) = s.query.tabs.get(&tab).and_then(|t| t.target.clone()) else {
+        return;
+    };
+    let ready = s.inventory.store.get(&target).is_some_and(|t| {
+        t.kind == wb_core::Engine::ClickHouse
+            && matches!(
+                crate::features::query::run::readiness_of(t),
+                crate::features::query::state::Readiness::Ready { .. }
+            )
+    });
+    if !ready {
+        return;
+    }
+    s.schema.current = Some(target.clone());
+    land_ok(s, &target, Job::Databases, Payload::Databases(databases()));
+    show(s, &target, &[], None);
+}
+
 /// Builds the tree now with `open` rows open and `selected` selected, as `poll` would after the
 /// loads landed.
 fn show(s: &mut AppState, target: &TargetId, open: &[&str], selected: Option<&str>) {
@@ -273,4 +299,45 @@ pub fn generated(db: &str, n: usize) -> DbObjects {
 
 fn fifty_thousand(db: &str) -> DbObjects {
     generated(db, 50_000)
+}
+
+#[cfg(test)]
+mod prime_tests {
+    use rune::{Env, Runtime};
+
+    use crate::state::AppState;
+
+    /// FU-06: no `query-*` / `results-*` scene leaves its Schema pane on "Loading…".
+    #[test]
+    fn query_and_results_scenes_show_a_tree() {
+        let mut checked = 0;
+        for (name, apply) in crate::scenes::SCENES {
+            if !(name.starts_with("query-") || name.starts_with("results-")) {
+                continue;
+            }
+            let mut s = AppState::default();
+            apply(&mut s);
+            let env = Env {
+                system_dark: true,
+                scale: 1.0,
+            };
+            let mut rt = Runtime::new(s, crate::view::view, (1280.0, 800.0), env);
+            rt.poll = Some(crate::shell::poll);
+            rt.frame(0.0);
+            rt.frame(1.0 / 60.0);
+            let els = rt.elements();
+            let Some(pane) = els.iter().find(|e| e.key.as_deref() == Some("schema/pane")) else {
+                continue;
+            };
+            let at = pane.path.clone();
+            let loading = els.iter().filter(|e| e.path.starts_with(&at)).any(|e| {
+                e.key.as_deref() == Some("load/root")
+                    || e.text.as_deref() == Some("Loading…")
+                    || e.label.as_deref() == Some("Loading…")
+            });
+            assert!(!loading, "{name}: the schema pane is still loading");
+            checked += 1;
+        }
+        assert!(checked >= 20, "only {checked} scenes show a schema pane");
+    }
 }
