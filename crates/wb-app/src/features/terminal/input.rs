@@ -122,10 +122,13 @@ fn set_focus(v: &mut TermView, focused: bool) {
 /// The view's `on_key`.
 pub fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let meta = s.terminal.option_as_meta;
-    let Some(v) = s.terminal.view.as_mut() else {
+    let Some(v) = s.terminal.view_mut() else {
         return false;
     };
     set_focus(v, true);
+    if let Some(taken) = super::dock::terminal_chord(s, ev, tx) {
+        return taken;
+    }
     if reserved(ev) {
         return false;
     }
@@ -142,7 +145,7 @@ pub fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(k) = convert(ev, tx.key_base(), meta) else {
         return false;
     };
-    let Some(v) = s.terminal.view.as_mut() else {
+    let Some(v) = s.terminal.view_mut() else {
         return false;
     };
     let k = KeyInput {
@@ -164,13 +167,21 @@ pub fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
 /// The view's `on_physical_input`: the navigation keys, before Rune's focus routing.
 pub fn on_physical(s: &mut AppState, ev: &PhysicalInput, _tx: &mut Tx) -> bool {
-    let Some(v) = s.terminal.view.as_mut() else {
+    let Some(v) = s.terminal.view_mut() else {
         return false;
     };
     match *ev {
         PhysicalInput::FocusLost => {
             set_focus(v, false);
             v.gesture = None;
+            super::links::clear_hover(s);
+            false
+        }
+        PhysicalInput::Modifiers(m) => {
+            // ⌘ released: the hover goes (the links poll commits it).
+            if !m.cmd {
+                super::links::clear_hover(s);
+            }
             false
         }
         PhysicalInput::Key {
@@ -236,7 +247,7 @@ fn report(v: &mut TermView, kind: MouseKind, at: (u16, u16), m: Mods) {
 /// The view's `on_drag`: selection (cells, words on a double click, lines on a triple, a block
 /// with ⌥, extend with ⇧), or mouse reports when the application asked for them (⇧ bypasses).
 pub fn on_drag(s: &mut AppState, d: &mut Drag, tx: &mut Tx) {
-    let Some(v) = s.terminal.view.as_mut() else {
+    let Some(v) = s.terminal.view_mut() else {
         return;
     };
     let m = metrics::current();
@@ -246,6 +257,19 @@ pub fn on_drag(s: &mut AppState, d: &mut Drag, tx: &mut Tx) {
     match d.phase {
         Phase::Down => {
             set_focus(v, true);
+            // ⌘-click opens a link; a plain click never does (it may be the app's mouse).
+            if mods.cmd
+                && let Some(span) = super::links::link_at(s, at.1, at.0)
+            {
+                if let Some(v) = s.terminal.view_mut() {
+                    v.gesture = None;
+                }
+                super::links::open(s, &span, tx);
+                return;
+            }
+            let Some(v) = s.terminal.view_mut() else {
+                return;
+            };
             if reporting(v, mods.shift) {
                 report(v, MouseKind::Press(MouseButton::Left), at, mods);
                 v.gesture = Some(Gesture::Report { last: at });
@@ -311,23 +335,26 @@ pub fn on_drag(s: &mut AppState, d: &mut Drag, tx: &mut Tx) {
     }
 }
 
-/// Motion with no button held, for mode 1003.
+/// Motion with no button held: mode 1003 reports, and with ⌘ held the link under the pointer
+/// is underlined (`terminal/link-hover`). Commits only when the hovered link changes.
 pub fn on_pointer_move(s: &mut AppState, p: PointerEvent, tx: &mut Tx) {
-    let Some(v) = s.terminal.view.as_mut() else {
+    let Some(v) = s.terminal.view_mut() else {
         return;
     };
-    if v.snap.modes.mouse != MouseMode::Motion || v.gesture.is_some() {
-        tx.live_only();
-        return;
-    }
     let at = cell(v, metrics::current(), p.x, p.y);
-    report(v, MouseKind::Move(None), at, tx.mods());
-    tx.live_only();
+    if v.snap.modes.mouse == MouseMode::Motion && v.gesture.is_none() {
+        report(v, MouseKind::Move(None), at, tx.mods());
+    }
+    let cmd = tx.mods().cmd;
+    // With ⌘ held a press may open a link in this same frame: never downgrade its commit.
+    if !super::links::hover(s, at.1, at.0, cmd) && !cmd {
+        tx.live_only();
+    }
 }
 
 /// Right-click: reported to an application that asked for the mouse, else the context menu.
 pub fn on_secondary(s: &mut AppState, p: PointerEvent, tx: &mut Tx) {
-    let Some(v) = s.terminal.view.as_mut() else {
+    let Some(v) = s.terminal.view_mut() else {
         return;
     };
     let mods = tx.mods();
@@ -346,7 +373,7 @@ pub fn on_secondary(s: &mut AppState, p: PointerEvent, tx: &mut Tx) {
 /// The wheel: whole lines (fractions accumulate). Reported to an application that asked for
 /// the mouse, arrows in an alt screen with 1007, else the viewport scrolls the history.
 pub fn on_wheel(s: &mut AppState, e: rune::WheelEvent, _tx: &mut Tx) -> bool {
-    let Some(v) = s.terminal.view.as_mut() else {
+    let Some(v) = s.terminal.view_mut() else {
         return false;
     };
     let m = metrics::current();
@@ -379,7 +406,7 @@ pub fn on_wheel(s: &mut AppState, e: rune::WheelEvent, _tx: &mut Tx) -> bool {
 
 /// The view's laid-out size decides the grid's columns and rows (a replay keeps its own).
 pub fn on_layout(s: &mut AppState, r: [f32; 4], _tx: &mut Tx) {
-    let Some(v) = s.terminal.view.as_mut() else {
+    let Some(v) = s.terminal.view_mut() else {
         return;
     };
     let m = metrics::current();
@@ -401,8 +428,7 @@ pub fn on_layout(s: &mut AppState, r: [f32; 4], _tx: &mut Tx) {
 pub fn copy(s: &mut AppState, tx: &mut Tx) {
     if let Some(text) = s
         .terminal
-        .view
-        .as_ref()
+        .view()
         .and_then(|v| v.session.with_backend(|b| b.selection_text()))
         .filter(|t| !t.is_empty())
     {
@@ -413,7 +439,7 @@ pub fn copy(s: &mut AppState, tx: &mut Tx) {
 /// ⌘V: the clipboard's text, bracketed when the application set mode 2004.
 pub fn paste(tx: &mut Tx) {
     tx.read_clipboard(|s: &mut AppState, content, _| {
-        if let Some(v) = s.terminal.view.as_mut()
+        if let Some(v) = s.terminal.view_mut()
             && !content.text().is_empty()
         {
             let bytes = enc::paste(content.text(), &v.snap.modes);
@@ -424,7 +450,7 @@ pub fn paste(tx: &mut Tx) {
 
 /// ⌘A: the whole buffer, history included.
 pub fn select_all(s: &mut AppState) {
-    if let Some(v) = s.terminal.view.as_mut() {
+    if let Some(v) = s.terminal.view_mut() {
         let (cols, rows) = (v.snap.size.cols, v.snap.size.rows);
         let sel = Selection::new(
             SelKind::Lines,
@@ -438,7 +464,7 @@ pub fn select_all(s: &mut AppState) {
 /// Clear: the screen (and the shell asked to redraw its prompt); with `scrollback`, only
 /// the history.
 pub fn clear(s: &mut AppState, scrollback: bool) {
-    let Some(v) = s.terminal.view.as_mut() else {
+    let Some(v) = s.terminal.view_mut() else {
         return;
     };
     v.session.with_backend(|b| {

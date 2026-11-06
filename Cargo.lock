@@ -4661,6 +4661,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "toml",
  "uuid",
  "wb-bridge",
  "wb-chctl",

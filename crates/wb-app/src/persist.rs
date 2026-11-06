@@ -226,6 +226,7 @@ pub fn start(s: &mut AppState, store: Arc<dyn RawStore>) {
     }
     crate::features::projects::restore(s, &workspace.value);
     crate::features::local_servers::restore(s, &workspace.value);
+    crate::features::terminal::persist::restore(s, &workspace.value, &p.settings);
     p.workspace = workspace.value;
     p.saved = s.shell.generation;
     p.seen = s.shell.generation;
@@ -253,6 +254,7 @@ pub fn save_workspace(s: &mut AppState) {
     let snap = ShellState::snapshot(s);
     s.projects.projects.save_to(&mut s.store.workspace);
     crate::features::local_servers::save_to(&s.local_servers, &mut s.store.workspace);
+    crate::features::terminal::persist::save_to(&s.terminal, &mut s.store.workspace);
     let p = &mut s.store;
     match serde_json::to_value(&snap) {
         Ok(v) => p.workspace.shell = v,

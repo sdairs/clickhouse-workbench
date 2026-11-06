@@ -24,8 +24,10 @@ harnesses; links and find make terminal output something you can act on.
 
 ## Behaviour
 
-**Tabs.** The dock's tab strip (owned by WB-003) lists each terminal session after the fixed Command log and Jobs
-tabs: `[Terminal: claude ●] [zsh] [Command log] [Jobs 2]`. A tab shows its title, a dot for activity while
+**Tabs.** The dock's row (owned by WB-003) has one **Terminal** item after Command log and Jobs (with a `●` badge
+when a tab off screen has news); the item holds its own tab strip, one tab per session: `[claude · acme ✕] [● zsh]
+[Login shell · acme ✕ 1] [+] [▾]`. (WB-003's `DockItem` has only a title and a badge, so close buttons, drag, rename
+and `+` live in the terminal's strip, as in VS Code's terminal panel.) A tab shows its title, a dot for activity while
 unfocused (output since last viewed), a bell badge (BEL/OSC 9), and an exit marker (`✓` code 0, `✕ n` otherwise).
 Title = sanitised OSC 0/2 title (control chars dropped, 80 chars max), else `<profile> · <cwd basename>`.
 Tabs reorder by drag and rename by double-click (user names win over OSC titles).
@@ -47,7 +49,7 @@ the user's PATH and env even when the app was launched from Finder; `wb_term::sh
 that env once (2 s timeout, falling back to the app's env plus `/opt/homebrew/bin:/usr/local/bin`) for other
 users such as WB-045's detection.
 
-**Links.** Three kinds, detected per visible row on snapshot (and in find results): OSC 8 hyperlinks (from the
+**Links.** Three kinds, detected on the row under the pointer while ⌘ is held: OSC 8 hyperlinks (from the
 cell's link id), URLs (`https?://` and `file://`, trailing punctuation trimmed), and file paths with optional
 `:line[:col]` resolved against the session cwd (absolute, `./`, `../`, `~/`, or relative segments that exist on
 disk — existence is checked off the UI thread with `rune::Latest`, cached per cwd). Hovering with ⌘ held underlines
@@ -67,7 +69,9 @@ until the next query change or ↩.
 **Close confirmation.** Closing a tab, ⌘W, or quitting the app checks each session: *running* when the PTY's
 foreground process group isn't the session's top-level shell (`Pty::foreground_process_group`), or when the
 session is an agent profile whose process is alive. Running sessions get a `Dialog`: "Terminate claude in
-‘claude · acme’?" with Terminate (destructive) and Cancel; quitting lists all running sessions in one dialog.
+‘claude · acme’?" with Terminate (destructive) and Cancel; quitting lists all running sessions in one dialog. Rune's `App::on_close` can't veto a close, so the confirmed
+quit is the palette's "Quit Workbench" (`terminal.quit`); ⌘Q and the window's close button still quit at once,
+hanging every session up.
 Terminate = `Pty::hangup` (SIGHUP to the group, SIGKILL after 2 s). Idle shells close without asking.
 
 **Persistence.** `workspace.json` (WB-007) stores the tab list: profile id, title (if renamed), cwd, order, and
@@ -86,7 +90,7 @@ No chctl commands. Types (in `wb-app/src/features/terminal/`, except where noted
 ```rust
 pub struct SessionId(pub Uuid);
 pub struct TerminalSession { pub id: SessionId, pub profile: ProfileId, pub title: Title, pub cwd: PathBuf,
-                             pub state: SessionState, pub pty: Option<wb_term::Pty>, pub started_at: SystemTime }
+                             pub state: SessionState, pub view: Option<TermView> /* owns the Pty */, pub started_at: SystemTime }
 pub enum SessionState { Dormant, Starting, Running, Exited { code: Option<i32>, at: SystemTime }, SpawnFailed(String) }
 pub struct ProfileRegistry { /* built-ins + settings + registered (WB-045) */ }
 impl ProfileRegistry { pub fn register(&mut self, p: TerminalProfile); pub fn list(&self) -> &[TerminalProfile]; }
@@ -94,7 +98,8 @@ pub struct PersistedTab { pub profile: ProfileId, pub cwd: PathBuf, pub title: O
 // wb-term
 pub mod links { pub fn detect(row_text: &str, cells: &[Cell], links: &[Arc<str>]) -> Vec<LinkSpan>;
                 pub enum LinkTarget { Url(String), File { path: String, line: Option<u32>, col: Option<u32> } } }
-pub mod shell_env { pub fn login_env(timeout: Duration) -> Vec<(String, String)>; }
+pub mod shell_env { pub fn login_env(timeout: Duration) -> Vec<(String, String)>; pub fn cached() -> &'static [(String, String)]; }
+impl SearchQuery { pub fn error(&self) -> Option<String>; }  // the find bar's inline regex error
 ```
 
 ## UI
@@ -144,3 +149,16 @@ windows; persisting scrollback or reattaching to processes after restart (would 
   the pinned version; fallback: `libc::tcgetpgrp` on the master fd.
 - `login_env` runs `$SHELL -l -i -c 'env -0'` (Zed does the same to recover a Finder-launched app's PATH). Some
   shells print banners on `-i`; parse only after a sentinel line. WB-050 may reuse it to locate chctl.
+
+## Log
+
+
+- 2026-11-06 — merged. Landed: wb-term `links.rs` (detect/resolve) and `shell_env.rs` (login env with a sentinel and a
+  timeout fallback), `SearchQuery::error`, find tests over 10 000 lines; the terminal dock — one "Terminal" dock item
+  holding its own tab strip (activity dot, bell, exit marker, close, drag, rename, `+`, profile menu), profiles
+  (built-ins, `/etc/shells`, `settings.toml`), cwd from the selected local target's project, then the active project,
+  then `$HOME`, ⌘-click links, ⌘F find on a worker (1000+ cap), close confirmation by foreground process group, tabs
+  saved in `workspace.json` and restored dormant, focus-scoped chords, 6 actions and 7 scenes. Doc drift fixed here:
+  WB-003's `DockItem` has only a title and a badge, so the strip lives inside the item; Rune's `on_close` can't veto,
+  so the confirmed quit is the "Quit Workbench" action and ⌘Q still quits at once; `TerminalSession.view` owns the
+  Pty. Verifier passed round 1.

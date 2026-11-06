@@ -119,6 +119,19 @@ pub struct SearchQuery {
     pub regex: bool,
 }
 
+impl SearchQuery {
+    /// Why the query can't run (an invalid regular expression); `None` when it can. A literal
+    /// query always can.
+    pub fn error(&self) -> Option<String> {
+        if !self.regex || self.text.is_empty() {
+            return None;
+        }
+        regex_automata::meta::Regex::new(&self.text)
+            .err()
+            .map(|e| e.to_string())
+    }
+}
+
 /// One find hit, both ends inclusive. Matches span soft-wrapped lines but never hard breaks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Match {
@@ -154,5 +167,18 @@ mod tests {
         assert!(b.contains(BufPoint::new(1, 4), 80));
         let sel = Selection::new(SelKind::Cells, BufPoint::new(2, 0), BufPoint::new(-1, 4));
         assert_eq!(sel.ordered().0, BufPoint::new(-1, 4));
+    }
+
+    #[test]
+    fn only_a_bad_regex_is_an_error() {
+        let q = |text: &str, regex| SearchQuery {
+            text: text.to_owned(),
+            case_sensitive: false,
+            regex,
+        };
+        assert!(q("a(b", true).error().is_some());
+        assert!(q("a(b", false).error().is_none());
+        assert!(q(r"line \d+", true).error().is_none());
+        assert!(q("", true).error().is_none());
     }
 }

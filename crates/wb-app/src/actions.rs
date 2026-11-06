@@ -67,6 +67,12 @@ pub static ACTIONS: &[&Action] = &[
     &shell::TOGGLE_DOCK,
     &shell::TOGGLE_INSPECTOR,
     &shell::TOGGLE_SIDEBAR,
+    &crate::features::terminal::CLEAR,
+    &crate::features::terminal::CLEAR_SCROLLBACK,
+    &crate::features::terminal::CLOSE,
+    &crate::features::terminal::FIND,
+    &crate::features::terminal::NEW,
+    &crate::features::terminal::QUIT,
     &crate::features::versions::OPEN,
 ];
 

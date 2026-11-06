@@ -42,7 +42,7 @@ fn at(rt: &Runtime<AppState>, col: u16, row: u16) -> (f32, f32) {
     let (cx, cy) = rt
         .find("terminal/grid")
         .unwrap_or_else(|| panic!("no terminal/grid"));
-    let v = rt.state.terminal.view.as_ref().expect("a view");
+    let v = rt.state.terminal.view().expect("a view");
     let m = metrics::current();
     let (gw, gh) = (
         v.snap.size.cols as f32 * m.cell_w,
@@ -64,7 +64,7 @@ fn focus(rt: &mut Runtime<AppState>) {
 }
 
 fn sent_take(rt: &mut Runtime<AppState>) -> Vec<u8> {
-    let v = rt.state.terminal.view.as_mut().expect("a view");
+    let v = rt.state.terminal.view_mut().expect("a view");
     let out = v.sent().to_vec();
     if let super::Output::Capture(b) = &mut v.out {
         b.clear();
@@ -84,7 +84,7 @@ fn text(t: &str) -> Key {
 }
 
 fn feed(rt: &mut Runtime<AppState>, bytes: &[u8]) {
-    rt.state.terminal.view.as_ref().expect("a view").feed(bytes);
+    rt.state.terminal.view().expect("a view").feed(bytes);
     settle(rt);
 }
 
@@ -174,12 +174,7 @@ fn drag_selects_and_cmd_c_copies_the_text() {
     rt.frame(DT);
     rt.pointer_up(x1, y1);
     settle(&mut rt);
-    let sel = rt
-        .state
-        .terminal
-        .view
-        .as_ref()
-        .and_then(|v| v.snap.selection);
+    let sel = rt.state.terminal.view().and_then(|v| v.snap.selection);
     assert!(sel.is_some(), "no selection after a drag");
     assert!(rt.find("terminal/selection").is_some());
     rt.copy_request = None;
@@ -215,8 +210,7 @@ fn a_reporting_application_gets_the_click_instead_of_a_selection() {
     assert!(
         rt.state
             .terminal
-            .view
-            .as_ref()
+            .view()
             .is_some_and(|v| v.snap.selection.is_none())
     );
 }
@@ -232,8 +226,7 @@ fn the_wheel_scrolls_history_and_typing_snaps_back() {
     let offset = |rt: &Runtime<AppState>| {
         rt.state
             .terminal
-            .view
-            .as_ref()
+            .view()
             .map_or(0, |v| v.snap.display_offset)
     };
     assert_eq!(offset(&rt), 0);
@@ -247,13 +240,7 @@ fn the_wheel_scrolls_history_and_typing_snaps_back() {
     assert_eq!(offset(&rt), 2);
     assert!(sent_take(&mut rt).is_empty());
     // New output doesn't move a scrolled-up viewport: the same lines stay in view.
-    let top = |rt: &Runtime<AppState>| {
-        rt.state
-            .terminal
-            .view
-            .as_ref()
-            .map(|v| v.snap.rows[0].text())
-    };
+    let top = |rt: &Runtime<AppState>| rt.state.terminal.view().map(|v| v.snap.rows[0].text());
     let shown = top(&rt);
     feed(&mut rt, b"more\r\n");
     assert_eq!(top(&rt), shown);
@@ -304,18 +291,17 @@ fn a_one_character_echo_rebuilds_exactly_one_row() {
     let row = rt
         .state
         .terminal
-        .view
-        .as_ref()
+        .view()
         .map(|v| v.snap.rows[2].text())
         .unwrap_or_default();
     assert_eq!(row, "user@devbox:~/acme$ l");
     // A cursor that only moves commits nothing and rebuilds nothing.
     let before = row_builds();
-    let v = rt.state.terminal.view.as_mut().expect("a view");
+    let v = rt.state.terminal.view_mut().expect("a view");
     v.feed(b"\x1b[D");
     let mut changed = true;
     rt.update(|s, tx| {
-        changed = s.terminal.view.as_mut().is_some_and(|v| v.poll(tx));
+        changed = s.terminal.view_mut().is_some_and(|v| v.poll(tx));
     });
     settle(&mut rt);
     assert!(!changed, "a cursor move asked for a commit");
@@ -324,8 +310,7 @@ fn a_one_character_echo_rebuilds_exactly_one_row() {
     let rect = rt
         .state
         .terminal
-        .view
-        .as_ref()
+        .view()
         .map(|v| v.cursor.get())
         .unwrap_or_default();
     assert_eq!(rect[0], 20.0 * m.cell_w);
@@ -351,17 +336,17 @@ fn every_row_is_labelled_with_its_text() {
 #[test]
 fn the_layout_sizes_a_live_grid_but_a_replay_keeps_its_size() {
     let mut rt = runtime(scenes::shell_prompt);
-    let v = rt.state.terminal.view.as_ref().expect("a view");
+    let v = rt.state.terminal.view().expect("a view");
     assert_eq!((v.size.cols, v.size.rows), (70, 4));
     rt.update(|s, _| {
-        if let Some(v) = s.terminal.view.as_mut() {
+        if let Some(v) = s.terminal.view_mut() {
             v.fixed = false;
         }
         s.shell.dock.height = 300.0;
     });
     settle(&mut rt);
     let m = metrics::current();
-    let v = rt.state.terminal.view.as_ref().expect("a view");
+    let v = rt.state.terminal.view().expect("a view");
     let (w, h) = rt
         .presented("terminal/view")
         .map(|p| (p.0[2], p.0[3]))
@@ -400,8 +385,8 @@ fn the_empty_dock_offers_a_shell_and_an_exit_keeps_the_grid() {
     let rt = runtime(scenes::exited);
     assert!(rt.find("terminal/exited").is_some());
     assert!(rt.find("terminal/row/0").is_some());
-    let items = (super::FEATURE.dock.as_ref().expect("dock").items)(&rt.state);
-    assert_eq!(items[0].badge.as_deref(), Some("✕ 1"));
+    let tab = rt.state.terminal.active_session().expect("a session");
+    assert_eq!(tab.exit_marker().as_deref(), Some("✕ 1"));
 }
 
 /// FU-03: a live session's PTY reader wakes the UI through `Services::waker()`, so a session
@@ -448,8 +433,7 @@ fn a_live_session_wakes_through_the_services_waker_not_a_16_ms_poll() {
     let printed = |rt: &Runtime<AppState>| {
         rt.state
             .terminal
-            .view
-            .as_ref()
+            .view()
             .is_some_and(|v| v.snap.text().contains("ready"))
     };
     while !printed(&rt) {
@@ -457,7 +441,7 @@ fn a_live_session_wakes_through_the_services_waker_not_a_16_ms_poll() {
         rt.frame(0.0);
         std::thread::sleep(Duration::from_millis(5));
     }
-    let v = rt.state.terminal.view.as_ref().expect("a view");
+    let v = rt.state.terminal.view().expect("a view");
     assert!(v.is_live() && v.woken);
     // Holding the logical clock while the shell sleeps: nothing asks for a frame soon.
     let soon = |rt: &Runtime<AppState>| rt.wake_deadline().is_some_and(|d| d - rt.clock < 0.05);
@@ -517,7 +501,7 @@ fn flood() {
     };
     let run = |v: super::TermView| {
         let mut s = AppState::default();
-        s.terminal.view = Some(v);
+        s.terminal.show_view(v);
         super::open_dock(&mut s);
         s.shell.dock.height = 1120.0;
         let env = Env {
@@ -541,13 +525,7 @@ fn flood() {
     let start = Instant::now();
     let mut rt = run(spawn(format!("cat {}", file.display())));
     let mut frames = Vec::new();
-    while rt
-        .state
-        .terminal
-        .view
-        .as_ref()
-        .is_some_and(|v| v.exit.is_none())
-    {
+    while rt.state.terminal.view().is_some_and(|v| v.exit.is_none()) {
         let t = Instant::now();
         rt.frame(1.0 / 120.0);
         frames.push(t.elapsed().as_secs_f64() * 1000.0);
@@ -589,21 +567,13 @@ fn flood() {
         let seen = rt2
             .state
             .terminal
-            .view
-            .as_ref()
+            .view()
             .is_some_and(|v| v.session.has_unseen_output());
         if seen {
             last_output = Instant::now();
         }
         rt2.frame(1.0 / 120.0);
-        if rt2
-            .state
-            .terminal
-            .view
-            .as_ref()
-            .is_some_and(|v| v.exit.is_some())
-            && !seen
-        {
+        if rt2.state.terminal.view().is_some_and(|v| v.exit.is_some()) && !seen {
             break;
         }
         std::thread::sleep(Duration::from_millis(2));

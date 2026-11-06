@@ -88,3 +88,66 @@ fn the_exited_and_empty_states() {
     assert_eq!(rows.lines().count(), 11);
     assert!(rows.starts_with("┌──────────┬"));
 }
+
+/// WB-042: restored after a restart, the agent's tab is dormant with Start (no process, no
+/// grid), and the shell's tab is listed beside it.
+#[test]
+fn the_dormant_agent_scene_waits_for_start() {
+    let els = tree("dock-dormant-agent");
+    let keys: Vec<&str> = els.iter().filter_map(|e| e["key"].as_str()).collect();
+    let tabs: Vec<&str> = keys
+        .iter()
+        .copied()
+        .filter(|k| {
+            k.strip_prefix("terminal/tab/")
+                .is_some_and(|rest| !rest.contains('/'))
+        })
+        .collect();
+    assert_eq!(tabs.len(), 2, "{tabs:?}");
+    assert!(keys.contains(&"terminal/dormant"), "{keys:?}");
+    assert!(
+        keys.iter()
+            .any(|k| k.starts_with("terminal/dormant/") && k.ends_with("/start")),
+        "no Start button"
+    );
+    assert!(
+        !keys.contains(&"terminal/view"),
+        "a dormant agent has a grid"
+    );
+}
+
+/// WB-042: the dock scenes render their parts.
+#[test]
+fn the_dock_scenes_show_their_states() {
+    for (scene, key) in [
+        ("dock-terminal-tabs", "terminal/tabs"),
+        ("dock-new-menu", "terminal/new-menu/list"),
+        ("dock-find", "terminal/find/highlights"),
+        ("dock-link-hover", "terminal/link-hover"),
+        ("dock-close-confirm", "terminal/close-dialog"),
+        ("dock-spawn-failed", "terminal/spawn-failed"),
+    ] {
+        let els = tree(scene);
+        assert!(
+            els.iter().any(|e| e["key"].as_str() == Some(key)),
+            "{scene}: no {key}"
+        );
+    }
+    let els = tree("dock-find");
+    let count = els
+        .iter()
+        .find(|e| e["key"].as_str() == Some("terminal/find/count"))
+        .and_then(|e| e["label"].as_str())
+        .unwrap_or_default();
+    assert_eq!(count, "2 of 3");
+    let els = tree("dock-link-hover");
+    let help = els
+        .iter()
+        .find(|e| e["key"].as_str() == Some("terminal/link-hover"))
+        .map(|e| e.to_string())
+        .unwrap_or_default();
+    assert!(
+        help.contains("https://console.example.com/services"),
+        "{help}"
+    );
+}

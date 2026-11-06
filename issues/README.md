@@ -75,7 +75,7 @@ Size: **S** ≤ half a day of agent work, **M** ≤ a day, **L** more (split it 
 | --- | --- | --- | --- | --- | --- |
 | [WB-041-A](WB-041-terminal-core.md) | Terminal core crate: PTY, `VtBackend`, alacritty impl, input encoding | wb-term | M | 001 | done |
 | [WB-041-B](WB-041-terminal-core.md) | Terminal view: memoized cell-grid renderer, selection, scrollback | wb-app | M | 003, 041-A | done |
-| [WB-042](WB-042-terminal-dock.md) | Terminal dock: tabs, cwd, profiles, links | wb-term, wb-app | M | 041-B | todo |
+| [WB-042](WB-042-terminal-dock.md) | Terminal dock: tabs, cwd, profiles, links | wb-term, wb-app | M | 041-B | done |
 | [WB-043](WB-043-libghostty-spike.md) | Spike: libghostty-vt behind `VtBackend` (feature-gated) | wb-term | M | 041-A | todo |
 | [WB-044](WB-044-context-bridge.md) | Context bridge (MCP over unix socket, `chwb mcp` shim) | wb-bridge, wb-app | L | 006, 025 | todo |
 | [WB-045](WB-045-agent-launcher.md) | Agent launcher profiles (ClickCode, Claude Code, Codex, OpenCode, shell) | wb-core, wb-app | M | 042, 044 | todo |
