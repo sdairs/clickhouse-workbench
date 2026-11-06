@@ -72,6 +72,8 @@ fn tab_with(s: &mut AppState, target: Option<TargetId>, text: &str) -> TabId {
     if let Some(t) = target {
         crate::features::query::target_chip::set_target(s, id, t);
     }
+    // Counted requests are the editor's: keep WB-029's schema side pane (same resolver) closed.
+    crate::features::query::tests::close_side_pane(s, id);
     let t = s.query.tab_mut(id);
     t.set_text(text);
     t.edit.focused = false;

@@ -182,3 +182,16 @@ Table page (WB-033), lineage (WB-035), schema diff (WB-039), editing DDL, `INFOR
 - `system.tables.total_bytes` is cheaper than aggregating `system.parts` but omits uncompressed size and parts;
   the issue spec says `system.parts`, kept here.
 - `SHOW CREATE` text formatting differs by version; show it as returned.
+
+## Log
+
+
+- 2026-11-06 — merged. Landed: the schema browser side pane (registered in WB-025's `side_panes.rs`) — databases,
+  tables, views, MVs and dictionaries with engines, sizes and DDL, filter, insert-name and select-top actions, app
+  queries tagged `/* chwb:<kind> */` on WB-024-b's transport, seven scenes. Verifier round 1 fixes: `mod.rs` back under
+  800 lines (naming helpers moved to `tree.rs`), a placeholder that fits ("Filter"), and a stray
+  `proptest-regressions` file dropped from the commit.
+- 2026-11-06 — merge fix: with FU-03's real resolver on the tip, the schema tree (which loads whenever a query tab's
+  side pane shows Schema, open by default) now sends its four `schema`-tagged queries through the tab's transport, so
+  WB-025's and FU-03's tests that count the editor's requests saw extra ones. The app behaviour is as designed; those
+  test fixtures now close the side pane (`query::tests::close_side_pane`).

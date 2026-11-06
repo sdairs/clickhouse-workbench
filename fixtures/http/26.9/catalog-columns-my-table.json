@@ -1,0 +1,51 @@
+{
+  "server_version": "26.9.1.1312",
+  "case": "catalog-columns-my-table",
+  "note": "Names that need quoting.",
+  "request": {
+    "sql": "/* chwb:schema */ SELECT name, type, position, default_kind, default_expression, comment, compression_codec, is_in_partition_key, is_in_sorting_key, is_in_primary_key, is_in_sampling_key, data_compressed_bytes, data_uncompressed_bytes FROM system.columns WHERE database = {db:String} AND table = {t:String} ORDER BY position",
+    "params": {
+      "param_db": "analytics",
+      "param_t": "my table"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "X-ClickHouse-Summary",
+        "{\"read_rows\":\"2\",\"read_bytes\":\"238\",\"written_rows\":\"0\",\"written_bytes\":\"0\",\"total_rows_to_read\":\"0\",\"result_rows\":\"0\",\"result_bytes\":\"0\",\"elapsed_ns\":\"1236125\",\"memory_usage\":\"1226119\"}"
+      ],
+      [
+        "Content-Type",
+        "text/plain; charset=UTF-8"
+      ],
+      [
+        "Access-Control-Expose-Headers",
+        "X-ClickHouse-Query-Id,X-ClickHouse-Summary,X-ClickHouse-Server-Display-Name,X-ClickHouse-Format,X-ClickHouse-Timezone,X-ClickHouse-Exception-Code,X-ClickHouse-Exception-Tag"
+      ],
+      [
+        "X-ClickHouse-Query-Id",
+        "00000000-0000-4000-8000-000000002911"
+      ],
+      [
+        "X-ClickHouse-Format",
+        "JSONCompactEachRowWithNamesAndTypes"
+      ],
+      [
+        "X-ClickHouse-Timezone",
+        "UTC"
+      ],
+      [
+        "X-ClickHouse-Exception-Tag",
+        "wbfixturetagabcd"
+      ]
+    ],
+    "chunks": [
+      {
+        "delay_ms": 0,
+        "body": "[\"name\", \"type\", \"position\", \"default_kind\", \"default_expression\", \"comment\", \"compression_codec\", \"is_in_partition_key\", \"is_in_sorting_key\", \"is_in_primary_key\", \"is_in_sampling_key\", \"data_compressed_bytes\", \"data_uncompressed_bytes\"]\n[\"String\", \"String\", \"UInt64\", \"String\", \"String\", \"String\", \"String\", \"UInt8\", \"UInt8\", \"UInt8\", \"UInt8\", \"UInt64\", \"UInt64\"]\n[\"a.b\", \"String\", 1, \"\", \"\", \"\", \"\", 0, 0, 0, 0, 0, 0]\n[\"select\", \"UInt8\", 2, \"\", \"\", \"\", \"\", 0, 0, 0, 0, 0, 0]\n"
+      }
+    ]
+  }
+}

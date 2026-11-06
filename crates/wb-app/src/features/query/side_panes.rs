@@ -9,4 +9,5 @@ use super::side_pane::SidePaneSpec;
 
 #[rustfmt::skip]
 pub static SIDE_PANES: &[&SidePaneSpec] = &[
+    &crate::features::schema::PANE,
 ];

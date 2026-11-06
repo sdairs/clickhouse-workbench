@@ -1,0 +1,48 @@
+{
+  "server_version": "26.9.1.1312",
+  "case": "catalog-db-tables",
+  "note": "Objects per database.",
+  "request": {
+    "sql": "/* chwb:schema */ SELECT database, count() AS tables FROM system.tables GROUP BY database ORDER BY database",
+    "params": {}
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "X-ClickHouse-Summary",
+        "{\"read_rows\":\"189\",\"read_bytes\":\"3172\",\"written_rows\":\"0\",\"written_bytes\":\"0\",\"total_rows_to_read\":\"0\",\"result_rows\":\"0\",\"result_bytes\":\"0\",\"elapsed_ns\":\"4517833\",\"memory_usage\":\"1216535\"}"
+      ],
+      [
+        "Content-Type",
+        "text/plain; charset=UTF-8"
+      ],
+      [
+        "Access-Control-Expose-Headers",
+        "X-ClickHouse-Query-Id,X-ClickHouse-Summary,X-ClickHouse-Server-Display-Name,X-ClickHouse-Format,X-ClickHouse-Timezone,X-ClickHouse-Exception-Code,X-ClickHouse-Exception-Tag"
+      ],
+      [
+        "X-ClickHouse-Query-Id",
+        "00000000-0000-4000-8000-000000002902"
+      ],
+      [
+        "X-ClickHouse-Format",
+        "JSONCompactEachRowWithNamesAndTypes"
+      ],
+      [
+        "X-ClickHouse-Timezone",
+        "UTC"
+      ],
+      [
+        "X-ClickHouse-Exception-Tag",
+        "wbfixturetagabcd"
+      ]
+    ],
+    "chunks": [
+      {
+        "delay_ms": 0,
+        "body": "[\"database\", \"tables\"]\n[\"String\", \"UInt64\"]\n[\"INFORMATION_SCHEMA\", 20]\n[\"analytics\", 16]\n[\"information_schema\", 20]\n[\"logs\", 1]\n[\"system\", 132]\n"
+      }
+    ]
+  }
+}

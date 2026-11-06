@@ -41,6 +41,9 @@ fn setup(t: Arc<ScriptedTransport>) -> (Runtime<AppState>, TabId) {
         })
     });
     let id = new_tab(&mut s);
+    // These tests count the editor's own requests: keep the side pane (WB-029's schema tree loads
+    // through the same resolver while it shows) closed.
+    close_side_pane(&mut s, id);
     let env = Env {
         system_dark: true,
         scale: 2.0,
@@ -51,6 +54,14 @@ fn setup(t: Arc<ScriptedTransport>) -> (Runtime<AppState>, TabId) {
     rt.frame(0.0);
     rt.frame(DT);
     (rt, id)
+}
+
+/// Closes `id`'s side pane if it is open.
+pub(super) fn close_side_pane(s: &mut AppState, id: TabId) {
+    let pane = &mut s.query.tab_mut(id).side.pane;
+    if pane.is_open() {
+        pane.toggle();
+    }
 }
 
 fn key(rt: &mut Runtime<AppState>, key: Key, f: impl FnOnce(&mut Mods)) {

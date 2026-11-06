@@ -1,0 +1,50 @@
+{
+  "server_version": "26.9.1.1312",
+  "case": "catalog-parts-logs",
+  "note": "Active parts per table.",
+  "request": {
+    "sql": "/* chwb:schema */ SELECT table, sum(rows) AS rows, sum(bytes_on_disk) AS bytes_on_disk, sum(data_compressed_bytes) AS compressed, sum(data_uncompressed_bytes) AS uncompressed, count() AS parts, max(modification_time) AS last_modified FROM system.parts WHERE active AND database = {db:String} GROUP BY table ORDER BY table",
+    "params": {
+      "param_db": "logs"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "X-ClickHouse-Summary",
+        "{\"read_rows\":\"1\",\"read_bytes\":\"65\",\"written_rows\":\"0\",\"written_bytes\":\"0\",\"total_rows_to_read\":\"0\",\"result_rows\":\"0\",\"result_bytes\":\"0\",\"elapsed_ns\":\"1937458\",\"memory_usage\":\"1258614\"}"
+      ],
+      [
+        "Content-Type",
+        "text/plain; charset=UTF-8"
+      ],
+      [
+        "Access-Control-Expose-Headers",
+        "X-ClickHouse-Query-Id,X-ClickHouse-Summary,X-ClickHouse-Server-Display-Name,X-ClickHouse-Format,X-ClickHouse-Timezone,X-ClickHouse-Exception-Code,X-ClickHouse-Exception-Tag"
+      ],
+      [
+        "X-ClickHouse-Query-Id",
+        "00000000-0000-4000-8000-000000002907"
+      ],
+      [
+        "X-ClickHouse-Format",
+        "JSONCompactEachRowWithNamesAndTypes"
+      ],
+      [
+        "X-ClickHouse-Timezone",
+        "UTC"
+      ],
+      [
+        "X-ClickHouse-Exception-Tag",
+        "wbfixturetagabcd"
+      ]
+    ],
+    "chunks": [
+      {
+        "delay_ms": 0,
+        "body": "[\"table\", \"rows\", \"bytes_on_disk\", \"compressed\", \"uncompressed\", \"parts\", \"last_modified\"]\n[\"String\", \"UInt64\", \"UInt64\", \"UInt64\", \"UInt64\", \"UInt64\", \"DateTime\"]\n[\"requests\", 5000, 29360, 25467, 110000, 1, \"2026-11-06 17:24:39\"]\n"
+      }
+    ]
+  }
+}

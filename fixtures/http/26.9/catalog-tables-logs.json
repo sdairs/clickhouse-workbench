@@ -1,0 +1,50 @@
+{
+  "server_version": "26.9.1.1312",
+  "case": "catalog-tables-logs",
+  "note": "One MergeTree table.",
+  "request": {
+    "sql": "/* chwb:schema */ SELECT name, engine, engine_full, uuid, is_temporary, total_rows, total_bytes, comment, partition_key, sorting_key, primary_key, sampling_key, metadata_modification_time, if(engine = 'MaterializedView', create_table_query, '') AS create_table_query FROM system.tables WHERE database = {db:String} ORDER BY name",
+    "params": {
+      "param_db": "logs"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "X-ClickHouse-Summary",
+        "{\"read_rows\":\"1\",\"read_bytes\":\"343\",\"written_rows\":\"0\",\"written_bytes\":\"0\",\"total_rows_to_read\":\"0\",\"result_rows\":\"0\",\"result_bytes\":\"0\",\"elapsed_ns\":\"1455083\",\"memory_usage\":\"1229959\"}"
+      ],
+      [
+        "Content-Type",
+        "text/plain; charset=UTF-8"
+      ],
+      [
+        "Access-Control-Expose-Headers",
+        "X-ClickHouse-Query-Id,X-ClickHouse-Summary,X-ClickHouse-Server-Display-Name,X-ClickHouse-Format,X-ClickHouse-Timezone,X-ClickHouse-Exception-Code,X-ClickHouse-Exception-Tag"
+      ],
+      [
+        "X-ClickHouse-Query-Id",
+        "00000000-0000-4000-8000-000000002905"
+      ],
+      [
+        "X-ClickHouse-Format",
+        "JSONCompactEachRowWithNamesAndTypes"
+      ],
+      [
+        "X-ClickHouse-Timezone",
+        "UTC"
+      ],
+      [
+        "X-ClickHouse-Exception-Tag",
+        "wbfixturetagabcd"
+      ]
+    ],
+    "chunks": [
+      {
+        "delay_ms": 0,
+        "body": "[\"name\", \"engine\", \"engine_full\", \"uuid\", \"is_temporary\", \"total_rows\", \"total_bytes\", \"comment\", \"partition_key\", \"sorting_key\", \"primary_key\", \"sampling_key\", \"metadata_modification_time\", \"create_table_query\"]\n[\"String\", \"String\", \"String\", \"UUID\", \"UInt8\", \"Nullable(UInt64)\", \"Nullable(UInt64)\", \"String\", \"String\", \"String\", \"String\", \"String\", \"DateTime\", \"String\"]\n[\"requests\", \"MergeTree\", \"MergeTree ORDER BY ts SETTINGS index_granularity = 8192\", \"ec84d8be-2e93-4bc5-b59c-bd9b035ea0e3\", 0, 5000, 29360, \"\", \"\", \"ts\", \"ts\", \"\", \"2026-11-06 17:24:39\", \"\"]\n"
+      }
+    ]
+  }
+}
