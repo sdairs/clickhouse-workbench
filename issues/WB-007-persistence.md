@@ -126,10 +126,23 @@ Each owner's struct for remotes, env tags, jobs, history and commands (WB-021, 0
 
 ## Files
 
-`wb-core/src/persist/{mod,paths,atomic,writer,versioned,jsonl,settings,workspace}.rs`, `wb-app/src/persist.rs`.
-Registration point: `state.rs` (+1: `pub store`).
+`wb-core/src/persist/{mod,paths,atomic,writer,versioned,jsonl,settings,workspace}.rs`, `wb-app/src/persist.rs`,
+`wb-app/tests/persist_home.rs`.
+Registration points: `state.rs` (+1: `pub store`), `features/mod.rs` (+1: `persist::FEATURE`, the save `poll`),
+`wb-core/src/lib.rs` (+1: `pub mod persist`), `main.rs` (`mod persist`, `persist::initial` as the initial state,
+`persist::install` for `on_close`).
 
 ## Notes
 
 - `jobs.json` is not in the architecture's table; it is added here for WB-010's "survive restarts".
 - The small `wb-app/src/persist.rs` wiring is included here because nobody else owns it.
+
+## Log
+
+
+- 2026-11-06 — merged. Landed: wb-core `persist/` (`Paths` from `WB_HOME` else `~/.clickhouse/workbench`, every
+  `FileKind`, atomic writes with 0600/0700, a single `chwb-persist` writer thread with coalescing and flush-on-drop,
+  `MemoryStore`, versioned load/save with migration, read-only newer files and `.corrupt-<ts>` quarantine, rotating
+  JSONL with torn-line recovery, `Settings`, `WorkspaceFile`); wb-app `persist.rs` (initial state from both files,
+  debounced `workspace.json` save, flush on close). Restart Runtime test and a HOME-isolation test. Left: notices wait
+  for toasts (FU-02 wires them to WB-010); owners' own files (WB-008, 010, 021, 022, 028).

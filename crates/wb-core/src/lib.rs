@@ -7,6 +7,7 @@ pub mod driver;
 pub mod inventory;
 pub mod map;
 pub mod model;
+pub mod persist;
 pub mod refresh;
 pub mod scheduler;
 pub mod target_id;

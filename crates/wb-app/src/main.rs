@@ -3,6 +3,7 @@
 mod actions;
 mod feature;
 mod features;
+mod persist;
 mod scenes;
 mod services;
 mod shell;
@@ -14,8 +15,6 @@ mod view;
 use std::process::ExitCode;
 
 use rune::{App, AppSpec};
-
-use crate::state::AppState;
 
 fn main() -> ExitCode {
     let extra = rune::extra_args();
@@ -41,10 +40,10 @@ fn main() -> ExitCode {
         ..AppSpec::new(
             "ClickHouse Workbench",
             (1280.0, 800.0),
-            AppState::default,
+            persist::initial,
             view::view,
         )
     };
-    services::install(App::new(spec)).run();
+    persist::install(services::install(App::new(spec))).run();
     ExitCode::SUCCESS
 }

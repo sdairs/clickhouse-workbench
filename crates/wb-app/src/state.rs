@@ -11,4 +11,5 @@ pub struct AppState {
     pub inventory: wb_core::Inventory,
     pub services: crate::services::Services,
     pub shell: crate::shell::ShellState,
+    pub store: crate::persist::Persist,
 }

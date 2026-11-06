@@ -17,7 +17,7 @@ Size: **S** ≤ half a day of agent work, **M** ≤ a day, **L** more (split it 
 | [WB-004](WB-004-chctl-runner.md) | `ChctlRunner`: locate, version gate, spawn, `--json`, envelope, exit codes, `Secret` | wb-chctl | M | 001 | done |
 | [WB-005](WB-005-fake-chctl-fixtures.md) | `FakeChctl`, fixtures, scenarios, inline headless driver, capture script | wb-chctl | M | 004 | done |
 | [WB-006](WB-006-domain-model-inventory.md) | Domain model, `InventoryStore`, refresh scheduler | wb-core, wb-app | M | 004 | done |
-| [WB-007](WB-007-persistence.md) | Settings, workspace, jobs and history persistence | wb-core, wb-app | S | 006 | todo |
+| [WB-007](WB-007-persistence.md) | Settings, workspace, jobs and history persistence | wb-core, wb-app | S | 006 | done |
 | [WB-008](WB-008-command-log.md) | Command log: every chctl call, copy as script | wb-core, wb-app | S | 003, 004, 007 | todo |
 | [WB-009](WB-009-command-palette.md) | Command palette (⌘K) and action registry | wb-app | M | 003 | todo |
 | [WB-010](WB-010-jobs-notifications.md) | `JobRunner`, jobs dock tab, toasts | wb-core, wb-app | M | 003, 006 | todo |
