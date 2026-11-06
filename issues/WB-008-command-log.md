@@ -24,11 +24,14 @@ in the activity timeline (WB-046).
 ## Behaviour
 
 - **Store** (`wb_core::CommandLog`, implements `wb_chctl::CommandSink`): records arrive as `Queued`, `Running`,
-  then a final outcome, all with the same `id`; the log updates the entry in place. Keeps the latest 2 000 in a
+  then a final outcome, all with the same `id`; the log updates the entry in place (the latest unfinished entry with
+  the same `id` and `invocation_id`: two fakes, a hand-made record and the previous session all number from 1, so
+  the log gives every entry its own `id`). Keeps the latest 2 000 in a
   ring; each finished record is appended to `commands.jsonl` through the persistence writer (WB-007) as
   `{"v":1, ...CommandRecord}`. On start, the last 500 lines are loaded so the log shows the previous session,
   marked with a "previous session" divider. Thread-safe (`Mutex` + generation counter); `snapshot_since(gen)`
-  lets `poll` check for changes without copying when nothing changed. Every record's `actor` is `app:workbench`
+  lets `poll` check for changes without copying when nothing changed. Beyond the sketch below: `attach_store`
+  (the app has its store only at `setup`), `previous_len`, and `restamp` (scenes pin times). Every record's `actor` is `app:workbench`
   (WB-004 sets `CLICKHOUSECTL_ACTOR=app:workbench`; CHG-02's vocabulary), so the log and a future chctl journal
   line for the same run agree.
 - **Dock tab** `Command log` (feature `commandlog`, `DockSpec` item id `commandlog`): a `rune_kit::Table` with
@@ -39,10 +42,13 @@ in the activity timeline (WB-046).
 - **Filter row**: a `TextInput` (substring over the displayed command, label, target, code; case-insensitive)
   and a `SegmentedControl` All / Mutating / Failed. Filter state is per session (not persisted).
 - **Selection** sets `Selection::Item { feature: "commandlog", id }`; the inspector shows label, full command,
-  cwd, env names (values never), started, duration, exit, error `code` and `message`, and the record's `target`.
+  cwd, env names (values never), started, duration, exit, error `code` (a `CommandRecord` carries no error message;
+  the job or toast that ran it shows that), and the record's `target`.
   `commands` = `[record display]`, so the shell adds the copy button.
 - **Copy one**: row context menu "Copy command" and ⌘C on a selected row copy `cd <cwd> && <command>` when cwd is
   set, else `<command>`, via `Tx::copy`.
+- **Times** are UTC (`Time (UTC)` column, ISO in the inspector): the app has no time-zone data, and snapshots stay
+  the same on every machine.
 - **Copy as script** (button `commandlog/copy-script`, copies the filtered rows, oldest first):
   ```bash
   #!/usr/bin/env bash
@@ -53,7 +59,8 @@ in the activity timeline (WB-046).
   # clickhousectl cloud service start 4b1e… --org-id … --json                   # failed: auth_required
   ```
   Failed, cancelled and timed-out commands are included as comments; queued/running ones are skipped. Arguments
-  are single-quoted where needed (`'` → `'\''`). Commands carry `--json` exactly as run.
+  are single-quoted where needed (`'` → `'\''`), after value redaction, so `<redacted>` is always one quoted word.
+  Commands carry `--json` exactly as run.
 - **Redaction**: the log only ever holds redacted `CommandRecord`s (WB-004); the export adds no data. A test
   runs the export over records built from invocations carrying a sentinel secret in every possible slot.
 - Empty state: "No commands yet. Everything the app runs with clickhousectl appears here."
@@ -91,9 +98,12 @@ pub fn shell_quote(arg: &str) -> String;
  12:05:12  clickhousectl cloud service start 4b1e… --org-id … --json      Acme Inc   0.31 s   ✕ auth_required
 ```
 
-Keys: `commandlog/table`, `commandlog/row/<id>`, `commandlog/filter`, `commandlog/kind`, `commandlog/copy-script`,
-`commandlog/empty`, `commandlog/previous-session`. Scenes: `commandlog-empty`, `commandlog-populated` (30 records
-from `m0-demo.toml` including one failure, one cancelled, one secret-bearing login), `commandlog-filtered-failed`.
+Keys (inside the tab's root `commandlog`, found by path suffix): `commandlog/table` (rune-kit keys its rows
+`…/rows/<id>`; the row's command cell is `commandlog/row/<id>`), `commandlog/filter`, `commandlog/kind`,
+`commandlog/copy-script`, `commandlog/empty`, `commandlog/no-match`, `commandlog/previous-session`,
+`commandlog/this-session`. Scroll scopes match whole path segments, so the table's own key is `table`, not
+`commandlog/table`. Scenes: `commandlog-empty`, `commandlog-populated` (30 records from `m0-demo.toml` including one
+failure, one cancelled, one secret-bearing login), `commandlog-filtered-failed`, `commandlog-previous-session`.
 
 ## Acceptance criteria
 

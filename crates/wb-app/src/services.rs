@@ -22,9 +22,7 @@ use std::time::Duration;
 
 use rune::{App, AppHandle, Cx, El, LiveRegion, Tx, Waker, el};
 use wb_chctl::fake::{self, ScenarioError};
-use wb_chctl::{
-    Chctl, ChctlRunner, CommandRecord, CommandSink, FakeChctl, LocateError, Located, RunnerConfig,
-};
+use wb_chctl::{Chctl, ChctlRunner, CommandSink, FakeChctl, LocateError, Located, RunnerConfig};
 use wb_core::{Driver, InlineDriver, RefreshKind, ScopeHealth, Status, TokioDriver, Visibility};
 
 use crate::feature::{Feature, ViewCtx};
@@ -41,33 +39,32 @@ pub static FEATURE: Feature = Feature {
 /// Tokio workers for subprocesses, HTTP and the bridge (01-architecture "Threading").
 pub const WORKERS: usize = 2;
 
-/// Drops records until the command log (WB-008) has a store.
-struct DropSink;
-
-impl CommandSink for DropSink {
-    fn record(&self, _r: &CommandRecord) {}
+/// The app's one command sink: the command log (WB-008), which keeps every record and mirrors
+/// it to `commands.jsonl`. Every `Chctl` the app builds, and every hand-made record, uses it.
+pub(crate) fn sink(s: &AppState) -> Arc<dyn CommandSink> {
+    s.commandlog.log.clone()
 }
 
-pub(crate) fn sink() -> Arc<dyn CommandSink> {
-    Arc::new(DropSink)
-}
+/// The scenario `preflight` loaded from `WB_FAKE_CHCTL`, taken by whichever start runs.
+static PRELOADED: Mutex<Option<fake::Scenario>> = Mutex::new(None);
 
-/// The fake `preflight` loaded from `WB_FAKE_CHCTL`, taken by whichever start runs.
-static PRELOADED: Mutex<Option<FakeChctl>> = Mutex::new(None);
-
-fn take_preloaded() -> Option<FakeChctl> {
-    PRELOADED
+/// The preloaded scenario's fake, recording into the app's command log.
+fn take_preloaded(s: &AppState) -> Option<FakeChctl> {
+    let sc = PRELOADED
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .take()
+        .take()?;
+    Some(FakeChctl::new(sc, sink(s)))
 }
 
 /// Loads `WB_FAKE_CHCTL` before the app starts. `Err` (print it, exit 2) when it names an invalid
 /// scenario.
 pub fn preflight() -> Result<(), ScenarioError> {
-    if let Some(r) = fake::from_env(sink()) {
-        *PRELOADED.lock().unwrap_or_else(PoisonError::into_inner) = Some(r?);
-    }
+    let Some(value) = std::env::var(fake::ENV).ok().filter(|v| !v.is_empty()) else {
+        return Ok(());
+    };
+    let sc = fake::Scenario::load(&fake::resolve(&value))?;
+    *PRELOADED.lock().unwrap_or_else(PoisonError::into_inner) = Some(sc);
     Ok(())
 }
 
@@ -138,11 +135,12 @@ impl Services {
 /// `AppSpec::setup`: keeps the waker; headless runs start here, on the inline fake.
 pub fn setup(s: &mut AppState, waker: Waker) {
     s.services.set_waker(waker);
+    crate::features::commandlog::attach(s);
     // A scene that primed the store (`prime`) already started.
     if rune::is_headless() && !s.services.started {
-        let fake = match take_preloaded()
+        let fake = match take_preloaded(s)
             .map(Ok)
-            .unwrap_or_else(|| fake::headless_default(sink()))
+            .unwrap_or_else(|| fake::headless_default(sink(s)))
         {
             Ok(f) => Arc::new(f),
             Err(e) => {
@@ -169,7 +167,8 @@ pub fn prime(s: &mut AppState, scenario: &str, project: &str) -> Result<(), Scen
     let sc = fake::Scenario::load(&fake::scenarios_dir().join(scenario))?;
     s.services.project = Some(PathBuf::from(project));
     s.inventory.cloud_cwd = crate::features::cloud_auth::cloud_cwd(s);
-    start_inline(s, Arc::new(FakeChctl::new(sc, sink())));
+    let fake = Arc::new(FakeChctl::new(sc, sink(s)));
+    start_inline(s, fake);
     if let Some(d) = s.services.driver.as_deref_mut() {
         s.inventory.tick(0.0, d);
     }
@@ -210,7 +209,7 @@ fn start_window(s: &mut AppState, handle: AppHandle<AppState>) {
         }
     };
     let wake = wake(&s.services);
-    if let Some(f) = take_preloaded() {
+    if let Some(f) = take_preloaded(s) {
         let f = Arc::new(f);
         let chctl: Arc<dyn Chctl> = f.clone();
         let jobs = TokioDriver::new(rt.handle().clone(), chctl.clone(), wake.clone());
@@ -276,11 +275,12 @@ fn land_locate(s: &mut AppState) -> bool {
         return false;
     };
     s.services.locating = None;
+    let sink = sink(s);
     match (found, &s.services.runtime) {
         (Ok(located), Some(rt)) => {
             s.services.chctl_bin = Some(located.bin.clone());
             let runner: Arc<dyn Chctl> =
-                Arc::new(ChctlRunner::new(located, RunnerConfig::default(), sink()));
+                Arc::new(ChctlRunner::new(located, RunnerConfig::default(), sink));
             s.services.chctl = Some(runner.clone());
             let wake = wake(&s.services);
             let jobs = TokioDriver::new(rt.handle().clone(), runner.clone(), wake.clone());
