@@ -1,0 +1,1 @@
+Error: the authenticated API key cannot use the Query API endpoint for service 00000000-0000-4000-8000-000000000002, and --no-auto-enable prevents binding it to the endpoint

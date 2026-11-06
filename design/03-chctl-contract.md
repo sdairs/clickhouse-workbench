@@ -59,7 +59,7 @@ Commands run with `--json` where they accept it (the exception is `cloud service
 | Delete | `cloud service delete ID --json` (fails on a running service; the app stops first, never `--force`), then poll `list` | WB-019 |
 | Reset password | `cloud service reset-password ID --json` (shown once, offered to the keychain) | WB-019 |
 | Settings | `cloud service settings list ID --json` | WB-039 |
-| Query (no password) | `cloud service query ID --queries-file - --no-auto-enable --format JSONCompactEachRowWithNamesAndTypes`, SQL on stdin. `--no-auto-enable` because auto-enable binds the key and can create a Query API endpoint — a Cloud write. Errors are text here (no `--json`), so the app maps exit status only (CHG-07) | WB-024 |
+| Query (no password) | `cloud service query ID --org-id O --queries-file - --no-auto-enable --format JSONCompactEachRowWithNamesAndTypes [--database D]`, SQL on stdin. `--no-auto-enable` because auto-enable binds the key and can create a Query API endpoint — a Cloud write. Errors are text here (no `--json`), so the app maps exit status only (CHG-07): 4 → auth, 3 or killed → cancelled (may complete), 1 → the ClickHouse `Code: N.` in the last stderr line or stdout tail, else the chctl error. Fixtures `fixtures/chctl/cloud-service-query-*` | WB-024 |
 | Saved queries | `cloud saved-query list/get/create/update/delete … --json` | WB-028 |
 | ClickPipes | `cloud clickpipe list SERVICE_ID --json` · `cloud clickpipe get SERVICE_ID ID --json` (service id positional) | WB-034, WB-036 |
 | Query API endpoints | `cloud service query-endpoint get ID --json` · `cloud query-api-endpoint list SERVICE_ID --json` | WB-037 |

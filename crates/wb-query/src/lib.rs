@@ -4,8 +4,10 @@
 //! progress, cancel, the completion index and history. No UI.
 //!
 //! WB-024-a (this layer) is pure: types, decoder, exception parser, lexer and splitter,
-//! progress, the transport types and, behind feature `fake`, `ScriptedTransport`.
+//! progress, the transport types and, behind feature `fake`, `ScriptedTransport`. WB-024-c adds
+//! [`chctl::ChctlQueryApi`], `QueryError::Chctl` and `ResolveError`.
 
+pub mod chctl;
 pub mod decode;
 pub mod error;
 pub mod lex;

@@ -4073,10 +4073,13 @@ dependencies = [
  "async-trait",
  "bytes",
  "proptest",
+ "semver",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "uuid",
+ "wb-chctl",
  "wb-core",
  "wb-query",
 ]

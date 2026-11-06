@@ -1,0 +1,1 @@
+Error: API error (status 400): Query API returned HTTP 400: Code: 62. DB::Exception: Syntax error: failed at position 30 (2) (line 1, col 30): 2. Expected one of: token, Comma, FROM, end of query. (SYNTAX_ERROR) (version 25.8.1.8909 (official build))

@@ -10,8 +10,9 @@ async-trait = "0.1.92"
 bytes = "1.12.1"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["raw_value"] }
-tokio = { version = "1.54.1", features = ["rt", "sync", "time"] }
+tokio = { version = "1.54.1", features = ["macros", "rt", "sync", "time"] }
 uuid = { version = "1.29.0", features = ["v4"] }
+wb-chctl.workspace = true
 wb-core.workspace = true
 
 [features]
@@ -23,6 +24,8 @@ workspace = true
 
 [dev-dependencies]
 proptest = "1.12.0"
+semver = "1.0.28"
 serde_json = "1.0.154"
+tempfile = "3.27.0"
 wb-query = { path = ".", features = ["fake"] }
-tokio = { version = "1.54.1", features = ["macros", "rt", "time", "test-util"] }
+tokio = { version = "1.54.1", features = ["macros", "rt", "rt-multi-thread", "time", "test-util"] }
