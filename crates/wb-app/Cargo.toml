@@ -25,8 +25,8 @@ wb-lineage.workspace = true
 wb-query.workspace = true
 wb-term.workspace = true
 
-[lints]
-workspace = true
-
 [dev-dependencies]
 tempfile = "3.27.0"
+
+[lints]
+workspace = true

@@ -10,10 +10,12 @@
 use crate::feature::Feature;
 
 pub mod demo;
+pub mod env_tags;
 
 #[rustfmt::skip]
 pub static FEATURES: &[&Feature] = &[
     &demo::FEATURE,
+    &env_tags::FEATURE,
     &crate::persist::FEATURE,
     &crate::services::FEATURE,
 ];

@@ -1,0 +1,5 @@
+{"events": [
+  {"t": 0.3, "type": "tap", "key": "env_tags/row/cloud-service:00000000-0000-4000-8000-000000000001:00000000-0000-4000-8000-000000000012/set-env"},
+  {"t": 0.8, "type": "tap", "key": "env_tags/menu/prod"},
+  {"t": 1.4, "type": "mark", "name": "end"}
+]}

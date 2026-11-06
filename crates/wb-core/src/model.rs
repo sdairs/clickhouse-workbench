@@ -85,6 +85,8 @@ pub struct TargetFacts {
     pub lifecycle: Option<String>,
     /// The verbatim state behind a `Status::Unknown`.
     pub raw_state: Option<String>,
+    /// A Cloud service's resource tags `(key, value)`, in order (WB-022 suggests env tags from them).
+    pub cloud_tags: Vec<(String, String)>,
 }
 
 /// Which chctl command produced a target.

@@ -136,6 +136,7 @@ fn cloud_service_from(org: &str, s: &Service, at: AppTime, source: Source) -> Op
         idle_scaling: s.idle_scaling,
         idle_timeout_min: s.idle_timeout_minutes,
         read_only: s.is_readonly,
+        cloud_tags: cloud_tags(s),
         ..TargetFacts::default()
     };
     let status = match &s.state {
@@ -197,6 +198,21 @@ fn cloud_service_from(org: &str, s: &Service, at: AppTime, source: Source) -> Op
         last_refreshed: at,
         source,
     })
+}
+
+/// `tags[]{ key, value }`, read from `extra` until WB-017 declares the field on `Service` (then
+/// read `s.tags`; `cloud_tags_are_mapped` fails if this stops finding them).
+fn cloud_tags(s: &Service) -> Vec<(String, String)> {
+    let Some(tags) = s.extra.get("tags").and_then(|t| t.as_array()) else {
+        return Vec::new();
+    };
+    tags.iter()
+        .filter_map(|t| {
+            let key = t.get("key")?.as_str()?;
+            let value = t.get("value").and_then(|v| v.as_str()).unwrap_or("");
+            Some((key.to_owned(), value.to_owned()))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -435,6 +451,23 @@ mod tests {
         assert!(
             !shown.contains("tier") && !shown.contains("production"),
             "{shown}"
+        );
+    }
+
+    #[test]
+    fn cloud_tags_are_mapped() {
+        let s: Service = wb_chctl::decode(
+            r#"{"id": "s1", "name": "a", "state": "running",
+                "tags": [{"key": "Environment", "value": "production"}, {"key": "team"}, {"bad": 1}]}"#,
+        )
+        .expect("decode");
+        let t = cloud_service("o", &s, 0.0).expect("target");
+        assert_eq!(
+            t.facts.cloud_tags,
+            [
+                ("Environment".to_owned(), "production".to_owned()),
+                ("team".to_owned(), String::new())
+            ]
         );
     }
 }

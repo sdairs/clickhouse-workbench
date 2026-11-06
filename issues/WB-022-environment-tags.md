@@ -116,7 +116,9 @@ impl SafetyPolicy<'_> {
 - Keys: a badge is keyed `<row key>/env`; a suggestion `<row key>/env-suggest`; `env_tags/menu`,
   `env_tags/menu/<none|dev|test|staging|prod|custom>`, `env_tags/custom-input`, `env_tags/picker`,
   `env_tags/suggest-menu`, `env_tags/confirm`, `env_tags/confirm/typed`, `env_tags/confirm/ok`,
-  `env_tags/confirm/cancel`.
+  `env_tags/confirm/cancel`. (`env_tags/confirm` keys the dialog's body; rune-kit keys the panel itself
+  `env_tags/confirm-dialog`. The menu is built from rune-kit's popover blocks, since `rune_kit::Menu` items can't
+  take these keys.)
 - Actions: `env.set` (with a target), `env.clear`.
 - Scenes: `env-tags-badges` (all four hues, a custom tag and a suggestion), `env-tags-menu`,
   `env-tags-confirm-typed`, `env-tags-remove-prod`.
@@ -146,7 +148,10 @@ impl SafetyPolicy<'_> {
 - `workbench/crates/wb-core/src/env_tags.rs`, `workbench/crates/wb-core/src/safety/mod.rs` (new; WB-049 adds
   `safety/query.rs` beside it) and tests.
 - `workbench/crates/wb-app/src/features/env_tags/` (new): `mod.rs`, `badge.rs`, `menu.rs`, `picker.rs`,
-  `suggest_ui.rs`, `confirm.rs`, `scenes.rs`.
+  `suggest_ui.rs`, `confirm.rs`, `scenes.rs`, `page.rs` (an "Environments" tab listing every target with its
+  badge and menu, until the sidebar rows of WB-012/017/021 carry them) and `tests.rs`.
+- Hooks in WB-006's files: `TargetFacts.cloud_tags` (mapped from the service's `tags[]`, read from `extra` until
+  WB-017 declares the field) and `InventoryStore::set_env_tags`, which `apply` uses so refreshes keep `Target.env`.
 - `workbench/fixtures/env-tags/env-tags.toml` (new).
 - Scenario (new): `env-tags-basic`.
 - Registration lines: `features/mod.rs`, `actions.rs`, `scenes.rs`. Badge hues are WB-002's `TagHue` tokens.
@@ -158,3 +163,15 @@ impl SafetyPolicy<'_> {
 - The confirmation table is stricter than D-12 for Cloud deletes of non-prod services (always typed). That follows
   D-12's "Cloud deletes also show what will be lost" and costs one field.
 - WB-049 adds rules (query write detection, unlock per tab) through `SafetyPolicy`; keep its API additive.
+
+## Log
+
+
+- 2026-11-06 — merged. Landed: wb-core `env_tags` (tags, custom labels, `env-tags.toml` round-trip keeping unknown
+  keys, suggestions from Cloud tags / name tokens / local=dev, dismissals) and `safety::SafetyPolicy` (every cell of the
+  confirmation table, prod read-only default); wb-app `features/env_tags/` (badges on WB-002's `tag_badge`, dashed
+  "prod?" suggestion, tag menu with Custom…, typed-name confirm dialog, "Remove prod protections", Environments tab),
+  seven scenes, Runtime tests and an `env-tags-basic` scenario walkthrough. Hooks into WB-006: `TargetFacts.cloud_tags`
+  (from `Service.extra["tags"]`; WB-017 must switch to the typed field) and `InventoryStore::set_env_tags`. Left: the
+  file goes through a local helper, and `env.set`/`env.clear` aren't in the palette yet (both FU-02); the sidebar row
+  hooks are for WB-012/017/021.

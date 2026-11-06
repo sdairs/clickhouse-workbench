@@ -4,20 +4,24 @@
 //! persistence, secrets, environment tags and the safety policy. No UI.
 
 pub mod driver;
+pub mod env_tags;
 pub mod inventory;
 pub mod map;
 pub mod model;
 pub mod persist;
 pub mod refresh;
+pub mod safety;
 pub mod scheduler;
 pub mod target_id;
 
 pub use driver::{Completion, Driver, InlineDriver, Request, TokioDriver, Wake};
+pub use env_tags::{EnvTags, Suggestion, suggest};
 pub use inventory::InventoryStore;
 pub use model::{
     AppTime, Changes, Endpoint, Engine, EnvTag, Location, Protocol, Scope, ScopeHealth, Source,
     Status, Target, TargetFacts, Update,
 };
 pub use refresh::Inventory;
+pub use safety::{ActionKind, Confirmation, SafetyPolicy};
 pub use scheduler::{Cadence, Lane, RefreshKind, Scheduler, Visibility};
 pub use target_id::TargetId;
