@@ -189,3 +189,5 @@ pipes.
   heavy payloads broke the cap; now redact before cap) fixed; passed round 2.
   Merge-time fix (orchestrator): WB-042 merged first and made `terminal::State.view` an accessor (one view per tab), so
   the bridge scene and tests now use `terminal.view()` / `view_mut()`.
+- 2026-11-06 — post-merge fix (orchestrator): WB-026 merged first and renamed the unrun tab's results placeholder key
+  from `query/results-empty` to `results/empty`; `tests/bridge_tree.rs` now looks for the new key.

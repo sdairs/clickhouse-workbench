@@ -26,7 +26,7 @@ fn action_toast_shows_undo_over_an_unrun_query_tab() {
         "claude · acme opened a query tab",
         "query/editor",
         "CREATE TABLE analytics.events_hourly",
-        "query/results-empty",
+        "results/empty",
     ] {
         assert!(t.contains(needle), "no {needle} in the tree");
     }
