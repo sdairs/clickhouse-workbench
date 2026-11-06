@@ -138,3 +138,9 @@ bridge redaction (WB-044/WB-048), server-side users or roles.
 - `readonly=2`, never `readonly=1` (D-12): with 1 the server rejects every other setting in the same request (code
   164), including the transport's pinned output settings. `readonly=2` still forbids writes and DDL.
 - The classifier lives in `wb-query` (it needs the lexer) and its result type in `wb-core`.
+
+## Notes from review
+
+- 2026-11-06 snapshot review after waves 3–4: no scene shows the prod editor's red top edge and "read-only" chip.
+  Add one (`query-prod-locked`, plus `query-prod-unlocked`), and make sure the yellow rule under the query toolbar is
+  not mistaken for it.
