@@ -404,6 +404,73 @@ fn the_empty_dock_offers_a_shell_and_an_exit_keeps_the_grid() {
     assert_eq!(items[0].badge.as_deref(), Some("✕ 1"));
 }
 
+/// FU-03: a live session's PTY reader wakes the UI through `Services::waker()`, so a session
+/// with nothing to say asks for no timed frames (no 16 ms poll).
+#[test]
+fn a_live_session_wakes_through_the_services_waker_not_a_16_ms_poll() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{Duration, Instant};
+    use wb_term::{SpawnSpec, TermSize};
+
+    let wakes = Arc::new(AtomicUsize::new(0));
+    let w = wakes.clone();
+    let mut s = AppState::default();
+    s.services.set_waker(Arc::new(move || {
+        w.fetch_add(1, Ordering::SeqCst);
+    }));
+    super::open_dock(&mut s);
+    let spec = SpawnSpec {
+        program: "/bin/sh".into(),
+        args: vec!["-c".into(), "printf 'ready\\r\\n'; sleep 5".into()],
+        cwd: std::env::temp_dir(),
+        env: Vec::new(),
+        env_remove: Vec::new(),
+    };
+    super::spawn_in_dock(&mut s, spec, TermSize::cells(80, 24));
+    let env = Env {
+        system_dark: true,
+        scale: 2.0,
+    };
+    let mut rt = Runtime::new(s, crate::view::view, (1280.0, 800.0), env);
+    rt.on_key = Some(crate::shell::on_key);
+    rt.poll = Some(crate::shell::poll);
+    rt.frame(0.0);
+    settle(&mut rt);
+    let start = Instant::now();
+    while wakes.load(Ordering::SeqCst) == 0 {
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "the PTY never woke the UI"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let printed = |rt: &Runtime<AppState>| {
+        rt.state
+            .terminal
+            .view
+            .as_ref()
+            .is_some_and(|v| v.snap.text().contains("ready"))
+    };
+    while !printed(&rt) {
+        assert!(start.elapsed() < Duration::from_secs(5), "no output landed");
+        rt.frame(0.0);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let v = rt.state.terminal.view.as_ref().expect("a view");
+    assert!(v.is_live() && v.woken);
+    // Holding the logical clock while the shell sleeps: nothing asks for a frame soon.
+    let soon = |rt: &Runtime<AppState>| rt.wake_deadline().is_some_and(|d| d - rt.clock < 0.05);
+    let mut asked = false;
+    let end = Instant::now() + Duration::from_millis(300);
+    while Instant::now() < end {
+        rt.frame(0.0);
+        asked |= soon(&rt);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!asked, "a live, quiet session asked for timed frames");
+}
+
 /// `cat` of a 50 MB file in a 200×60 terminal: done in ≤ 3 s, frames ≤ 8 ms p95 / 16 ms p99,
 /// and Ctrl-C stops a flood within 200 ms. Real PTY; run in release:
 /// `cargo test -p wb-app --release -- --ignored flood --nocapture`.

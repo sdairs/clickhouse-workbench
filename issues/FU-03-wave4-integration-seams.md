@@ -34,3 +34,19 @@ beyond what those issues already specify.
 
 `wb-app/src/features/query/` (resolver, run, runtime use), `wb-app/src/features/terminal/` (waker), `wb-app/src/services.rs`
 (accessors only, if one is missing).
+
+## Log
+
+
+- 2026-11-06 — merged. All four fixes: `features/query/conn.rs` `wire()` installs WB-024-b's `ConnectionResolver`
+  (HttpDirect for local/remote/password-backed Cloud; `ChctlQueryApi` on Services' chctl wrapped by `aware_chctl`, in
+  `cloud_cwd()`, for password-less Cloud) and rebuilds it when chctl or the project changes; runs spawn on
+  `Services::runtime_handle()` and wake through `Services::waker()` (no own runtime, no 16 ms poll; resolution runs on
+  the worker so keychain reads stay off the UI thread); `wb_query::session::Session` replaces `TabSession` (replay
+  after 372, renewal toast); the terminal spawns with the Services waker. Runtime tests on m0-demo: rows through
+  HttpDirect on `FakeClickHouse`, one `cloud service query --no-auto-enable` with SQL only on stdin, no idle timed
+  frames. Shape changes for WB-026: `Msg::Done.session`, `Msg::Routed`/`SessionRenewed`, `fetch_databases` in
+  `query::conn`. Note: headless runs have no Services runtime, so ⌘↩ does nothing there (scenes use replay).
+- 2026-11-06 — merge fix: FU-03 was verified on a tip without WB-008/WB-011, so after a clean textual rebase it still
+  read `services.project` (removed by WB-011) and called the zero-argument `sink()` (WB-008 made it `sink(&AppState)`).
+  `wire()` now reads `s.projects.active_path()`; the test passes the state to `sink`.

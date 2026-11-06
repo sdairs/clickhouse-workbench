@@ -7,13 +7,12 @@ use std::sync::Arc;
 use std::time::{Instant, SystemTime};
 
 use rune::Tx;
-use wb_core::{Engine, Location, SafetyPolicy, Status, Target, TargetId};
-use wb_query::error::{QueryError, ResolveError};
+use wb_core::{Engine, Location, SafetyPolicy, Status, Target};
+use wb_query::error::{ConnectHint, QueryError};
 use wb_query::lex::{Tok, tokens};
-use wb_query::split::{StatementKind, split, statement_at};
-use wb_query::transport::{
-    Format, QueryEvent, QueryRequest, QueryTransport, Resolved, Route, SessionId,
-};
+use wb_query::session::SessionNotice;
+use wb_query::split::{Statement, StatementKind, split, statement_at};
+use wb_query::transport::{Format, QueryEvent, QueryRequest, Route};
 
 use super::state::{
     EntryState, FinishedRun, Msg, PlannedStatement, Readiness, ResultEntry, RunMode, RunOutcome,
@@ -63,49 +62,6 @@ pub fn plan(
     }
 }
 
-/// The resolver until WB-024-b's `ConnectionResolver` lands: it says which targets can run
-/// (status and engine, as `ResolveError`) and routes the rest to a transport that explains no
-/// query transport is wired for that route yet.
-pub fn default_resolver(t: &Target) -> Result<Resolved, ResolveError> {
-    match readiness_of(t) {
-        Readiness::Ready { route, wakes } => Ok(Resolved {
-            transport: Arc::new(Unwired(route)),
-            route,
-            wakes,
-        }),
-        Readiness::NotReady(st) => Err(ResolveError::NotReady(st)),
-        _ => Err(ResolveError::Unsupported),
-    }
-}
-
-/// A route with no transport wired yet: every query fails at once with a connect error.
-struct Unwired(Route);
-
-#[async_trait::async_trait]
-impl QueryTransport for Unwired {
-    async fn execute(
-        &self,
-        _q: QueryRequest,
-    ) -> Result<wb_query::transport::QueryStream, QueryError> {
-        Err(QueryError::Connect {
-            message: match self.0 {
-                Route::Http => "no HTTP query transport is wired in this build yet".into(),
-                Route::QueryApi => "no Query API transport is wired in this build yet".into(),
-            },
-            hint: wb_query::error::ConnectHint::None,
-        })
-    }
-    async fn cancel(&self, _query_id: &str) -> Result<(), QueryError> {
-        Ok(())
-    }
-    fn capabilities(&self) -> wb_query::transport::Caps {
-        match self.0 {
-            Route::Http => wb_query::transport::Caps::HTTP,
-            Route::QueryApi => wb_query::transport::Caps::QUERY_API,
-        }
-    }
-}
-
 /// Whether `t` can take queries, from the inventory alone (no IO): Postgres is unsupported,
 /// a target that is not running is not ready (an idle Cloud service wakes on its first query),
 /// and a Cloud service routes through the Query API until a password is known (WB-048).
@@ -151,7 +107,6 @@ struct Template {
     database: Option<String>,
     max_rows: usize,
     readonly: bool,
-    session: Option<SessionId>,
 }
 
 fn request(t: &Template, sql: &str, p: &PlannedStatement) -> QueryRequest {
@@ -160,7 +115,6 @@ fn request(t: &Template, sql: &str, p: &PlannedStatement) -> QueryRequest {
     q.database = t.database.clone();
     q.max_rows = t.max_rows;
     q.readonly = t.readonly;
-    q.session = t.session.clone();
     if let Some(f) = &p.raw_format {
         q.format = Format::Raw(f.clone());
     }
@@ -237,21 +191,21 @@ pub fn start_plan(
     let Some(target) = s.inventory.store.get(&target_id).cloned() else {
         return false;
     };
-    let resolver = resolver.unwrap_or_else(|| s.query.resolver.clone());
-    let resolved = match resolver(&target) {
-        Ok(r) => r,
-        Err(_) => return false,
+    // The inventory says whether it can run; the resolver itself runs on the worker.
+    let Readiness::Ready { route: guess, .. } = readiness_of(&target) else {
+        return false;
     };
-    let caps = resolved.transport.capabilities();
+    let resolver = resolver.unwrap_or_else(|| s.query.resolver.clone());
     let readonly = SafetyPolicy::new(&s.env_tags.tags).query_readonly_default(&target);
     let max_rows = match s.store.settings.default_row_limit {
         0 => wb_query::transport::DEFAULT_MAX_ROWS,
         n => n,
     };
     let keep_going = continue_on_error(s);
-    let Some(handle) = s.query.handle() else {
+    let Some(handle) = s.services.runtime_handle() else {
         return false;
     };
+    let wake = crate::services::wake(&s.services);
     let run_id = s.query.next_run;
     s.query.next_run += 1;
     let sender = s.query.tx.clone();
@@ -260,9 +214,8 @@ pub fn start_plan(
         database: t.database.clone(),
         max_rows,
         readonly,
-        session: caps.sessions.then(|| t.session.id.clone()),
     };
-    t.route = Some(resolved.route);
+    let route = t.route.unwrap_or(guess);
     t.error_mark = None;
     t.results.entries.clear();
     let mut stmts = Vec::new();
@@ -276,19 +229,51 @@ pub fn start_plan(
         stmts.push((sql, p.clone()));
     }
     t.results.active = 0;
-    let transport = resolved.transport.clone();
+    let mut session = std::mem::take(&mut t.session);
+    let run_target = target.clone();
     let task = handle.spawn(async move {
+        // One wake per message: an idle window stays idle and each landed event runs `poll` once.
+        let send = |m: Msg| {
+            let _ = sender.send(m);
+            wake();
+        };
+        let resolved = match resolver(&run_target) {
+            Ok(r) => r,
+            Err(e) => {
+                send(Msg::Event {
+                    tab,
+                    run: run_id,
+                    index: 0,
+                    ev: QueryEvent::Failed(QueryError::Connect {
+                        message: e.to_string(),
+                        hint: ConnectHint::None,
+                    }),
+                });
+                send(Msg::Done {
+                    tab,
+                    run: run_id,
+                    session: Some(session),
+                });
+                return;
+            }
+        };
+        send(Msg::Routed {
+            tab,
+            run: run_id,
+            route: resolved.route,
+        });
+        let transport = resolved.transport;
         let mut tpl = template;
         for (index, (sql, p)) in stmts.into_iter().enumerate() {
             let q = request(&tpl, &sql, &p);
-            let _ = sender.send(Msg::Begin {
+            send(Msg::Begin {
                 tab,
                 run: run_id,
                 index,
                 query_id: q.query_id.clone(),
             });
             let mut ok = false;
-            match transport.execute(q).await {
+            match session.run(transport.as_ref(), q).await {
                 Ok(mut stream) => {
                     while let Some(ev) = stream.next().await {
                         let end = match &ev {
@@ -296,7 +281,7 @@ pub fn start_plan(
                             QueryEvent::Failed(_) => Some(false),
                             _ => None,
                         };
-                        let _ = sender.send(Msg::Event {
+                        send(Msg::Event {
                             tab,
                             run: run_id,
                             index,
@@ -308,28 +293,48 @@ pub fn start_plan(
                         }
                     }
                 }
-                Err(e) => {
-                    let _ = sender.send(Msg::Event {
-                        tab,
-                        run: run_id,
-                        index,
-                        ev: QueryEvent::Failed(e),
-                    });
-                }
+                Err(e) => send(Msg::Event {
+                    tab,
+                    run: run_id,
+                    index,
+                    ev: QueryEvent::Failed(e),
+                }),
             }
-            if ok
-                && p.kind == StatementKind::Use
-                && let Some(db) = use_target(&sql)
+            if let Some(SessionNotice::Renewed {
+                replayed,
+                temporary_tables_lost,
+            }) = session.take_notice()
             {
-                tpl.database = Some(db);
+                send(Msg::SessionRenewed {
+                    tab,
+                    replayed,
+                    temporary_tables_lost,
+                });
+            }
+            if ok {
+                let whole = Statement {
+                    range: 0..sql.len(),
+                    kind: p.kind,
+                    format: None,
+                    inline_data: false,
+                };
+                session.record(&whole, &sql);
+                if p.kind == StatementKind::Use
+                    && let Some(db) = use_target(&sql)
+                {
+                    tpl.database = Some(db);
+                }
             }
             if !ok && !keep_going {
                 break;
             }
         }
-        let _ = sender.send(Msg::Done { tab, run: run_id });
+        send(Msg::Done {
+            tab,
+            run: run_id,
+            session: Some(session),
+        });
     });
-    let route = resolved.route;
     let database = t.database.clone();
     t.run = Some(RunState {
         id: run_id,
@@ -412,7 +417,11 @@ pub fn replay(
         }
     }
     if done {
-        let _ = s.query.tx.send(Msg::Done { tab, run: run_id });
+        let _ = s.query.tx.send(Msg::Done {
+            tab,
+            run: run_id,
+            session: None,
+        });
     }
     land(s);
 }
@@ -441,11 +450,30 @@ pub fn land(s: &mut AppState) -> bool {
                 index,
                 ev,
             } => on_event(s, tab, run, index, ev),
-            Msg::Done { tab, run } => {
+            Msg::Routed { tab, run, route } => {
+                if let Some(t) = s.query.tabs.get_mut(&tab)
+                    && let Some(r) = t.run.as_mut().filter(|r| r.id == run)
+                {
+                    r.route = route;
+                    t.route = Some(route);
+                }
+            }
+            Msg::SessionRenewed {
+                tab,
+                replayed,
+                temporary_tables_lost,
+            } => super::conn::session_renewed(s, tab, replayed, temporary_tables_lost),
+            Msg::Done { tab, run, session } => {
                 if let Some(t) = s.query.tabs.get_mut(&tab)
                     && t.run.as_ref().is_some_and(|r| r.id == run)
                 {
-                    t.run = None;
+                    let r = t.run.take();
+                    // A target change during the run started a new session; keep that one.
+                    if let (Some(session), Some(r)) = (session, r)
+                        && t.target.as_ref() == Some(&r.target)
+                    {
+                        t.session = session;
+                    }
                     // Statements a stop at a failure never sent leave no entry.
                     t.results.entries.retain(|e| e.state != EntryState::Queued);
                 }
@@ -559,14 +587,12 @@ fn finish_statement(s: &mut AppState, tab: TabId, run: u64, index: usize, outcom
         Some(QueryError::Server(se)) => se.position.map(|p| p.byte),
         _ => None,
     };
-    if outcome == RunOutcome::Ok {
-        t.session.record(kind, &sql);
-        if kind == StatementKind::Use
-            && let Some(db) = use_target(&sql)
-        {
-            t.database = Some(db.clone());
-            s.query.last_db.insert(target.clone(), db);
-        }
+    if outcome == RunOutcome::Ok
+        && kind == StatementKind::Use
+        && let Some(db) = use_target(&sql)
+    {
+        t.database = Some(db.clone());
+        s.query.last_db.insert(target.clone(), db);
     }
     let t = s.query.tab_mut(tab);
     if outcome == RunOutcome::Error {
@@ -719,41 +745,6 @@ pub fn abandon(s: &mut AppState, tab: TabId) {
     for f in pending {
         s.query.push_finished(f);
     }
-}
-
-/// Fetches `SHOW DATABASES` for `target` (sessionless) unless cached or in flight.
-pub fn fetch_databases(s: &mut AppState, target: &TargetId) {
-    use super::state::DbList;
-    if s.query.databases.contains_key(target) {
-        return;
-    }
-    let Some(t) = s.inventory.store.get(target).cloned() else {
-        return;
-    };
-    let Ok(resolved) = (s.query.resolver)(&t) else {
-        return;
-    };
-    let Some(handle) = s.query.handle() else {
-        return;
-    };
-    s.query.databases.insert(target.clone(), DbList::Loading);
-    let sender = s.query.tx.clone();
-    let id = target.clone();
-    handle.spawn(async move {
-        let q = QueryRequest::internal("SHOW DATABASES", Default::default()).tag("schema");
-        let result = wb_query::transport::collect(resolved.transport.as_ref(), q)
-            .await
-            .map(|rs| {
-                (0..rs.len())
-                    .filter_map(|i| match rs.cell(i, 0) {
-                        wb_query::result::CellRef::Text(t) => Some(t.to_owned()),
-                        _ => None,
-                    })
-                    .collect()
-            })
-            .map_err(|e| e.to_string());
-        let _ = sender.send(Msg::Databases { target: id, result });
-    });
 }
 
 #[cfg(test)]

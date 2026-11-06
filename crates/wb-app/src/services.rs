@@ -121,6 +121,13 @@ impl Services {
         self.runtime.as_ref().map(|r| r.handle().clone())
     }
 
+    /// Hands Services a worker runtime (what [`start_window`] does; `rune::Runtime` tests that
+    /// run real async work on the inline fake call it).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn set_runtime(&mut self, rt: tokio::runtime::Runtime) {
+        self.runtime = Some(rt);
+    }
+
     fn visibility(&self) -> Visibility {
         match &self.handle {
             // Headless, or before the window is ready.

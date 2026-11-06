@@ -53,10 +53,6 @@ pub const DOCK_ID: &str = "terminal";
 /// The feature's state: at most one terminal (WB-042 makes it a list of sessions).
 pub struct State {
     pub view: Option<TermView>,
-    /// Asks Rune for a frame from the PTY reader thread. `None` until the app hands one over
-    /// (FU-02 exposes `Services`' waker); until then a running session polls every 16 ms
-    /// while it is on screen.
-    pub waker: Option<Waker>,
     /// Option sends `ESC` + the key's base character (default on).
     pub option_as_meta: bool,
     /// History lines for new sessions (`BackendConfig::scrollback`).
@@ -69,7 +65,6 @@ impl Default for State {
     fn default() -> Self {
         State {
             view: None,
-            waker: None,
             option_as_meta: true,
             scrollback: BackendConfig::DEFAULT_SCROLLBACK,
             error: None,
@@ -124,6 +119,9 @@ pub struct TermView {
     versions: Vec<u64>,
     /// A PTY resize the 50 ms throttle skipped, sent again from `poll`.
     resize_pending: Option<TermSize>,
+    /// The PTY reader wakes the UI (it was spawned with `Services::waker()`); a live session
+    /// without one polls every 16 ms while it is on screen.
+    woken: bool,
 }
 
 impl TermView {
@@ -145,6 +143,7 @@ impl TermView {
             wheel_acc: 0.0,
             versions: Vec::new(),
             resize_pending: None,
+            woken: false,
         };
         v.refresh(None);
         v
@@ -167,13 +166,16 @@ impl TermView {
         cfg: BackendConfig,
         waker: Option<Waker>,
     ) -> io::Result<TermView> {
+        let woken = waker.is_some();
         let wake = move || {
             if let Some(w) = &waker {
                 w();
             }
         };
         let (pty, session) = spawn_session(spec, size, alacritty(size, cfg), wake)?;
-        Ok(TermView::with(session, Output::Pty(pty), size, false))
+        let mut v = TermView::with(session, Output::Pty(pty), size, false);
+        v.woken = woken;
+        Ok(v)
     }
 
     /// Whether a process is attached and hasn't exited.
@@ -357,7 +359,6 @@ pub fn open_dock(s: &mut AppState) {
 
 fn poll(s: &mut AppState, _now: f64, tx: &mut Tx) -> bool {
     let visible = showing(s);
-    let waker = s.terminal.waker.is_some();
     let Some(v) = s.terminal.view.as_mut() else {
         return false;
     };
@@ -366,7 +367,7 @@ fn poll(s: &mut AppState, _now: f64, tx: &mut Tx) -> bool {
         return false;
     }
     let changed = v.poll(tx);
-    if v.is_live() && !waker {
+    if v.is_live() && !v.woken {
         tx.wake_after(Duration::from_millis(16));
     }
     changed
@@ -401,11 +402,16 @@ pub fn start_shell(s: &mut AppState) {
         .view
         .as_ref()
         .map_or(TermSize::default(), |v| v.size);
+    spawn_in_dock(s, login_shell(cwd), size);
+}
+
+/// Starts `spec` as the dock's terminal; its PTY reader wakes the UI through `Services::waker()`.
+pub fn spawn_in_dock(s: &mut AppState, spec: SpawnSpec, size: TermSize) {
     let cfg = BackendConfig {
         scrollback: s.terminal.scrollback,
         ..BackendConfig::default()
     };
-    match TermView::spawn(login_shell(cwd), size, cfg, s.terminal.waker.clone()) {
+    match TermView::spawn(spec, size, cfg, s.services.waker()) {
         Ok(v) => {
             s.terminal.view = Some(v);
             s.terminal.error = None;

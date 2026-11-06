@@ -9,9 +9,10 @@ use rune_kit::{
 use wb_core::{Engine, Status, TargetId};
 use wb_query::transport::Route;
 
+use super::conn::fetch_databases;
 use super::editor::route_label;
-use super::run::{fetch_databases, readiness};
-use super::state::{DbList, Fix, Readiness, RunMode, TabSession};
+use super::run::readiness;
+use super::state::{DbList, Fix, Readiness, RunMode};
 use crate::feature::ViewCtx;
 use crate::features::env_tags::badge;
 use crate::features::jobs::{ToastKind, ToastSpec};
@@ -167,7 +168,7 @@ pub fn set_target(s: &mut AppState, id: TabId, target: TargetId) {
     }
     t.target = Some(target);
     t.database = db;
-    t.session = TabSession::new();
+    t.session = wb_query::session::Session::new();
     t.route = None;
     s.shell.generation += 1;
 }
