@@ -10,6 +10,7 @@ pub struct AppState {
     pub bridge: crate::features::bridge::State,
     pub cloud_auth: crate::features::cloud_auth::CloudAuthState,
     pub cloud_create: crate::features::cloud_create::State,
+    pub cloud_lifecycle: crate::features::cloud_lifecycle::State,
     pub cloud_services: crate::features::cloud_services::State,
     pub commandlog: crate::features::commandlog::State,
     pub completion: crate::features::completion::CompletionState,

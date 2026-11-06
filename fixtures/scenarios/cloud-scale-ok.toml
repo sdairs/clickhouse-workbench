@@ -1,0 +1,55 @@
+# WB-019: scale `prod-eu` to 3 replicas of 32 GiB: the dialog reads `get` (16–32 GiB), `scale`
+# answers the new values (flag `scaled`), and `get` reports them from then on.
+name = "cloud-scale-ok"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "**"]
+stdout = "chctl/local-clickhouse-list.empty.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.api-key.json"
+
+[[rule]]
+argv = ["cloud", "org", "list", "--json"]
+stdout = "chctl/cloud-org-list.json"
+
+[[rule]]
+argv = ["cloud", "service", "scale", "00000000-0000-4000-8000-000000000005", "**"]
+stdout = "chctl/cloud-service-scale.json"
+set = ["scaled"]
+
+[[rule]]
+argv = ["cloud", "service", "get", "00000000-0000-4000-8000-000000000005", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+when = "scaled"
+stdout = "chctl/cloud-service-get.scaled.json"
+
+[[rule]]
+argv = ["cloud", "service", "get", "00000000-0000-4000-8000-000000000005", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+stdout = "chctl/cloud-service-get.prod-eu.json"
+
+[[rule]]
+argv = ["cloud", "service", "get", "00000000-0000-4000-8000-000000000007", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+stdout = "chctl/cloud-service-get.staging-idle.json"
+
+[[rule]]
+argv = ["cloud", "service", "update", "00000000-0000-4000-8000-000000000007", "**"]
+stdout = "chctl/cloud-service-update.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+when = "scaled"
+stdout = "chctl/cloud-service-list.prod-eu-scaled.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+stdout = "chctl/cloud-service-list.mixed.json"

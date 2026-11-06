@@ -1,0 +1,538 @@
+//! The seven actions (section [`SECTION`]), the Cloud row's context menu, and the inspector's
+//! additions: every applicable action the WB-017 row doesn't already show (disabled ones with
+//! their reason), "Use API key…" when the credentials are read-only, and the job on the service
+//! ("in progress", Stop watching, Re-check).
+//!
+//! Each `enabled` reads the selected Cloud service: write access first (so a read-only session
+//! says so on every action), then a job already running on it, then its raw state.
+
+use std::time::Duration;
+
+use rune::{Cx, El, KeyEvent, PointerPress, Tx, col, el, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize, MenuItem};
+use wb_core::{JobState, Target};
+
+use super::jobs::Lifecycle;
+use super::{busy_job, delete, job_of, launch, reset_password, service_of, state_of};
+use crate::action::{Action, Chord};
+use crate::feature::{Inspector, Selection, ViewCtx};
+use crate::features::cloud_auth::WriteAbility;
+use crate::features::cloud_services::{self, selected_service};
+use crate::features::local_servers::MenuOpen;
+use crate::state::AppState;
+
+/// The palette section; also what the context menu lists.
+pub const SECTION: &str = "Cloud service";
+/// The menu's key.
+pub const MENU: &str = "cloud_lifecycle/menu";
+pub const NO_SERVICE: &str = "Select a Cloud service first";
+pub const BUSY: &str = "A job is running on it";
+/// A change of unknown outcome is pending: Re-check before sending another.
+pub const RECHECK_FIRST: &str = "Re-check the last change first";
+pub use crate::features::cloud_services::sidebar::NEEDS_KEY;
+
+/// The selected Cloud service, if `op` can run on it now.
+pub fn check(s: &AppState, op: Lifecycle) -> Result<Target, &'static str> {
+    let id = selected_service(s).ok_or(NO_SERVICE)?;
+    let t = s.inventory.store.get(&id).ok_or(NO_SERVICE)?;
+    if matches!(
+        s.cloud_auth.write_ability(),
+        WriteAbility::NeedsApiKey | WriteAbility::SignedOut
+    ) {
+        return Err(NEEDS_KEY);
+    }
+    if busy_job(s, &id.key()).is_some() {
+        return Err(BUSY);
+    }
+    let unsettled = job_of(s, &id)
+        .and_then(|j| s.jobs.runner.job(j))
+        .is_some_and(|j| {
+            s.cloud_lifecycle.tracked.contains_key(&j.id)
+                && (matches!(j.state, JobState::Unknown { .. }) || uncertain(&j.state))
+        });
+    if unsettled {
+        return Err(RECHECK_FIRST);
+    }
+    if !op.applies(state_of(t)) {
+        return Err(op.wrong_state());
+    }
+    Ok(t.clone())
+}
+
+/// Runs `op` on the selected service (after its confirmation).
+pub fn run(s: &mut AppState, op: Lifecycle) {
+    let Ok(t) = check(s, op) else {
+        return;
+    };
+    s.cloud_lifecycle.menu = None;
+    match op {
+        Lifecycle::Start | Lifecycle::Wake => {
+            let svc = service_of(&t);
+            let t2 = t.clone();
+            let title = format!(
+                "{} {}?",
+                if op == Lifecycle::Start {
+                    "Start"
+                } else {
+                    "Wake"
+                },
+                t.display_name
+            );
+            super::ask(
+                s,
+                op,
+                &t,
+                wb_core::Confirmation::None,
+                (title, Vec::new(), Vec::new(), "Go"),
+                move |s| {
+                    launch(s, op, &t2, &svc, Vec::new());
+                },
+            );
+        }
+        Lifecycle::Stop => {
+            let svc = service_of(&t);
+            let Some((org, id)) = super::ids(&t.id) else {
+                return;
+            };
+            let cmd = super::display(&super::jobs::args("stop", org, id, &[]));
+            let t2 = t.clone();
+            super::ask(
+                s,
+                op,
+                &t,
+                wb_core::Confirmation::Simple,
+                (
+                    format!("Stop {}?", t.display_name),
+                    vec!["Compute stops and its data stays; Start brings it back.".to_owned()],
+                    vec![cmd],
+                    "Stop",
+                ),
+                move |s| {
+                    launch(s, Lifecycle::Stop, &t2, &svc, Vec::new());
+                },
+            );
+        }
+        Lifecycle::Scale => super::open_scale(s, &t),
+        Lifecycle::Update => super::open_update(s, &t),
+        Lifecycle::ResetPassword => reset_password::request(s, &t),
+        Lifecycle::Delete => delete::request(s, &t),
+    }
+    s.cloud_lifecycle.changed();
+}
+
+fn preview(s: &AppState, verb: &str) -> Option<String> {
+    let id = selected_service(s)?;
+    let (org, svc) = super::ids(&id)?;
+    let flags: Vec<String> = match verb {
+        "scale" | "update" => vec!["…".to_owned()],
+        _ => Vec::new(),
+    };
+    Some(super::display(&super::jobs::args(verb, org, svc, &flags)))
+}
+
+pub static START: Action = Action {
+    id: "cloud.start",
+    title: "Start",
+    section: SECTION,
+    keywords: &["cloud", "service", "start", "resume"],
+    command_preview: Some(|s| preview(s, "start")),
+    enabled: |s| check(s, Lifecycle::Start).map(|_| ()),
+    run: |s, tx| {
+        run(s, Lifecycle::Start);
+        tx.wake_after(Duration::ZERO);
+    },
+    ..Action::BASE
+};
+
+pub static STOP: Action = Action {
+    id: "cloud.stop",
+    title: "Stop",
+    section: SECTION,
+    keywords: &["cloud", "service", "stop", "idle", "pause"],
+    command_preview: Some(|s| preview(s, "stop")),
+    enabled: |s| check(s, Lifecycle::Stop).map(|_| ()),
+    destructive: true,
+    run: |s, tx| {
+        run(s, Lifecycle::Stop);
+        tx.wake_after(Duration::ZERO);
+    },
+    ..Action::BASE
+};
+
+pub static WAKE: Action = Action {
+    id: "cloud.wake",
+    title: "Wake",
+    section: SECTION,
+    keywords: &["cloud", "service", "wake", "idle", "awake"],
+    command_preview: Some(|s| preview(s, "wake")),
+    enabled: |s| check(s, Lifecycle::Wake).map(|_| ()),
+    run: |s, tx| {
+        run(s, Lifecycle::Wake);
+        tx.wake_after(Duration::ZERO);
+    },
+    ..Action::BASE
+};
+
+pub static SCALE: Action = Action {
+    id: "cloud.scale",
+    title: "Scale…",
+    section: SECTION,
+    keywords: &["cloud", "service", "scale", "replicas", "memory", "resize"],
+    command_preview: Some(|s| preview(s, "scale")),
+    enabled: |s| check(s, Lifecycle::Scale).map(|_| ()),
+    run: |s, tx| {
+        run(s, Lifecycle::Scale);
+        tx.wake_after(Duration::ZERO);
+    },
+    ..Action::BASE
+};
+
+pub static UPDATE: Action = Action {
+    id: "cloud.update",
+    title: "Update…",
+    section: SECTION,
+    keywords: &[
+        "cloud", "service", "rename", "ip", "allow", "tags", "channel", "mysql",
+    ],
+    command_preview: Some(|s| preview(s, "update")),
+    enabled: |s| check(s, Lifecycle::Update).map(|_| ()),
+    run: |s, tx| {
+        run(s, Lifecycle::Update);
+        tx.wake_after(Duration::ZERO);
+    },
+    ..Action::BASE
+};
+
+pub static RESET_PASSWORD: Action = Action {
+    id: "cloud.reset-password",
+    title: "Reset password…",
+    section: SECTION,
+    keywords: &["cloud", "service", "password", "reset", "credentials"],
+    command_preview: Some(|s| preview(s, "reset-password")),
+    enabled: |s| check(s, Lifecycle::ResetPassword).map(|_| ()),
+    destructive: true,
+    run: |s, tx| {
+        run(s, Lifecycle::ResetPassword);
+        tx.wake_after(Duration::ZERO);
+    },
+    ..Action::BASE
+};
+
+pub static DELETE: Action = Action {
+    id: "cloud.delete",
+    title: "Delete…",
+    section: SECTION,
+    keywords: &["cloud", "service", "delete", "remove", "drop"],
+    command_preview: Some(|s| preview(s, "delete")),
+    enabled: |s| check(s, Lifecycle::Delete).map(|_| ()),
+    destructive: true,
+    run: |s, tx| {
+        run(s, Lifecycle::Delete);
+        tx.wake_after(Duration::ZERO);
+    },
+    ..Action::BASE
+};
+
+/// The actions in menu order.
+pub static ORDER: [(&Action, Lifecycle); 7] = [
+    (&START, Lifecycle::Start),
+    (&WAKE, Lifecycle::Wake),
+    (&STOP, Lifecycle::Stop),
+    (&SCALE, Lifecycle::Scale),
+    (&UPDATE, Lifecycle::Update),
+    (&RESET_PASSWORD, Lifecycle::ResetPassword),
+    (&DELETE, Lifecycle::Delete),
+];
+
+// ── inspector ────────────────────────────────────────────────────────────────
+
+/// WB-017's inspector for a selected service, plus this feature's actions and job.
+pub fn inspect(s: &AppState, sel: &Selection, vcx: &mut ViewCtx<'_>) -> Option<Inspector> {
+    let Selection::Item { feature, id } = sel else {
+        return None;
+    };
+    if *feature != cloud_services::FEATURE_ID {
+        return None;
+    }
+    let tid = wb_core::TargetId::from_key(id)?;
+    let t = s.inventory.store.get(&tid)?.clone();
+    let mut ins = cloud_services::inspector::inspect(s, sel, vcx)?;
+    let k = vcx.th.kit;
+    let mut extra = col().key("cloud_lifecycle/inspector").w_full().gap(8.0);
+    if let Some(job) = job_panel(s, &t, vcx) {
+        extra = extra.child(job);
+    }
+    // Three to a row: the inspector is narrow and rows don't wrap.
+    let mut built: Vec<El> = Vec::new();
+    for (a, op) in ORDER {
+        // WB-017's row already shows the enabled header actions.
+        let shown_there = cloud_services::page::HEADER_ACTIONS.contains(&a.id);
+        let enabled = (a.enabled)(s);
+        if shown_there && enabled.is_ok() {
+            continue;
+        }
+        let applicable = op.applies(state_of(&t)) || enabled == Err(NEEDS_KEY);
+        if !applicable {
+            continue;
+        }
+        let run = a.run;
+        let mut b = Button::new(a.title)
+            .variant(if a.destructive {
+                ButtonVariant::Outline
+            } else {
+                ButtonVariant::Neutral
+            })
+            .control_size(ControlSize::Small)
+            .disabled(enabled.is_err())
+            .on_press_tx(move |s: &mut AppState, tx| run(s, tx));
+        if let Err(why) = enabled {
+            b = b.help(why);
+        }
+        built.push(
+            b.build(k)
+                .key(format!("cloud_lifecycle/inspector/{}", op.verb())),
+        );
+    }
+    if !built.is_empty() {
+        let mut buttons = col().key("cloud_lifecycle/inspector/actions").gap(6.0);
+        let mut it = built.into_iter().peekable();
+        while it.peek().is_some() {
+            buttons = buttons.child(row().gap(6.0).children(it.by_ref().take(3)));
+        }
+        extra = extra.child(buttons);
+    }
+    if matches!(
+        s.cloud_auth.write_ability(),
+        WriteAbility::NeedsApiKey | WriteAbility::SignedOut
+    ) {
+        let use_key = crate::features::cloud_auth::USE_API_KEY.run;
+        extra = extra.child(
+            col()
+                .gap(6.0)
+                .child(
+                    text(NEEDS_KEY)
+                        .font(k.ty.small)
+                        .color(k.c.text_muted)
+                        .wrap(),
+                )
+                .child(
+                    Button::new("Use API key…")
+                        .variant(ButtonVariant::Outline)
+                        .control_size(ControlSize::Small)
+                        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| use_key(s, tx))
+                        .build(k)
+                        .key("cloud_lifecycle/inspector/use-key"),
+                ),
+        );
+    }
+    ins.body = col().w_full().gap(12.0).child(ins.body).child(extra);
+    Some(ins)
+}
+
+/// Whether a failed job is really "we don't know": its mutation timed out or lost the network.
+pub fn uncertain(state: &JobState) -> bool {
+    matches!(state, JobState::Failed { error, maybe_applied: true } if error.code == "timeout" || error.code == "transport")
+}
+
+/// The service's job: "in progress" with the amber glyph and Stop watching while it runs;
+/// "Unknown — re-check" with Re-check when we can't tell how it ended; the scale warning.
+pub fn job_panel(s: &AppState, t: &Target, vcx: &ViewCtx<'_>) -> Option<El> {
+    let jid = job_of(s, &t.id)?;
+    let j = s.jobs.runner.job(jid)?;
+    let k = vcx.th.kit;
+    let key = format!("cloud_lifecycle/job/{}", t.id.key());
+    let (word, detail) = match &j.state {
+        JobState::Queued | JobState::Running { .. } => (
+            "In progress".to_owned(),
+            format!(
+                "{} · {}",
+                j.spec.title,
+                crate::features::jobs::status_line(j)
+            ),
+        ),
+        JobState::Unknown { reason } => ("Unknown — re-check".to_owned(), reason.clone()),
+        st if uncertain(st) => (
+            "Unknown — re-check".to_owned(),
+            "The request may have been accepted.".to_owned(),
+        ),
+        JobState::Succeeded => (format!("{} · done", j.spec.title), String::new()),
+        JobState::Failed { error, .. } => {
+            (format!("{} · failed", j.spec.title), error.message.clone())
+        }
+        JobState::Cancelled => (
+            format!("{} · stopped watching", j.spec.title),
+            j.note.clone().unwrap_or_default(),
+        ),
+    };
+    // A finished job stays only while it needs attention (or has a warning).
+    let warning = s.cloud_lifecycle.warnings.get(&jid);
+    let attention = !j.state.is_finished() || j.state.can_recheck() || warning.is_some();
+    if !attention {
+        return None;
+    }
+    let mut head = row()
+        .gap(6.0)
+        .center_y()
+        .child(crate::features::jobs::status_icon(
+            vcx.th,
+            &if uncertain(&j.state) {
+                JobState::Unknown {
+                    reason: String::new(),
+                }
+            } else {
+                j.state.clone()
+            },
+        ))
+        .child(
+            text(word.clone())
+                .key(format!("{key}/status"))
+                .font(k.ty.ui_medium)
+                .color(k.c.text_strong)
+                .shrink()
+                .truncate(),
+        );
+    let mut c = col()
+        .key(key.clone())
+        .role("group")
+        .label(word)
+        .w_full()
+        .padding(10.0)
+        .gap(6.0)
+        .radius(6.0)
+        .fill(k.c.layer_01)
+        .border(1.0, k.c.border_muted);
+    if !j.state.is_finished() {
+        head = head.child(rune::spacer()).child(
+            Button::new("Stop watching")
+                .variant(ButtonVariant::GhostMuted)
+                .control_size(ControlSize::Small)
+                .help("Ends the polling only: the Cloud operation goes on")
+                .on_press(move |s: &mut AppState| {
+                    s.jobs.runner.cancel(jid);
+                    s.cloud_lifecycle.changed();
+                })
+                .build(k)
+                .key(format!("{key}/cancel")),
+        );
+    } else if j.state.can_recheck() {
+        head = head.child(rune::spacer()).child(
+            Button::new("Re-check")
+                .variant(ButtonVariant::Outline)
+                .control_size(ControlSize::Small)
+                .help("Runs one get; never sends the change again")
+                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                    s.jobs.runner.recheck(jid);
+                    s.cloud_lifecycle.changed();
+                    tx.wake_after(Duration::ZERO);
+                })
+                .build(k)
+                .key(format!("{key}/recheck")),
+        );
+    }
+    c = c.child(head);
+    if !detail.is_empty() {
+        c = c.child(text(detail).font(k.ty.small).color(k.c.text_muted).wrap());
+    }
+    if let Some(w) = warning {
+        c = c.child(
+            text(w.clone())
+                .key(format!("{key}/warning"))
+                .role("alert")
+                .font(k.ty.small)
+                .color(k.c.text_base)
+                .wrap(),
+        );
+    }
+    Some(c)
+}
+
+// ── context menu ─────────────────────────────────────────────────────────────
+
+/// The Cloud row's right-click: selects the row and opens the menu at the pointer.
+pub fn open_menu(
+    target: wb_core::TargetId,
+) -> impl Fn(&mut AppState, PointerPress, &mut Tx) + 'static {
+    move |s: &mut AppState, press: PointerPress, tx: &mut Tx| {
+        s.shell.selection = Selection::Item {
+            feature: cloud_services::FEATURE_ID,
+            id: target.key(),
+        };
+        s.cloud_lifecycle.menu = Some(MenuOpen {
+            target: target.clone(),
+            at: Some(press),
+        });
+        s.cloud_lifecycle.changed();
+        tx.wake_after(Duration::ZERO);
+    }
+}
+
+pub fn close_menu(s: &mut AppState) {
+    s.cloud_lifecycle.menu = None;
+    s.cloud_lifecycle.changed();
+}
+
+/// ⇧F10 on a selected Cloud service opens its menu under its row.
+pub fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let Ok(chord) = Chord::parse("shift+f10") else {
+        return false;
+    };
+    if !chord.matches(ev, tx) {
+        return false;
+    }
+    let Some(id) = selected_service(s) else {
+        return false;
+    };
+    s.cloud_lifecycle.menu = Some(MenuOpen {
+        target: id,
+        at: None,
+    });
+    s.cloud_lifecycle.changed();
+    true
+}
+
+/// The open menu: Open, then every lifecycle action (disabled ones with their reason).
+pub fn menu_overlay(s: &AppState, cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) {
+    let Some(m) = &s.cloud_lifecycle.menu else {
+        return;
+    };
+    let k = vcx.th.kit;
+    let point = m.at.or_else(|| {
+        cx.window_layout(&cloud_services::rows::row_key(&m.target))
+            .map(|r| PointerPress {
+                x: r[0] + 12.0,
+                y: r[1] + r[3],
+            })
+    });
+    let Some(point) = point else {
+        return;
+    };
+    let mut menu = rune_kit::context_menu(
+        MENU,
+        el().key(MENU)
+            .role("menu")
+            .label("Cloud service actions")
+            .size(0.0, 0.0),
+        Some(point),
+    )
+    .on_close(close_menu);
+    let open = &cloud_services::OPEN_SERVICE;
+    let all = std::iter::once(open).chain(ORDER.iter().map(|(a, _)| *a));
+    for a in all {
+        let mut item = MenuItem::new(a.title);
+        match (a.enabled)(s) {
+            Ok(()) => {
+                let run = a.run;
+                item = item.on_select_tx(move |s: &mut AppState, tx: &mut Tx| {
+                    close_menu(s);
+                    if (a.enabled)(s).is_ok() {
+                        run(s, tx);
+                    }
+                });
+            }
+            Err(why) => item = item.disabled(true).description(why),
+        }
+        menu = menu.item(item);
+    }
+    let trigger = menu.build(k, vcx.layer);
+    vcx.layer.push(trigger);
+}

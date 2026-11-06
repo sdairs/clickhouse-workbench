@@ -41,7 +41,7 @@ pub const SLOW_POLL: f64 = 30.0;
 pub const NOT_FOUND: &str = "resource_not_found";
 
 /// Actions shown in the header for the page's target (WB-009 ids; append-only).
-pub static HEADER_ACTIONS: &[&str] = &[];
+pub static HEADER_ACTIONS: &[&str] = &["cloud.start", "cloud.wake", "cloud.stop", "cloud.scale"];
 
 /// One tab inside the Service page.
 pub struct ServicePageTab {

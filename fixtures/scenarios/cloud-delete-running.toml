@@ -1,0 +1,66 @@
+# WB-019: delete the running `analytics`: the job stops it (`stopping` → `s1` →
+# `stopped`), deletes it (`deleted`), and `get` then says `resource_not_found`; the list drops it.
+name = "cloud-delete-running"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "**"]
+stdout = "chctl/local-clickhouse-list.empty.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.api-key.json"
+
+[[rule]]
+argv = ["cloud", "org", "list", "--json"]
+stdout = "chctl/cloud-org-list.json"
+
+[[rule]]
+argv = ["cloud", "service", "stop", "00000000-0000-4000-8000-000000000002", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+stdout = "chctl/cloud-service-stop.analytics.json"
+set = ["stopping"]
+
+[[rule]]
+argv = ["cloud", "service", "delete", "00000000-0000-4000-8000-000000000002", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+stdout = "chctl/cloud-service-delete.json"
+set = ["deleted"]
+
+[[rule]]
+argv = ["cloud", "service", "get", "00000000-0000-4000-8000-000000000002", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+when = "deleted"
+exit = 1
+stderr = "chctl/errors/resource-not-found.stderr"
+
+[[rule]]
+argv = ["cloud", "service", "get", "00000000-0000-4000-8000-000000000002", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+when = "s1"
+stdout = "chctl/cloud-service-get.analytics-stopped.json"
+set = ["stopped"]
+
+[[rule]]
+argv = ["cloud", "service", "get", "00000000-0000-4000-8000-000000000002", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+when = "stopping"
+stdout = "chctl/cloud-service-get.analytics-stopping.json"
+set = ["s1"]
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+when = "deleted"
+stdout = "chctl/cloud-service-list.analytics-deleted.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+when = "stopping"
+stdout = "chctl/cloud-service-list.analytics-stopping.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+stdout = "chctl/cloud-service-list.json"
