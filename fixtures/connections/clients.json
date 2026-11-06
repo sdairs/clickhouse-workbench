@@ -1,0 +1,264 @@
+[
+  {
+    "note": "1 log_comment",
+    "user": "default",
+    "http_user_agent": "clickhousectl/0.5.0",
+    "interface": 2,
+    "log_comment": "chwb:connections",
+    "query": "SELECT 1",
+    "class": "Workbench",
+    "product": "ClickHouse Workbench"
+  },
+  {
+    "note": "1 query marker",
+    "user": "default",
+    "interface": 2,
+    "query": "/* chwb:schema */ SHOW DATABASES",
+    "class": "Workbench",
+    "product": "ClickHouse Workbench"
+  },
+  {
+    "note": "2 agent via clickhousectl",
+    "user": "default",
+    "http_user_agent": "clickhousectl/0.5.0 (agent=claude-code)",
+    "interface": 2,
+    "version": "0.5.0",
+    "agent": "claude-code",
+    "class": "Agent",
+    "product": "claude-code via clickhousectl"
+  },
+  {
+    "note": "3 clickhousectl",
+    "user": "default",
+    "http_user_agent": "clickhousectl/0.5.0",
+    "interface": 2,
+    "version": "0.5.0",
+    "class": "Cli",
+    "product": "clickhousectl"
+  },
+  {
+    "note": "4 grafana",
+    "user": "grafana_ro",
+    "client_name": "grafana-clickhouse-datasource",
+    "interface": 1,
+    "class": "Bi",
+    "product": "Grafana"
+  },
+  {
+    "note": "5 metabase",
+    "user": "bi",
+    "http_user_agent": "metabase/v0.50.3",
+    "interface": 2,
+    "version": "v0.50.3",
+    "class": "Bi",
+    "product": "Metabase"
+  },
+  {
+    "note": "6 datagrip",
+    "user": "dev",
+    "http_user_agent": "DataGrip/2024.2 ClickHouse-JdbcDriver/0.6.3",
+    "interface": 2,
+    "class": "Ide",
+    "product": "DataGrip"
+  },
+  {
+    "note": "7 clickhouse-connect",
+    "user": "svc_orders",
+    "http_user_agent": "clickhouse-connect/0.8.11 (lv:py/3.12.4; mode:sync; os:linux; arch:x86_64)",
+    "interface": 2,
+    "version": "0.8.11",
+    "class": "Driver",
+    "product": "Python (clickhouse-connect)"
+  },
+  {
+    "note": "8 clickhouse-driver",
+    "user": "etl",
+    "client_name": "python-driver",
+    "interface": 1,
+    "class": "Driver",
+    "product": "Python (clickhouse-driver)"
+  },
+  {
+    "note": "9 clickhouse-go",
+    "user": "ingest",
+    "client_name": "clickhouse-go/2.30.0",
+    "interface": 1,
+    "version": "2.30.0",
+    "class": "Driver",
+    "product": "Go"
+  },
+  {
+    "note": "10 jdbc",
+    "user": "app",
+    "http_user_agent": "ClickHouse-JdbcDriver/0.6.3 (Linux; jvm:17.0.10)",
+    "interface": 2,
+    "class": "Driver",
+    "product": "Java/JDBC"
+  },
+  {
+    "note": "11 clickhouse-js",
+    "user": "web",
+    "http_user_agent": "clickhouse-js/1.8.1 (lv:nodejs/v20.11.0; os:darwin)",
+    "interface": 2,
+    "version": "1.8.1",
+    "class": "Driver",
+    "product": "Node.js"
+  },
+  {
+    "note": "12 clickhouse-rs",
+    "user": "svc",
+    "http_user_agent": "clickhouse-rs/0.13.1",
+    "interface": 2,
+    "version": "0.13.1",
+    "class": "Driver",
+    "product": "Rust"
+  },
+  {
+    "note": "13 clickhouse-client",
+    "user": "default",
+    "client_name": "ClickHouse client",
+    "interface": 1,
+    "class": "Cli",
+    "product": "clickhouse-client"
+  },
+  {
+    "note": "14 clickhouse-local",
+    "user": "default",
+    "interface": 6,
+    "class": "Cli",
+    "product": "clickhouse-local"
+  },
+  {
+    "note": "15 sql console",
+    "user": "sql-console:00000000-0000-4000-8000-000000000021",
+    "interface": 2,
+    "class": "Cloud",
+    "product": "SQL console"
+  },
+  {
+    "note": "16 browser",
+    "user": "default",
+    "http_user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
+    "interface": 2,
+    "class": "Browser",
+    "product": "Browser (Play UI or a web app)"
+  },
+  {
+    "note": "17 curl",
+    "user": "default",
+    "http_user_agent": "curl/8.7.1",
+    "interface": 2,
+    "version": "8.7.1",
+    "class": "Script",
+    "product": "curl"
+  },
+  {
+    "note": "18 mysql wire",
+    "user": "default",
+    "client_name": "mysql-connector-python",
+    "interface": 4,
+    "class": "Wire",
+    "product": "MySQL protocol (mysql-connector-python)"
+  },
+  {
+    "note": "19 unknown",
+    "user": "default",
+    "http_user_agent": "acme-exporter/3.1 (+https://example.invalid/bot)",
+    "interface": 2,
+    "class": "Unknown",
+    "product": "acme-exporter/3.1 (+https://example.invalid/bot)"
+  },
+  {
+    "note": "real: superset before its driver",
+    "user": "bi",
+    "http_user_agent": "superset/4.0 clickhouse-connect/0.8.1 (lv:py/3.11; mode:sync; os:linux)",
+    "interface": 2,
+    "version": "4.0",
+    "class": "Bi",
+    "product": "Superset"
+  },
+  {
+    "note": "real: dbeaver over jdbc",
+    "user": "dev",
+    "http_user_agent": "DBeaver/24.2.0 ClickHouse-JdbcDriver/0.6.5 (Linux; jvm:21.0.4)",
+    "interface": 2,
+    "version": "24.2.0",
+    "class": "Ide",
+    "product": "DBeaver"
+  },
+  {
+    "note": "real: clickhouse-connect async",
+    "user": "svc_orders",
+    "http_user_agent": "clickhouse-connect/0.7.19 (lv:py/3.11.9; mode:async; os:linux)",
+    "interface": 2,
+    "class": "Driver",
+    "product": "Python (clickhouse-connect)"
+  },
+  {
+    "note": "real: go driver over http",
+    "user": "ingest",
+    "http_user_agent": "clickhouse-go/2.28.3 (lv:go/1.22.5; os:linux)",
+    "interface": 2,
+    "version": "2.28.3",
+    "class": "Driver",
+    "product": "Go"
+  },
+  {
+    "note": "real: java client v2",
+    "user": "app",
+    "http_user_agent": "clickhouse-java-v2/0.7.1 ClickHouse-JavaClient/0.7.1 (Linux; jvm:17)",
+    "interface": 2,
+    "class": "Driver",
+    "product": "Java/JDBC"
+  },
+  {
+    "note": "real: python-requests",
+    "user": "cron",
+    "http_user_agent": "python-requests/2.32.3",
+    "interface": 2,
+    "class": "Script",
+    "product": "python-requests"
+  },
+  {
+    "note": "real: go net/http",
+    "user": "exporter",
+    "http_user_agent": "Go-http-client/1.1",
+    "interface": 2,
+    "class": "Script",
+    "product": "Go net/http"
+  },
+  {
+    "note": "real: postgres wire psql",
+    "user": "default",
+    "client_name": "psql",
+    "interface": 5,
+    "class": "Wire",
+    "product": "PostgreSQL protocol (psql)"
+  },
+  {
+    "note": "real: clickhouse-client 26.9",
+    "user": "default",
+    "client_name": "ClickHouse client",
+    "interface": 1,
+    "class": "Cli",
+    "product": "clickhouse-client"
+  },
+  {
+    "note": "real: agent codex",
+    "user": "default",
+    "http_user_agent": "clickhousectl/0.5.0 (agent=codex)",
+    "interface": 2,
+    "agent": "codex",
+    "class": "Agent",
+    "product": "codex via clickhousectl"
+  },
+  {
+    "note": "real: grafana plugin on http",
+    "user": "grafana_ro",
+    "http_user_agent": "clickhouse-go/2.30.0 (lv:go/1.23.1; os:linux) grafana-clickhouse-datasource/4.5.1",
+    "interface": 2,
+    "version": "4.5.1",
+    "class": "Bi",
+    "product": "Grafana"
+  }
+]

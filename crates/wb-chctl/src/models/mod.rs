@@ -14,5 +14,6 @@ pub mod local_init;
 pub mod local_server_ops;
 pub mod local_servers;
 pub mod local_versions;
+pub mod query_endpoints;
 pub mod saved_query;
 pub mod update;

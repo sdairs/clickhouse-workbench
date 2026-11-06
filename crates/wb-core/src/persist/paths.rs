@@ -23,6 +23,8 @@ pub enum FileKind {
     EnvTags,
     Jobs,
     Commands,
+    /// `consumers.toml`: client groups pinned as named consumers (WB-037).
+    Consumers,
 }
 
 /// How a file is encoded.
@@ -34,13 +36,14 @@ pub enum Format {
 }
 
 impl FileKind {
-    pub const ALL: [FileKind; 6] = [
+    pub const ALL: [FileKind; 7] = [
         FileKind::Settings,
         FileKind::Workspace,
         FileKind::Remotes,
         FileKind::EnvTags,
         FileKind::Jobs,
         FileKind::Commands,
+        FileKind::Consumers,
     ];
 
     /// The file name under the root.
@@ -52,12 +55,15 @@ impl FileKind {
             FileKind::EnvTags => "env-tags.toml",
             FileKind::Jobs => "jobs.json",
             FileKind::Commands => "commands.jsonl",
+            FileKind::Consumers => "consumers.toml",
         }
     }
 
     pub fn format(self) -> Format {
         match self {
-            FileKind::Settings | FileKind::Remotes | FileKind::EnvTags => Format::Toml,
+            FileKind::Settings | FileKind::Remotes | FileKind::EnvTags | FileKind::Consumers => {
+                Format::Toml
+            }
             FileKind::Workspace | FileKind::Jobs => Format::Json,
             FileKind::Commands => Format::JsonLines,
         }

@@ -38,6 +38,7 @@ pub static ACTIONS: &[&Action] = &[
     &crate::features::cloud_lifecycle::WAKE,
     &crate::features::commandlog::COPY_SCRIPT,
     &crate::features::completion::TRIGGER,
+    &crate::features::connections::OPEN,
     &crate::features::env_tags::CLEAR,
     &crate::features::env_tags::SET,
     &crate::features::history::SAVE_TO_CLOUD,

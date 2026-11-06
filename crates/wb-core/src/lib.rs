@@ -4,6 +4,7 @@
 //! persistence, secrets, environment tags and the safety policy. No UI.
 
 pub mod command_log;
+pub mod consumers;
 pub mod driver;
 pub mod env_tags;
 pub mod history;

@@ -1,0 +1,226 @@
+[
+  {
+    "user": "svc_orders",
+    "client_name": "",
+    "http_user_agent": "clickhouse-connect/0.8.11 (lv:py/3.12.4; mode:sync; os:linux)",
+    "interface": 2,
+    "address": "::ffff:10.0.8.3",
+    "client_hostname": "",
+    "queries": 31004,
+    "errors": 2,
+    "read_bytes": 62277025792,
+    "written_rows": 12400000,
+    "total_duration_ms": 372048,
+    "first_seen": "2026-11-05 12:10:00",
+    "last_seen": "2026-11-06 12:04:51",
+    "query_kinds": [
+      "Select",
+      "Insert"
+    ],
+    "tables": [
+      "shop.orders",
+      "shop.customers",
+      "shop.refunds"
+    ]
+  },
+  {
+    "user": "svc_orders",
+    "client_name": "",
+    "http_user_agent": "clickhouse-connect/0.8.11 (lv:py/3.12.4; mode:async; os:linux)",
+    "interface": 2,
+    "address": "10.0.8.3",
+    "client_hostname": "",
+    "queries": 17206,
+    "errors": 1,
+    "read_bytes": 32212254720,
+    "written_rows": 4100000,
+    "total_duration_ms": 206472,
+    "first_seen": "2026-11-05 12:10:00",
+    "last_seen": "2026-11-06 12:03:10",
+    "query_kinds": [
+      "Insert"
+    ],
+    "tables": [
+      "shop.orders"
+    ]
+  },
+  {
+    "user": "grafana_ro",
+    "client_name": "grafana-clickhouse-datasource",
+    "http_user_agent": "",
+    "interface": 1,
+    "address": "::ffff:10.0.9.12",
+    "client_hostname": "",
+    "queries": 9877,
+    "errors": 0,
+    "read_bytes": 1209462790553,
+    "written_rows": 0,
+    "total_duration_ms": 118524,
+    "first_seen": "2026-11-05 12:10:00",
+    "last_seen": "2026-11-06 12:04:40",
+    "query_kinds": [
+      "Select"
+    ],
+    "tables": [
+      "analytics.events_hourly"
+    ]
+  },
+  {
+    "user": "default",
+    "client_name": "",
+    "http_user_agent": "clickhousectl/0.5.0 (agent=claude)",
+    "interface": 2,
+    "address": "::ffff:10.0.4.17",
+    "client_hostname": "",
+    "queries": 412,
+    "errors": 7,
+    "read_bytes": 3650722201,
+    "written_rows": 220000,
+    "total_duration_ms": 4944,
+    "first_seen": "2026-11-05 12:10:00",
+    "last_seen": "2026-11-06 12:04:12",
+    "query_kinds": [
+      "Select",
+      "Create",
+      "Insert"
+    ],
+    "tables": [
+      "analytics.events",
+      "analytics.events_hourly",
+      "system.tables"
+    ]
+  },
+  {
+    "user": "default",
+    "client_name": "",
+    "http_user_agent": "clickhousectl/0.5.0 (agent=codex)",
+    "interface": 2,
+    "address": "::ffff:10.0.4.2",
+    "client_hostname": "",
+    "queries": 96,
+    "errors": 0,
+    "read_bytes": 859832320,
+    "written_rows": 0,
+    "total_duration_ms": 1152,
+    "first_seen": "2026-11-05 12:10:00",
+    "last_seen": "2026-11-06 11:58:02",
+    "query_kinds": [
+      "Select"
+    ],
+    "tables": [
+      "analytics.events"
+    ]
+  },
+  {
+    "user": "default",
+    "client_name": "ClickHouse client",
+    "http_user_agent": "",
+    "interface": 1,
+    "address": "::ffff:10.0.4.2",
+    "client_hostname": "",
+    "queries": 58,
+    "errors": 3,
+    "read_bytes": 146800640,
+    "written_rows": 0,
+    "total_duration_ms": 696,
+    "first_seen": "2026-11-05 12:10:00",
+    "last_seen": "2026-11-06 11:40:19",
+    "query_kinds": [
+      "Select"
+    ],
+    "tables": [
+      "analytics.events",
+      "system.parts"
+    ]
+  },
+  {
+    "user": "etl",
+    "client_name": "python-driver",
+    "http_user_agent": "",
+    "interface": 1,
+    "address": "::ffff:10.0.7.21",
+    "client_hostname": "",
+    "queries": 1204,
+    "errors": 0,
+    "read_bytes": 9663676416,
+    "written_rows": 88000000,
+    "total_duration_ms": 14448,
+    "first_seen": "2026-11-05 12:10:00",
+    "last_seen": "2026-11-06 11:00:03",
+    "query_kinds": [
+      "Insert"
+    ],
+    "tables": [
+      "raw.events_in",
+      "analytics.events",
+      "analytics.sessions",
+      "analytics.users",
+      "analytics.geo",
+      "analytics.devices"
+    ]
+  },
+  {
+    "user": "bi",
+    "client_name": "",
+    "http_user_agent": "metabase/v0.50.3 ClickHouse-JdbcDriver/0.6.3",
+    "interface": 2,
+    "address": "::ffff:10.0.9.40",
+    "client_hostname": "",
+    "queries": 344,
+    "errors": 12,
+    "read_bytes": 6442450944,
+    "written_rows": 0,
+    "total_duration_ms": 4128,
+    "first_seen": "2026-11-05 12:10:00",
+    "last_seen": "2026-11-06 09:12:44",
+    "query_kinds": [
+      "Select"
+    ],
+    "tables": [
+      "analytics.events_hourly",
+      "shop.orders"
+    ]
+  },
+  {
+    "user": "default",
+    "client_name": "",
+    "http_user_agent": "curl/8.7.1",
+    "interface": 2,
+    "address": "::ffff:10.0.4.2",
+    "client_hostname": "",
+    "queries": 12,
+    "errors": 1,
+    "read_bytes": 1048576,
+    "written_rows": 0,
+    "total_duration_ms": 144,
+    "first_seen": "2026-11-05 12:10:00",
+    "last_seen": "2026-11-05 23:10:31",
+    "query_kinds": [
+      "Select"
+    ],
+    "tables": [
+      "system.one"
+    ]
+  },
+  {
+    "user": "sql-console:00000000-0000-4000-8000-000000000021",
+    "client_name": "",
+    "http_user_agent": "Mozilla/5.0 (X11; Linux x86_64)",
+    "interface": 2,
+    "address": "::ffff:10.0.2.9",
+    "client_hostname": "",
+    "queries": 88,
+    "errors": 4,
+    "read_bytes": 2147483648,
+    "written_rows": 0,
+    "total_duration_ms": 1056,
+    "first_seen": "2026-11-05 12:10:00",
+    "last_seen": "2026-11-06 10:22:05",
+    "query_kinds": [
+      "Select"
+    ],
+    "tables": [
+      "analytics.events"
+    ]
+  }
+]

@@ -1,0 +1,36 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-4000-8000-0000000000e2",
+      "name": "daily totals",
+      "database": "default",
+      "apiKeyIds": [
+        "00000000-0000-4000-8000-000000000009"
+      ],
+      "roles": [
+        "reader"
+      ],
+      "allowedOrigins": [
+        "https://dash.example.invalid"
+      ],
+      "url": "https://queries.example.invalid/run/00000000-0000-4000-8000-0000000000e2",
+      "ownerType": "user"
+    },
+    {
+      "id": "00000000-0000-4000-8000-0000000000e3",
+      "name": "orders by region",
+      "database": "shop",
+      "apiKeyIds": [],
+      "roles": [
+        "reader",
+        "analyst"
+      ],
+      "url": "https://queries.example.invalid/run/00000000-0000-4000-8000-0000000000e3",
+      "ownerType": "queryApiEndpoint"
+    }
+  ],
+  "pagination": {
+    "limit": 100,
+    "totalRecords": 2
+  }
+}

@@ -1,0 +1,56 @@
+# Connections (WB-037) on Cloud: one project (the `/fixture/acme` stand-in) with the populated local
+# lists, signed in with OAuth (read-only, so a Query API route can't kill), and the env-tags org:
+# `prod-eu` running and `staging-eu` idle. ClickPipes and both Query API endpoint reads answer for
+# any service. There is no `cloud service query` rule: the tests assert an idle service is never
+# queried, and a query over this scenario's Query API fails (exit 2, unmatched).
+#
+#   WB_FAKE_CHCTL=fixtures/scenarios/connections-cloud.toml cargo run -p wb-app
+name = "connections-cloud"
+chctl_version = "0.5.0"
+initial_flags = ["signed-in"]
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--global", "--json"]
+stdout = "chctl/local-clickhouse-list-global.populated.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+stdout = "chctl/local-clickhouse-list.populated.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.populated.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+when = "signed-in"
+stdout = "chctl/cloud-auth-status.oauth.json"
+
+[[rule]]
+argv = ["cloud", "org", "list", "--json"]
+when = "signed-in"
+stdout = "chctl/cloud-org-list.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "**"]
+when = "signed-in"
+stdout = "chctl/cloud-service-list.env-tags.json"
+
+[[rule]]
+argv = ["cloud", "clickpipe", "list", "**"]
+when = "signed-in"
+stdout = "chctl/cloud-clickpipe-list.json"
+
+[[rule]]
+argv = ["cloud", "service", "query-endpoint", "get", "**"]
+when = "signed-in"
+stdout = "chctl/cloud-service-query-endpoint-get.json"
+
+[[rule]]
+argv = ["cloud", "query-api-endpoint", "list", "**"]
+when = "signed-in"
+stdout = "chctl/cloud-query-api-endpoint-list.json"

@@ -55,8 +55,11 @@ pub struct ServicePageTab {
 }
 
 /// The page-tab registry (append-only).
-pub static PAGE_TABS: &[&ServicePageTab] =
-    &[&overview::TAB, &crate::features::cloud_postgres::page::TAB];
+pub static PAGE_TABS: &[&ServicePageTab] = &[
+    &overview::TAB,
+    &crate::features::cloud_postgres::page::TAB,
+    &crate::features::connections::PAGE_TAB,
+];
 
 /// One open Service page.
 pub struct Page {
