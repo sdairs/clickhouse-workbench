@@ -17,6 +17,7 @@ pub struct AppState {
     pub completion: crate::features::completion::CompletionState,
     pub demo: crate::features::demo::State,
     pub env_tags: crate::features::env_tags::State,
+    pub history: crate::features::history::HistoryState,
     pub inventory: wb_core::Inventory,
     pub jobs: crate::features::jobs::State,
     pub lineage: crate::features::lineage::State,

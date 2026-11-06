@@ -1,0 +1,115 @@
+# WB-028: the m0-demo inventory (project `/fixture/acme`: `default` running, `dev` stopped; one org
+# with `analytics` running, `etl` idle and `events` stopped) signed in with an API key, and the
+# saved queries of `analytics` (two list pages, one `get`, writes answered from fixtures).
+# Flags change the answers:
+#   oauth        `cloud auth status` reports OAuth (read-only) and writes exit 4
+#   empty-saved  `analytics` has no saved queries
+#   saved-error  listing fails with a network error
+#   loop-cursor  the second list page points back at its own cursor
+#
+#   WB_FAKE_CHCTL=fixtures/scenarios/saved-queries.toml cargo run -p wb-app
+#
+# No rule creates, updates or deletes anything real: every answer is a fixture.
+name = "saved-queries"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+# Local
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--global", "--json"]
+stdout = "chctl/local-clickhouse-list-global.populated.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+stdout = "chctl/local-clickhouse-list.populated.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.populated.json"
+
+[[rule]]
+argv = ["local", "list", "--json"]
+stdout = "chctl/local-list.json"
+
+[[rule]]
+argv = ["local", "which", "--json"]
+stdout = "chctl/local-which.json"
+
+# Cloud
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+when = "oauth"
+stdout = "chctl/cloud-auth-status.oauth.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.api-key.json"
+
+[[rule]]
+argv = ["cloud", "org", "list", "--json"]
+stdout = "chctl/cloud-org-list.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "**"]
+stdout = "chctl/cloud-service-list.json"
+
+[[rule]]
+argv = ["cloud", "service", "get", "00000000-0000-4000-8000-000000000003", "**"]
+stdout = "chctl/cloud-service-get.idle.json"
+
+[[rule]]
+argv = ["cloud", "service", "get", "00000000-0000-4000-8000-000000000004", "**"]
+stdout = "chctl/cloud-service-get.stopped.json"
+
+# Saved queries of `analytics`
+
+[[rule]]
+argv = ["cloud", "saved-query", "list", "00000000-0000-4000-8000-000000000002", "**"]
+when = "saved-error"
+exit = 1
+stderr = "chctl/errors/network-error.stderr"
+
+[[rule]]
+argv = ["cloud", "saved-query", "list", "00000000-0000-4000-8000-000000000002", "**"]
+when = "empty-saved"
+stdout = "chctl/cloud-saved-query-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "saved-query", "list", "00000000-0000-4000-8000-000000000002", "--org-id", "00000000-0000-4000-8000-000000000001", "--limit", "100", "--cursor", "cursor-page-2", "--json"]
+when = "loop-cursor"
+stdout = "chctl/cloud-saved-query-list-loop.json"
+
+[[rule]]
+argv = ["cloud", "saved-query", "list", "00000000-0000-4000-8000-000000000002", "--org-id", "00000000-0000-4000-8000-000000000001", "--limit", "100", "--cursor", "cursor-page-2", "--json"]
+stdout = "chctl/cloud-saved-query-list-page2.json"
+
+[[rule]]
+argv = ["cloud", "saved-query", "list", "00000000-0000-4000-8000-000000000002", "--org-id", "00000000-0000-4000-8000-000000000001", "--limit", "100", "--json"]
+stdout = "chctl/cloud-saved-query-list.json"
+
+[[rule]]
+argv = ["cloud", "saved-query", "get", "00000000-0000-4000-8000-000000000002", "00000000-0000-4000-8000-000000000101", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+stdout = "chctl/cloud-saved-query-get.json"
+
+[[rule]]
+argv = ["cloud", "saved-query", "create", "**"]
+when = "oauth"
+exit = 4
+stderr = "chctl/cloud-saved-query-error-auth.json"
+
+[[rule]]
+argv = ["cloud", "saved-query", "create", "00000000-0000-4000-8000-000000000002", "**"]
+stdout = "chctl/cloud-saved-query-create.json"
+
+[[rule]]
+argv = ["cloud", "saved-query", "update", "00000000-0000-4000-8000-000000000002", "**"]
+stdout = "chctl/cloud-saved-query-create.json"
+
+[[rule]]
+argv = ["cloud", "saved-query", "delete", "00000000-0000-4000-8000-000000000002", "**"]
+stdout_inline = "{}"

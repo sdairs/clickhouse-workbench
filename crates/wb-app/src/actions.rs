@@ -40,6 +40,8 @@ pub static ACTIONS: &[&Action] = &[
     &crate::features::completion::TRIGGER,
     &crate::features::env_tags::CLEAR,
     &crate::features::env_tags::SET,
+    &crate::features::history::SAVE_TO_CLOUD,
+    &crate::features::history::TOGGLE,
     &crate::features::jobs::CANCEL_SELECTED,
     &crate::features::jobs::DEMO,
     &crate::features::jobs::SHOW,

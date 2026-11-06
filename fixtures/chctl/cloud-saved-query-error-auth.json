@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "auth_required",
+    "message": "Forbidden\n\nHint: You are authenticated via OAuth, which provides read-only access. Use API key authentication for write operations:\n  clickhousectl cloud auth login --api-key YOUR_KEY --api-secret YOUR_SECRET\n\nLearn how to create API keys:\n  https://clickhouse.com/docs/cloud/manage/openapi?referrer=clickhousectl"
+  }
+}

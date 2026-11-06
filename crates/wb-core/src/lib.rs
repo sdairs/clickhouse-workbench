@@ -6,6 +6,7 @@
 pub mod command_log;
 pub mod driver;
 pub mod env_tags;
+pub mod history;
 pub mod inventory;
 pub mod jobs;
 pub mod map;

@@ -10,4 +10,6 @@ use super::side_pane::SidePaneSpec;
 #[rustfmt::skip]
 pub static SIDE_PANES: &[&SidePaneSpec] = &[
     &crate::features::schema::PANE,
+    &crate::features::history::PANE,
+    &crate::features::history::SAVED_PANE,
 ];

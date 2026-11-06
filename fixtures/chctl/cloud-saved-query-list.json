@@ -1,0 +1,22 @@
+{
+  "result": [
+    {
+      "id": "00000000-0000-4000-8000-000000000101",
+      "name": "Order count",
+      "database": "shop"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000102",
+      "name": "Top customers by revenue",
+      "database": "shop"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000103",
+      "name": "Events per hour",
+      "database": "analytics"
+    }
+  ],
+  "limit": 100,
+  "totalCount": 4,
+  "nextCursor": "cursor-page-2"
+}

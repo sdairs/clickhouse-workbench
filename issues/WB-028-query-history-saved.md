@@ -31,7 +31,8 @@ Cloud console's SQL console shares; reading and writing them through chctl keeps
   `url(…)`, `mysql(…)`, `postgresql(…)` table functions and `SETTINGS … secret …`), and capped at 64 KiB
   (`sql_truncated: true`, `sql_sha256` of the original kept). Writes are appended on a worker, one `write` per
   line, `O_APPEND`; a torn last line is ignored on read.
-- **File and schema.** `<target-hash>` = first 16 hex chars of SHA-256 of the canonical JSON of the `TargetId`.
+- **File and schema.** `<target-hash>` = WB-007's `persist::target_hash` (first 16 hex chars of blake3 of
+  `TargetId::key()`), so every history path comes from one function.
   One JSON object per line:
 
   | Field | Type | Notes |
@@ -55,12 +56,15 @@ Cloud console's SQL console shares; reading and writing them through chctl keeps
   | `pinned` | bool | only on `op: "pin"` lines |
 
   `pin`/`forget` lines carry `id` (and `pinned`) and fold onto the run line with that id on load.
-- **Compaction.** When a file passes 5 MiB or 20 000 lines, rewrite it (temp + rename) with the newest 10 000
-  run entries plus every pinned one, ops folded. Settings: `history.enabled` (default on),
+- **Compaction.** When a file passes 5 MiB or 20 000 lines, rewrite it (temp + rename) with every pinned entry
+  plus the newest run entries, at most 10 000 and at most half the size limit (so a file of long statements doesn't
+  compact again on every append), ops folded. Settings: `history.enabled` (default on),
   `history.skip_prod` (default off: when on, `prod`-tagged targets record nothing), "Clear history for this
   target" (deletes the file after a confirm dialog).
 - **Panes.** Two side panes registered in WB-025's `features/query/side_panes.rs`: **History** (⌘Y toggles the
-  side pane open on it) and **Saved** (listed only when the tab's target is a `CloudService`). History list:
+  side pane open on it) and **Saved** (`SidePaneSpec` has no visibility predicate, so Saved is always in the picker
+  and says "Saved queries are for Cloud services" on other targets). Their ids (`sql-history`, `sql-saved`) sort
+  after `schema`, so Schema stays the pane a new tab opens on. History list:
   pinned first, then newest; scope `This target` / `All targets`; filters: outcome (any / ok / errors), pinned
   only. Search box: case-insensitive substring and word-prefix match over `sql` and `target_name`, run on a
   `rune::Latest` (60 ms debounce) over the parsed entries (all files only when scope is All). Rows: first line of
@@ -76,9 +80,11 @@ Cloud console's SQL console shares; reading and writing them through chctl keeps
   - Open: `cloud saved-query get <service-id> <id> --org-id <org> --json` → `{ id, name, sql, database,
     parameters }`; opens a tab titled `★ <name>`, target = the service, database set, `saved = Some(SavedRef)`.
   - **Parameters bar.** When the tab's SQL contains `{name:Type}` parameters (WB-024 lexer `Param` tokens), a row
-    of labelled inputs appears above the editor, prefilled from the saved query's `parameters`. WB-025 sends them
-    as `QueryRequest.params` (`param_<name>` on HTTP). The Query API route cannot send parameters: Run is
-    disabled there with "Parameters need a direct connection (add the service password)".
+    of labelled inputs appears above the editor, prefilled from the saved query's `parameters`. WB-028 ships the
+    bar, `history::params::values(s, tab)` (the values to send) and, on a Query API route tab, the warning
+    "Parameters need a direct connection (add the service password)" in the bar. Deferred to WB-025's `run.rs`
+    (orchestrator note, owner WB-025): sending the values as `QueryRequest.params` (`param_<name>` on HTTP) and
+    disabling Run on the Query API route, which cannot send parameters. Until then Run stays enabled there.
   - Save: "Save to Cloud…" opens a `Dialog` (name, database, SQL = selection or whole buffer, parameters from
     the bar) and runs `cloud saved-query create <service-id> --org-id <org> --name <N> --database <D>
     --sql-file - [--param k=v]… --json`, SQL on stdin (`Invocation::stdin_secret`), `mutating()`, cwd = WB-016's
@@ -102,7 +108,7 @@ Cloud console's SQL console shares; reading and writing them through chctl keeps
 
 ```rust
 // wb-core/src/history.rs
-pub struct HistoryEntry { pub id: Uuid, pub ts: DateTime<Utc>, pub target: TargetId, pub target_name: String,
+pub struct HistoryEntry { pub id: Uuid, pub ts: SystemTime /* RFC 3339 UTC ms on disk */, pub target: TargetId, pub target_name: String,
     pub database: Option<String>, pub sql: String, pub sql_truncated: bool, pub kind: String, pub route: Route,
     pub query_id: Option<String>, pub outcome: Outcome, pub error: Option<(i32, Option<String>)>,
     pub stats: EntryStats, pub file: Option<PathBuf>, pub pinned: bool }
@@ -155,11 +161,16 @@ query snippets/templates.
 
 ## Files
 
-- Owns `wb-core/src/history.rs`, `wb-core/tests/history.rs`, `wb-chctl/src/models/saved_query.rs` (+ decode
-  tests), `wb-app/src/features/history/{mod,pane,saved,params}.rs`, `wb-app/tests/history.rs`, the fixtures above.
+- Owns `wb-core/src/history.rs` and its submodules `wb-core/src/history/{store,search}.rs`,
+  `wb-core/tests/history.rs`, `wb-chctl/src/models/saved_query.rs` (+ decode tests),
+  `wb-app/src/features/history/{mod,pane,saved,saved_view,params,scenes,tests}.rs`, `wb-app/tests/history.rs`,
+  the fixtures above (plus `cloud-saved-query-list.empty.json` and `cloud-saved-query-list-loop.json`).
 - Registration points: `wb-chctl/src/models/mod.rs`, `features/mod.rs`, `features/query/side_panes.rs` (two
   lines, owned by WB-025), `actions.rs` (`history.toggle`,
   `history.save_to_cloud`), `scenes.rs`, `state.rs` (`pub history: HistoryState`).
+- Seams in WB-025's `features/query/mod.rs`, one line each (orchestrator: these are not playbook registration
+  points; fold them into WB-025's file or the playbook's list): the tab title goes through
+  `history::saved::title` (for `★ <name>`), and `history::params::bar` sits above the editor.
 
 ## Notes
 
