@@ -13,6 +13,7 @@ pub mod model;
 pub mod persist;
 pub mod projects;
 pub mod refresh;
+pub mod remotes;
 pub mod safety;
 pub mod scheduler;
 pub mod secrets;
