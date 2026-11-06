@@ -225,7 +225,7 @@ fn title(s: &AppState, id: TabId) -> TabTitle {
         .and_then(|target| target.env.as_ref())
         .map(|e| (badge::hue(e), e.label().to_owned()));
     TabTitle {
-        text: t.name(),
+        text: crate::features::history::saved::title(s, id).unwrap_or_else(|| t.name()),
         dirty: t.dirty(),
         tag,
         busy: t.running(),
@@ -247,6 +247,7 @@ fn view(s: &AppState, id: TabId, _cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) 
         editor_area = editor_area.child(edge);
     }
     let editor_area = editor_area
+        .children(crate::features::history::params::bar(s, id, vcx))
         .child(editor::view(id, tab, k))
         .child(editor::status_bar(tab, s.query.now, route, k));
     let main = col()
