@@ -1,0 +1,43 @@
+{
+  "id": "00000000-0000-4000-8000-000000000003",
+  "name": "etl",
+  "provider": "gcp",
+  "region": "europe-west4",
+  "state": "idle",
+  "clickhouseVersion": "25.10.1.6",
+  "endpoints": [
+    {
+      "protocol": "nativesecure",
+      "host": "etl.europe-west4.gcp.host.example",
+      "port": 9440,
+      "username": "default"
+    },
+    {
+      "protocol": "https",
+      "host": "etl.europe-west4.gcp.host.example",
+      "port": 8443,
+      "username": "default"
+    }
+  ],
+  "minReplicaMemoryGb": 8,
+  "maxReplicaMemoryGb": 16,
+  "replicaMemoryGb": 8,
+  "numReplicas": 2,
+  "minReplicas": 2,
+  "maxReplicas": 2,
+  "idleScaling": true,
+  "idleTimeoutMinutes": 15,
+  "ipAccessList": [
+    {
+      "source": "0.0.0.0/0",
+      "description": "Anywhere"
+    }
+  ],
+  "createdAt": "2026-01-01T00:00:00Z",
+  "isPrimary": true,
+  "isReadonly": false,
+  "releaseChannel": "default",
+  "dataWarehouseId": "00000000-0000-4000-8000-000000000003",
+  "privateEndpointIds": [],
+  "tags": []
+}
