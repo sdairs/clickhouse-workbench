@@ -44,7 +44,7 @@ must work from the first merge. Keeping the workspace separate is [D-04](../desi
 - `wb-app` `main` builds `rune::App::new(spec)` (not `rune::run`, so later issues can add `on_ready`, `on_focus`,
   `keep_running`). `AppSpec::new("ClickHouse Workbench", (1280.0, 800.0), AppState::default, view)` with
   `min_size: Some((900.0, 560.0))` and `scenes: scenes::SCENES`.
-- The view draws one centred placeholder: text "ClickHouse Workbench" keyed `app/placeholder` on a
+- The view draws one centred placeholder: text "ClickHouse Workbench" keyed `placeholder` inside a column keyed `app` (found as the path `app/placeholder`) on a
   `rune_kit::Kit::neutral(true)` (dark) background (WB-002 replaces the kit). Wrapped in `rune_kit::root`.
 - Scene list: `scenes.rs` holds `pub static SCENES: &[(&str, fn(&mut AppState))]`, starting with
   `("empty", |_| {})`. Rune's own `--scene`, `--list-scenes`, `--snap`, `--tree`, `--theme` flags work unchanged.
@@ -78,7 +78,7 @@ pub fn run_snap_all(dir: &Path, only: Option<&str>) -> std::process::ExitCode;
 
 ## UI
 
-One placeholder element, key `app/placeholder`. Scene: `empty`.
+One placeholder element: text keyed `placeholder` in a column keyed `app`, found by the path `app/placeholder` (Rune reads `/` in a key as a path separator). Scene: `empty`.
 
 ## Acceptance criteria
 
@@ -119,3 +119,11 @@ Theme (WB-002), shell (WB-003), the `Feature` registry type (WB-003), action typ
   install path); harmless, since this branch is never opened as a PR without a person deciding to.
 - Rune at this rev builds on stable Rust with edition 2024; no `rust-toolchain` file is needed. If the pinned
   rev fails to build, stop and report rather than bumping the rev.
+
+## Log
+
+- 2026-11-06 — merged (`3d952867`). Landed: the `workbench/` workspace (resolver 3, edition 2024, Rune pinned at
+  `781e2b6d`, `[profile.perf]`, Rune's workspace lints), seven stub crates, the `chwb` binary with an `app/placeholder`
+  scene `empty`, `--snap-all DIR [--only PREFIX]`, `scripts/check.sh`, the registration-point files, and the root
+  `exclude = ["workbench"]`. The full check is green; root `cargo metadata` lists no `wb-*` package. Doc fix: the key is
+  a path (`placeholder` inside `app`), not one key with a slash. Left: nothing; theme lands in WB-002.
