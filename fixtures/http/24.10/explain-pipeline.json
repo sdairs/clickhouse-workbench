@@ -1,0 +1,40 @@
+{
+  "server_version": "24.10.4.191",
+  "case": "explain-pipeline",
+  "note": "EXPLAIN PIPELINE over numbers_mt with max_threads = 4.",
+  "request": {
+    "sql": "/* chwb:explain */ EXPLAIN PIPELINE SELECT sum(number) FROM numbers_mt(1000000) SETTINGS max_threads = 4",
+    "params": {}
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "Content-Type",
+        "text/plain; charset=UTF-8"
+      ],
+      [
+        "X-ClickHouse-Query-Id",
+        "00000000-0000-4000-8000-000000003101"
+      ],
+      [
+        "X-ClickHouse-Format",
+        "JSONCompactEachRowWithNamesAndTypes"
+      ],
+      [
+        "X-ClickHouse-Timezone",
+        "UTC"
+      ],
+      [
+        "X-ClickHouse-Summary",
+        "{\"read_rows\":\"9\",\"read_bytes\":\"289\",\"written_rows\":\"0\",\"written_bytes\":\"0\",\"total_rows_to_read\":\"0\",\"result_rows\":\"0\",\"result_bytes\":\"0\",\"elapsed_ns\":\"1748625\"}"
+      ]
+    ],
+    "chunks": [
+      {
+        "delay_ms": 0,
+        "body": "[\"explain\"]\n[\"String\"]\n[\"(Expression)\"]\n[\"ExpressionTransform × 4\"]\n[\"  (Aggregating)\"]\n[\"  Resize 4 → 4\"]\n[\"    AggregatingTransform × 4\"]\n[\"      (Expression)\"]\n[\"      ExpressionTransform × 4\"]\n[\"        (ReadFromSystemNumbers)\"]\n[\"        NumbersRange × 4 0 → 1\"]\n"
+      }
+    ]
+  }
+}

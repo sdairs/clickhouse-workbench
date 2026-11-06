@@ -16,11 +16,13 @@ pub mod complete;
 pub mod conn;
 pub mod decode;
 pub mod error;
+pub mod explain;
 #[cfg(feature = "fake")]
 pub mod fake;
 pub mod http;
 pub mod lex;
 pub mod progress;
+pub mod query_log;
 pub mod result;
 #[cfg(feature = "fake")]
 pub mod scripted;
