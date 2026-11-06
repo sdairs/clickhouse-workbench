@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "server_running",
+    "message": "Server 'default' is already running",
+    "command": "clickhousectl local clickhouse list"
+  }
+}

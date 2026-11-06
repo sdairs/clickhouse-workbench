@@ -1,0 +1,7 @@
+{
+  "dir": "/fixture/home/.clickhouse/configs",
+  "configs": [
+    "low-memory.xml",
+    "query-log.yaml"
+  ]
+}

@@ -261,13 +261,16 @@ fn a_failed_refresh_keeps_the_rows_dimmed_under_a_footer() {
 }
 
 #[test]
-fn an_empty_project_offers_start_disabled_until_lifecycle_exists() {
+fn an_empty_project_offers_start_which_opens_wb013s_dialog() {
     let (s, _) = state("local-servers-empty.toml");
     let mut rt = runtime(s);
     frames(&mut rt, 0.1);
     let key = format!("local_servers/empty/{}", project_id(Path::new(PROJECT)));
     assert!(rt.find(&key).is_some());
-    assert!(crate::action::find(sections::START_ACTION).is_none());
+    assert!(crate::action::find(sections::START_ACTION).is_some());
+    click(&mut rt, &key);
+    frames(&mut rt, 0.1);
+    assert!(rt.state.local_lifecycle.start.is_some());
 }
 
 #[test]

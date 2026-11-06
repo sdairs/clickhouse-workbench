@@ -1,0 +1,8 @@
+debug: waiting for server 'dev' to accept HTTP and TCP connections
+{
+  "error": {
+    "code": "startup_timeout",
+    "message": "ClickHouse server 'dev' did not become ready within 30 seconds",
+    "command": "clickhousectl local clickhouse list"
+  }
+}

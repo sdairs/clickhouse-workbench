@@ -225,6 +225,7 @@ pub fn start(s: &mut AppState, store: Arc<dyn RawStore>) {
         s.palette.mru = mru.into_iter().take(MAX_RECENT).collect();
     }
     crate::features::projects::restore(s, &workspace.value);
+    crate::features::local_lifecycle::restore(s, &workspace.value);
     crate::features::local_servers::restore(s, &workspace.value);
     crate::features::terminal::persist::restore(s, &workspace.value, &p.settings);
     p.workspace = workspace.value;
@@ -253,6 +254,7 @@ pub fn on_close(s: &mut AppState, _tx: &mut Tx) {
 pub fn save_workspace(s: &mut AppState) {
     let snap = ShellState::snapshot(s);
     s.projects.projects.save_to(&mut s.store.workspace);
+    crate::features::local_lifecycle::save_to(&s.local_lifecycle, &mut s.store.workspace);
     crate::features::local_servers::save_to(&s.local_servers, &mut s.store.workspace);
     crate::features::terminal::persist::save_to(&s.terminal, &mut s.store.workspace);
     let p = &mut s.store;

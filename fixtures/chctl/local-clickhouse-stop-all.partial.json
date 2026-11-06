@@ -1,0 +1,15 @@
+{
+  "servers": [
+    {
+      "name": "default",
+      "engine": "clickhouse",
+      "stopped": true
+    },
+    {
+      "name": "dev",
+      "engine": "clickhouse",
+      "stopped": false,
+      "error": "Failed to stop server 'dev' (PID 5252): Operation not permitted (os error 1)"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "port_in_use",
+    "message": "HTTP port 8123 is already in use",
+    "command": "clickhousectl local clickhouse start --help"
+  }
+}

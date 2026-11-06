@@ -104,7 +104,9 @@ Milestone M1's demo starts a local server on `latest`. The Builder wants the sam
   version, `Select` for config, `Collapsible` for Advanced, `Button` (destructive variant for Remove), `Toast`.
 - Keys: `local_lifecycle/start`, `local_lifecycle/start/name`, `/version`, `/http-port`, `/tcp-port`, `/config`,
   `/args`, `/preview`, `/submit`; `local_lifecycle/remove`, `/remove/typed`, `/remove/confirm`;
-  `local_lifecycle/dotenv`, `/dotenv/file`, `/dotenv/submit`; `local_lifecycle/stop-all-confirm`.
+  `local_lifecycle/dotenv`, `/dotenv/file`, `/dotenv/submit`. As built, Remove, Stop and Stop all confirm through
+  WB-022's shared dialog, so their keys are `env_tags/confirm` (`…/typed`, `…/ok`, `…/cancel`), not
+  `local_lifecycle/remove…` or `local_lifecycle/stop-all-confirm`; field groups carry `…/input` and `…/error`.
 - Actions (WB-009 `Action`s, section `"Target"`, `enabled` reads the selected target and its status, `destructive`
   set for stop and remove): `local.start`, `local.start-with-options`, `local.stop`, `local.stop-all`,
   `local.stop-all-global`, `local.remove`, `local.dotenv`; each has a `command_preview`.
