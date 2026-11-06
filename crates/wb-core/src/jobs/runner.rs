@@ -13,12 +13,13 @@ use wb_chctl::models::cloud_services::Service;
 use wb_chctl::{ChctlError, Output};
 
 use super::check::{self, PollError, Verdict};
-use super::persist::{self, JobStore};
+use super::persist::{self, FileMeta};
 use super::spec::{Backoff, StepSpec};
 use super::{AUTH_REQUIRED, Job, JobError, JobEvent, JobId, JobSpec, JobState, StepRecord};
 use crate::driver::{Driver, Request};
 use crate::map;
 use crate::model::{AppTime, Scope, Update};
+use crate::persist::{RawStore, Recovery};
 use crate::refresh::Inventory;
 use crate::scheduler::RefreshKind;
 use crate::target_id::TargetId;
@@ -65,7 +66,13 @@ pub struct JobRunner {
     next_req: u64,
     next_id: u64,
     pub backoff: Backoff,
-    store: Option<Arc<dyn JobStore>>,
+    store: Option<Arc<dyn RawStore>>,
+    /// `jobs.json`'s read-only flag and unknown keys, from the load.
+    file: FileMeta,
+    /// Set when the load moved a corrupt `jobs.json` aside; taken once for the toast.
+    recovery: Option<Recovery>,
+    /// Requests dropped since the last tick, for `Driver::cancel` (which kills the child).
+    cancels: Vec<u64>,
     generation: u64,
     dirty: bool,
     observations: Vec<Observation>,
@@ -82,13 +89,14 @@ impl Default for JobRunner {
 }
 
 impl JobRunner {
-    /// Loads `jobs.json` from `store` and applies the restart rules.
-    pub fn new(store: Option<Arc<dyn JobStore>>) -> Self {
+    /// Loads `jobs.json` (WB-007's `FileKind::Jobs`) from `store` and applies the restart
+    /// rules. `None` keeps jobs in memory only.
+    pub fn new(store: Option<Arc<dyn RawStore>>) -> Self {
         Self::load(store, SystemTime::now())
     }
 
     /// [`new`](Self::new) with the wall-clock time of the restart given (tests).
-    pub fn load(store: Option<Arc<dyn JobStore>>, wall: SystemTime) -> Self {
+    pub fn load(store: Option<Arc<dyn RawStore>>, wall: SystemTime) -> Self {
         let mut r = Self {
             jobs: Vec::new(),
             live: BTreeMap::new(),
@@ -97,6 +105,9 @@ impl JobRunner {
             next_id: 1,
             backoff: Backoff::default(),
             store,
+            file: FileMeta::default(),
+            recovery: None,
+            cancels: Vec::new(),
             generation: 0,
             dirty: false,
             observations: Vec::new(),
@@ -105,9 +116,14 @@ impl JobRunner {
             now: 0.0,
             wall,
         };
-        let saved = r.store.as_ref().and_then(|s| persist::read(s.as_ref()));
-        if let Some(saved) = saved {
-            for p in saved {
+        let Some(store) = r.store.clone() else {
+            return r;
+        };
+        let loaded = persist::read(store.as_ref());
+        r.file = loaded.meta;
+        r.recovery = loaded.recovery;
+        if !loaded.jobs.is_empty() {
+            for p in loaded.jobs {
                 r.next_id = r.next_id.max(p.job.id.0 + 1);
                 let (job, live) = persist::restart(p, wall);
                 if let Some(l) = live {
@@ -146,7 +162,8 @@ impl JobRunner {
 
     /// Stops a job. Before its mutating `Run` started → `Cancelled`; with it in flight →
     /// `Unknown` (it may still apply); while polling → `Cancelled` (the change goes on).
-    /// The in-flight invocation's result is dropped.
+    /// The in-flight invocation's result is dropped, and the next `tick` hands it to
+    /// `Driver::cancel`, which kills the child.
     pub fn cancel(&mut self, id: JobId) {
         let Some(i) = self.index(id) else { return };
         let (state, note) = match &self.jobs[i].state {
@@ -225,6 +242,7 @@ impl JobRunner {
     pub fn tick(&mut self, now: AppTime, wall: SystemTime, d: &mut dyn Driver) -> Vec<JobEvent> {
         self.now = now;
         self.wall = wall;
+        self.kill_dropped(d);
         let mut events = Vec::new();
         for _ in 0..ROUNDS {
             self.submit_due(d, &mut events);
@@ -248,9 +266,30 @@ impl JobRunner {
                 }
             }
         }
+        self.kill_dropped(d);
         self.trim();
         self.save();
         events
+    }
+
+    /// Hands the requests dropped since the last tick (Cancel, a timeout) to `Driver::cancel`,
+    /// which kills their children.
+    fn kill_dropped(&mut self, d: &mut dyn Driver) {
+        for req in self.cancels.drain(..) {
+            d.cancel(req);
+        }
+    }
+
+    /// The `persist/recovered` notice of the load, once: `jobs.json` was corrupt and was moved
+    /// aside.
+    pub fn take_recovery(&mut self) -> Option<Recovery> {
+        self.recovery.take()
+    }
+
+    /// `jobs.json` was written by a newer Workbench (or couldn't be read): this run never
+    /// writes it (`persist/read-only`).
+    pub fn file_read_only(&self) -> bool {
+        self.file.read_only
     }
 
     /// The earliest time something is due: a poll, a deadline, a queued job.
@@ -354,16 +393,21 @@ impl JobRunner {
         }
         self.dirty = false;
         if let Some(s) = &self.store {
-            persist::write(s.as_ref(), &self.jobs, |id| {
-                self.live
-                    .get(&id)
-                    .map(|l| persist::Progress {
-                        step_wall: l.step_wall,
-                        run_started: l.run_started,
-                        polls: l.polls,
-                    })
-                    .unwrap_or_default()
-            });
+            persist::write(
+                s.as_ref(),
+                &self.jobs,
+                |id| {
+                    self.live
+                        .get(&id)
+                        .map(|l| persist::Progress {
+                            step_wall: l.step_wall,
+                            run_started: l.run_started,
+                            polls: l.polls,
+                        })
+                        .unwrap_or_default()
+                },
+                &self.file,
+            );
         }
     }
 
@@ -521,6 +565,7 @@ impl JobRunner {
         let id = self.jobs[i].id;
         if let Some(req) = self.live.remove(&id).and_then(|l| l.in_flight) {
             self.in_flight.remove(&req);
+            self.cancels.push(req);
         }
         let job = &mut self.jobs[i];
         job.secs = Some((self.now - job.started_at).max(0.0));

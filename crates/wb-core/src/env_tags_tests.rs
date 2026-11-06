@@ -7,6 +7,7 @@ use uuid::Uuid;
 use super::*;
 use crate::inventory::InventoryStore;
 use crate::model::{Endpoint, Engine, Protocol, Scope, Source, Status, TargetFacts, Update};
+use crate::persist::{DiskStore, FileKind, MemoryStore, Paths, RawStore};
 
 fn project() -> PathBuf {
     PathBuf::from("/fixture/acme")
@@ -119,6 +120,19 @@ fn the_fixture_round_trips_and_keeps_what_it_does_not_understand() {
     assert!(text.contains("\"qa-eu\""), "{text}");
     assert!(text.contains("\"future-kind:abc\" = \"prod\""), "{text}");
     assert!(text.starts_with("version = 1"), "{text}");
+
+    // Through the store: what it read is what it writes back.
+    let store = MemoryStore::with(FileKind::EnvTags, FIXTURE);
+    let mut back = EnvTags::load_from(&store).unwrap();
+    assert_eq!(back, tags);
+    back.set(&ids[0], EnvTag::Staging);
+    back.save_to(&store);
+    let written = String::from_utf8(store.read(FileKind::EnvTags).unwrap().unwrap()).unwrap();
+    assert!(written.contains("theme_hint = \"keep me\""), "{written}");
+    assert!(
+        written.contains("\"future-kind:abc\" = \"prod\""),
+        "{written}"
+    );
 }
 
 #[test]
@@ -152,7 +166,9 @@ fn an_unknown_value_reads_as_untagged_and_is_reported() {
 #[test]
 fn tags_survive_a_restart_for_every_target_id_variant() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("nested").join(FILE);
+    let root = dir.path().join("nested");
+    let path = root.join(FILE);
+    let disk = || DiskStore::open(Paths { root: root.clone() });
     let mut tags = EnvTags::new();
     let values = [
         EnvTag::Dev,
@@ -165,8 +181,11 @@ fn tags_survive_a_restart_for_every_target_id_variant() {
         tags.set(id, v.clone());
     }
     tags.dismiss(&all_ids()[0], &EnvTag::Prod);
-    tags.save(&path).unwrap();
-    let back = EnvTags::load(&path).unwrap();
+    let store = disk();
+    tags.save_to(&store);
+    store.flush();
+    drop(store);
+    let back = EnvTags::load_from(&disk()).unwrap();
     for (id, v) in all_ids().iter().zip(values.iter()) {
         assert_eq!(back.get(id), Some(v), "{id}");
     }
@@ -177,6 +196,8 @@ fn tags_survive_a_restart_for_every_target_id_variant() {
         use std::os::unix::fs::PermissionsExt;
         let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
+        let mode = std::fs::metadata(&root).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700);
     }
     // No temp file is left behind.
     let names: Vec<_> = std::fs::read_dir(path.parent().unwrap())
@@ -188,11 +209,14 @@ fn tags_survive_a_restart_for_every_target_id_variant() {
 
 #[test]
 fn a_missing_file_is_empty_and_a_corrupt_one_is_an_error() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join(FILE);
-    assert!(EnvTags::load(&path).unwrap().is_empty());
-    std::fs::write(&path, "version = 1\n[tags\n").unwrap();
-    assert!(matches!(EnvTags::load(&path), Err(LoadError::Parse(_))));
+    let store = MemoryStore::default();
+    assert!(EnvTags::load_from(&store).unwrap().is_empty());
+    let store = MemoryStore::with(FileKind::EnvTags, "version = 1\n[tags\n");
+    assert!(matches!(
+        EnvTags::load_from(&store),
+        Err(LoadError::Parse(_))
+    ));
+    assert!(store.corrupt(FileKind::EnvTags).is_empty(), "left in place");
 }
 
 #[test]
@@ -334,9 +358,8 @@ fn the_inventory_applies_tags_on_insert_refresh_and_change() {
 
 #[test]
 fn loading_prod_looking_targets_tags_nothing() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join(FILE);
-    let tags = EnvTags::load(&path).unwrap();
+    let file = MemoryStore::default();
+    let tags = EnvTags::load_from(&file).unwrap();
     let mut store = InventoryStore::new();
     store.set_env_tags(&tags);
     let ts = vec![
@@ -355,5 +378,5 @@ fn loading_prod_looking_targets_tags_nothing() {
     }
     assert!(tags.is_empty());
     assert_eq!(tags.generation(), 0);
-    assert!(!path.exists(), "nothing was written");
+    assert_eq!(file.writes(), 0, "nothing was written");
 }

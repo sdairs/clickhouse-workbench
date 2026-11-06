@@ -267,8 +267,50 @@ impl Chctl for FakeChctl {
     }
 }
 
-/// `workbench/fixtures/`.
+/// Overrides where [`fixtures_dir`] looks: a `workbench/fixtures/` directory.
+pub const FIXTURES_ENV: &str = "WB_FIXTURES";
+
+/// `workbench/fixtures/`, found at run time so a binary never reads another checkout's
+/// fixtures: `$WB_FIXTURES` when set, else the nearest `workbench/` above the current
+/// directory, else above the executable, else the checkout this crate was built from.
 pub fn fixtures_dir() -> PathBuf {
+    fixtures_dir_from(
+        std::env::var_os(FIXTURES_ENV),
+        std::env::current_dir().ok(),
+        std::env::current_exe().ok(),
+    )
+}
+
+/// [`fixtures_dir`] over the given override, current directory and executable path.
+pub fn fixtures_dir_from(
+    env: Option<std::ffi::OsString>,
+    cwd: Option<PathBuf>,
+    exe: Option<PathBuf>,
+) -> PathBuf {
+    if let Some(dir) = env.filter(|v| !v.is_empty()) {
+        return PathBuf::from(dir);
+    }
+    [cwd, exe]
+        .into_iter()
+        .flatten()
+        .find_map(|start| find_workbench(&start))
+        .map_or_else(built_fixtures_dir, |w| w.join("fixtures"))
+}
+
+/// The nearest ancestor of `start` (or its `workbench/` child) that is the workbench: it has
+/// `fixtures/scenarios/` and `crates/wb-chctl/`.
+fn find_workbench(start: &Path) -> Option<PathBuf> {
+    let is_workbench =
+        |w: &Path| w.join("fixtures/scenarios").is_dir() && w.join("crates/wb-chctl").is_dir();
+    start.ancestors().find_map(|a| {
+        [a.to_owned(), a.join("workbench")]
+            .into_iter()
+            .find(|w| is_workbench(w))
+    })
+}
+
+/// The fixtures of the checkout this crate was compiled in: the last resort.
+fn built_fixtures_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../fixtures")
         .components()

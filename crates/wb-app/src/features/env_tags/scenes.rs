@@ -44,7 +44,7 @@ pub fn basic(s: &mut AppState) {
 pub fn badges(s: &mut AppState) {
     basic(s);
     // Scene tags stay in memory, whatever `WB_HOME` says.
-    s.env_tags.use_file(None);
+    s.env_tags.use_store(None);
     tag(s, "default", Engine::ClickHouse, EnvTag::Dev);
     tag(s, "dev", Engine::ClickHouse, EnvTag::Test);
     tag(
@@ -117,14 +117,14 @@ pub fn remove_prod(s: &mut AppState) {
 
 /// The tab with nothing found.
 pub fn empty(s: &mut AppState) {
-    s.env_tags.use_file(None);
+    s.env_tags.use_store(None);
     super::open_page(s);
 }
 
 /// The tab when `env-tags.toml` doesn't parse: the error, and nothing is saved.
 pub fn error(s: &mut AppState) {
     basic(s);
-    s.env_tags.use_file(None);
+    s.env_tags.use_store(None);
     let err = wb_core::EnvTags::from_toml("version = 1\n[tags\n")
         .err()
         .map(|e| wb_core::env_tags::LoadError::Parse(e).to_string());

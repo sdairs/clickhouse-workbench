@@ -180,9 +180,17 @@ fn toasts_fold_into_more_and_close() {
 
 #[test]
 fn actions_are_sorted_and_enabled_as_documented() {
-    let ids: Vec<&str> = ACTIONS.iter().map(|a| a.0).collect();
+    let actions = [&CANCEL_SELECTED, &DEMO, &SHOW];
+    let ids: Vec<&str> = actions.iter().map(|a| a.id).collect();
     assert_eq!(ids, ["jobs.cancel-selected", "jobs.demo", "jobs.show"]);
+    for a in actions {
+        assert!(
+            crate::action::find(a.id).is_some_and(|r| std::ptr::eq(r, a)),
+            "{} is not registered",
+            a.id
+        );
+    }
     let s = AppState::default();
-    let enabled: Vec<bool> = ACTIONS.iter().map(|a| (a.2)(&s).is_ok()).collect();
+    let enabled: Vec<bool> = actions.iter().map(|a| (a.enabled)(&s).is_ok()).collect();
     assert_eq!(enabled, [false, false, true]);
 }

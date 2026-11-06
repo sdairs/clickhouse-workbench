@@ -1,24 +1,30 @@
-//! The app's persistence wiring (WB-007): restores the shell from `workspace.json` at start,
-//! saves it [`SAVE_DELAY`] after the last shell change and on close, and takes the polling
-//! intervals from `settings.toml`.
+//! The app's persistence wiring (WB-007): restores the shell and the palette's recent picks from
+//! `workspace.json` at start, saves them [`SAVE_DELAY`] after the last change and on close,
+//! takes the polling intervals from `settings.toml`, and puts the job runner on the store
+//! (`jobs.json`, WB-010).
 //!
 //! - `main` builds the initial state with [`initial`] (the store from `wb_core::persist::open_store`:
 //!   `$WB_HOME`, else memory when headless, else `~/.clickhouse/workbench/`), and [`install`]
 //!   adds the `on_close` save.
-//! - [`FEATURE`]'s `poll` watches `ShellState::generation`; it never asks for a frame.
-//! - Recovery and read-only notices (`persist/recovered`, `persist/read-only`) wait in
-//!   [`Persist::notices`] for the toast region (WB-010), and go to `log::warn!` meanwhile.
+//! - [`FEATURE`]'s `poll` watches `ShellState::generation` and the palette's MRU; it asks for a
+//!   frame only to land a pending save.
+//! - Recovery and read-only notices (`persist/recovered`, `persist/read-only`) of every file read
+//!   at start (`settings.toml`, `workspace.json`, `jobs.json`) are logged, then shown by the first
+//!   `poll` as toasts (`Toasts::push`) that stay until closed.
+//! - Other owners take the store from [`Persist::store`] (`env_tags` reads `env-tags.toml` from it).
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use rune::{App, Tx};
-use wb_core::Scheduler;
 use wb_core::persist::{
-    self, Loaded, MemoryStore, RawStore, Recovery, Settings, Versioned, WorkspaceFile,
+    self, FileKind, Loaded, MemoryStore, RawStore, Recovery, Settings, Versioned, WorkspaceFile,
 };
+use wb_core::{JobRunner, Scheduler};
 
 use crate::feature::Feature;
+use crate::features::jobs::{ToastKind, ToastSpec};
+use crate::features::palette::MAX_RECENT;
 use crate::shell::ShellState;
 use crate::shell::state::ShellSnapshot;
 use crate::state::AppState;
@@ -33,6 +39,9 @@ pub static FEATURE: Feature = Feature {
 /// `workspace.json` is saved this long (seconds) after the last shell change.
 pub const SAVE_DELAY: f64 = 0.5;
 
+/// The `workspace.json` key holding the palette's recent picks (`<provider>:<id>`, newest first).
+pub const PALETTE_MRU: &str = "palette_mru";
+
 /// A notice for the toast region.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Notice {
@@ -43,8 +52,7 @@ pub enum Notice {
 }
 
 impl Notice {
-    /// The toast's element key.
-    #[allow(dead_code, reason = "read by the toast region (WB-010)")]
+    /// The notice's id.
     pub fn key(&self) -> &'static str {
         match self {
             Notice::Recovered(_) => "persist/recovered",
@@ -70,6 +78,33 @@ impl Notice {
             }
         }
     }
+
+    fn file(&self) -> String {
+        match self {
+            Notice::Recovered(r) => r
+                .file
+                .file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
+            Notice::ReadOnly(file) => (*file).to_owned(),
+        }
+    }
+
+    /// The toast that shows it: keyed `persist-recovered-<file>` / `persist-read-only-<file>`
+    /// (toast keys never contain `/`), staying until closed.
+    pub fn toast(&self) -> ToastSpec {
+        let file = self.file();
+        let (kind, title) = match self {
+            Notice::Recovered(_) => (ToastKind::Failure, format!("{file} was reset")),
+            Notice::ReadOnly(_) => (ToastKind::Unknown, format!("{file} is read-only")),
+        };
+        ToastSpec {
+            key: format!("{}-{file}", self.key().replace('/', "-")),
+            title,
+            body: Some(self.message()),
+            kind,
+            action: None,
+        }
+    }
 }
 
 /// `AppState::store`: the store, the loaded files and the save timer.
@@ -81,8 +116,11 @@ pub struct Persist {
     workspace_read_only: bool,
     /// The shell generation last saved or restored.
     saved: u64,
-    /// The generation last seen, and when it moved.
+    /// The palette MRU last saved or restored.
+    saved_mru: Vec<String>,
+    /// The generation and MRU last seen, and when either moved.
     seen: u64,
+    seen_mru: Vec<String>,
     changed_at: Option<f64>,
     pub notices: Vec<Notice>,
 }
@@ -97,7 +135,9 @@ impl Default for Persist {
             workspace: WorkspaceFile::default(),
             workspace_read_only: false,
             saved: 0,
+            saved_mru: Vec::new(),
             seen: 0,
+            seen_mru: Vec::new(),
             changed_at: None,
             notices: Vec::new(),
         }
@@ -105,16 +145,12 @@ impl Default for Persist {
 }
 
 impl Persist {
-    #[allow(
-        dead_code,
-        reason = "for owners of other files (WB-008, WB-010, WB-028)"
-    )]
+    /// The store, for owners of other files (`env-tags.toml`; later WB-008, WB-028).
     pub fn store(&self) -> &Arc<dyn RawStore> {
         &self.store
     }
 
-    /// Drains the notices (the toast region calls it).
-    #[allow(dead_code, reason = "read by the toast region (WB-010)")]
+    /// Drains the notices (`poll` turns them into toasts).
     pub fn take_notices(&mut self) -> Vec<Notice> {
         std::mem::take(&mut self.notices)
     }
@@ -131,9 +167,13 @@ impl Persist {
     }
 
     fn note<T: Versioned>(&mut self, l: &Loaded<T>) {
-        let notice = match (&l.recovery, l.read_only) {
-            (Some(r), _) => Notice::Recovered(r.clone()),
-            (None, true) => Notice::ReadOnly(T::KIND.name()),
+        self.note_file(T::KIND.name(), l.recovery.clone(), l.read_only);
+    }
+
+    fn note_file(&mut self, name: &'static str, recovery: Option<Recovery>, read_only: bool) {
+        let notice = match (recovery, read_only) {
+            (Some(r), _) => Notice::Recovered(r),
+            (None, true) => Notice::ReadOnly(name),
             (None, false) => return,
         };
         log::warn!("{}: {}", notice.key(), notice.message());
@@ -149,16 +189,25 @@ pub fn initial() -> AppState {
 }
 
 /// Puts `s` on `store`: reads `settings.toml` and `workspace.json` (synchronously, once),
-/// applies the polling intervals and restores the shell.
+/// applies the polling intervals, restores the shell and the palette's recent picks, and loads
+/// the job runner from `jobs.json` (resuming what was pending).
 pub fn start(s: &mut AppState, store: Arc<dyn RawStore>) {
     let settings = persist::load::<Settings>(&*store);
     let workspace = persist::load::<WorkspaceFile>(&*store);
+    let mut runner = JobRunner::new(Some(store.clone()));
     let mut p = Persist {
         store,
         ..Persist::default()
     };
     p.note(&settings);
     p.note(&workspace);
+    let jobs_read_only = runner.file_read_only();
+    p.note_file(
+        FileKind::Jobs.name(),
+        runner.take_recovery(),
+        jobs_read_only,
+    );
+    s.jobs.runner = runner;
     p.settings = settings.value;
     p.settings_read_only = settings.read_only;
     p.workspace_read_only = workspace.read_only;
@@ -167,9 +216,19 @@ pub fn start(s: &mut AppState, store: Arc<dyn RawStore>) {
     if let Ok(snap) = serde_json::from_value::<ShellSnapshot>(workspace.value.shell.clone()) {
         ShellState::restore(s, snap);
     }
+    if let Some(mru) = workspace
+        .value
+        .extra
+        .get(PALETTE_MRU)
+        .and_then(|v| serde_json::from_value::<Vec<String>>(v.clone()).ok())
+    {
+        s.palette.mru = mru.into_iter().take(MAX_RECENT).collect();
+    }
     p.workspace = workspace.value;
     p.saved = s.shell.generation;
     p.seen = s.shell.generation;
+    p.saved_mru = s.palette.mru.clone();
+    p.seen_mru = s.palette.mru.clone();
     s.store = p;
 }
 
@@ -181,7 +240,7 @@ pub fn install(app: App<AppState>) -> App<AppState> {
 /// `App::on_close`: saves the workspace now and waits for the disk.
 pub fn on_close(s: &mut AppState, _tx: &mut Tx) {
     s.shell.sync();
-    if s.shell.generation != s.store.saved {
+    if s.shell.generation != s.store.saved || s.palette.mru != s.store.saved_mru {
         save_workspace(s);
     }
     s.store.flush();
@@ -198,24 +257,36 @@ pub fn save_workspace(s: &mut AppState) {
             return;
         }
     }
+    p.workspace
+        .extra
+        .insert(PALETTE_MRU.to_owned(), serde_json::json!(s.palette.mru));
     persist::save(&*p.store, &p.workspace, p.workspace_read_only);
+    p.saved_mru = s.palette.mru.clone();
     p.saved = s.shell.generation;
     p.changed_at = None;
 }
 
-/// The `FEATURE` poll: a shell change starts (or restarts) the save timer; the save lands
-/// [`SAVE_DELAY`] after the last one. Never asks for a frame.
+/// The `FEATURE` poll: start-up notices become toasts; a shell or MRU change starts (or
+/// restarts) the save timer, and the save lands [`SAVE_DELAY`] after the last one. True only
+/// when it raised toasts.
 pub fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
+    let notices = s.store.take_notices();
+    let raised = !notices.is_empty();
+    for n in notices {
+        s.toasts.push(n.toast());
+    }
     // The shell syncs after every feature's poll; syncing first sees this frame's changes.
     s.shell.sync();
     let g = s.shell.generation;
     let p = &mut s.store;
-    if g != p.seen {
+    if g != p.seen || s.palette.mru != p.seen_mru {
         p.seen = g;
-        p.changed_at = (g != p.saved).then_some(now);
+        p.seen_mru.clone_from(&s.palette.mru);
+        let dirty = g != p.saved || p.seen_mru != p.saved_mru;
+        p.changed_at = dirty.then_some(now);
     }
     let Some(at) = p.changed_at else {
-        return false;
+        return raised;
     };
     let left = at + SAVE_DELAY - now;
     if left > 0.0 {
@@ -223,7 +294,7 @@ pub fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     } else {
         save_workspace(s);
     }
-    false
+    raised
 }
 
 #[cfg(test)]
@@ -357,5 +428,85 @@ mod tests {
         let n = s.store.take_notices();
         assert_eq!(n, [Notice::ReadOnly("settings.toml")]);
         assert!(n[0].message().contains("newer Workbench"));
+    }
+
+    #[test]
+    fn notices_show_as_toasts_that_stay() {
+        let store = Arc::new(MemoryStore::with(FileKind::Workspace, "{ not json"));
+        store.write(FileKind::Jobs, br#"{"version": 9, "jobs": []}"#.to_vec());
+        let mut s = AppState::default();
+        start(&mut s, store);
+        let mut rt = runtime(s);
+        frames(&mut rt, 0.1);
+        assert!(rt.state.store.notices.is_empty(), "notices were not taken");
+        let recovered = "toast/persist-recovered-workspace.json";
+        let read_only = "toast/persist-read-only-jobs.json";
+        assert!(rt.find(recovered).is_some(), "no {recovered}");
+        assert!(rt.find(read_only).is_some(), "no {read_only}");
+        frames(&mut rt, 7.0);
+        assert!(rt.find(recovered).is_some(), "it went by itself");
+        assert_eq!(rt.state.toasts.len(), 2);
+    }
+
+    #[test]
+    fn a_pending_job_is_listed_again_after_a_restart() {
+        use wb_core::JobState;
+
+        let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("tempdir: {e}"));
+        let home = dir.path().join("wb");
+        let mut s = at_home(&home);
+        crate::services::prime(&mut s, "m0-demo.toml", "/fixture/acme")
+            .unwrap_or_else(|e| panic!("m0-demo: {e}"));
+        let mut rt = runtime(s);
+        rt.update(crate::features::jobs::demo);
+        frames(&mut rt, 1.0);
+        let job = |s: &AppState| {
+            let all: Vec<_> = s
+                .jobs
+                .runner
+                .jobs()
+                .map(|j| (j.id, j.state.clone()))
+                .collect();
+            assert_eq!(all.len(), 1, "{all:?}");
+            all[0].clone()
+        };
+        let (id, state) = job(&rt.state);
+        assert!(
+            matches!(state, JobState::Running { step: 1, .. }),
+            "not polling: {state:?}"
+        );
+        rt.state.store.flush();
+        drop(rt);
+
+        let s = at_home(&home);
+        let (again, state) = job(&s);
+        assert_eq!(again, id);
+        assert!(
+            matches!(state, JobState::Running { step: 1, .. }),
+            "not resumed: {state:?}"
+        );
+        assert_eq!(s.jobs.runner.running(), 1);
+        assert!(s.store.notices.is_empty());
+    }
+
+    #[test]
+    fn palette_recent_picks_survive_a_restart() {
+        let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("tempdir: {e}"));
+        let home = dir.path().join("wb");
+        let mut rt = runtime(at_home(&home));
+        rt.update(|s, _| {
+            s.palette.mru = vec![
+                "actions:shell.toggle-dock".to_owned(),
+                "targets:cloud-service:o:i".to_owned(),
+            ];
+        });
+        frames(&mut rt, 1.0);
+        rt.state.store.flush();
+        drop(rt);
+        let s = at_home(&home);
+        assert_eq!(
+            s.palette.mru,
+            ["actions:shell.toggle-dock", "targets:cloud-service:o:i"]
+        );
     }
 }

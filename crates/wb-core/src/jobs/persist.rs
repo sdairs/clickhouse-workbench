@@ -8,60 +8,20 @@
 //! - a job that had not started its first `Run` becomes `Cancelled`;
 //! - a read `Run` simply runs again. No mutating command is ever re-issued on restart.
 //!
-//! **WB-007 seam.** The file is written through [`JobStore`], a two-method stand-in for WB-007's
-//! `RawStore` (`read(FileKind::Jobs)` / `write(FileKind::Jobs, bytes)`), which was not on the
-//! integration tip when this landed. When it is, implement `JobStore` for `dyn RawStore` (or
-//! switch `JobRunner::new` to take `Arc<dyn RawStore>`) and route versions and corruption
-//! through its `Versioned` helpers; the bytes stay the same.
+//! The file is WB-007's [`FileKind::Jobs`] on a [`RawStore`], through the typed
+//! [`Versioned`] layer: queued atomic writes, unknown keys kept, a corrupt file moved aside
+//! ([`JobsLoad::recovery`]) and a newer one left untouched ([`JobsLoad::read_only`]).
 
-use std::sync::{Mutex, PoisonError};
 use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
 use super::spec::StepSpec;
 use super::{Job, JobState};
+use crate::persist::{self, FileKind, RawStore, Recovery, Versioned};
 
 /// `jobs.json`'s `version`.
 pub const VERSION: u32 = 1;
-
-/// Where `jobs.json`'s bytes live (WB-007's `RawStore` once it exists; see the module docs).
-pub trait JobStore: Send + Sync {
-    /// The file's bytes, `None` when there is no file.
-    fn read(&self) -> Option<Vec<u8>>;
-    /// Replaces the file (WB-007 queues, coalesces and writes atomically).
-    fn write(&self, bytes: Vec<u8>);
-}
-
-/// An in-memory `jobs.json`: tests, and headless runs until WB-007 picks the store.
-#[derive(Default)]
-pub struct MemoryJobStore {
-    bytes: Mutex<Option<Vec<u8>>>,
-}
-
-impl MemoryJobStore {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// The last bytes written.
-    pub fn bytes(&self) -> Option<Vec<u8>> {
-        self.bytes
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
-    }
-}
-
-impl JobStore for MemoryJobStore {
-    fn read(&self) -> Option<Vec<u8>> {
-        self.bytes()
-    }
-
-    fn write(&self, bytes: Vec<u8>) {
-        *self.bytes.lock().unwrap_or_else(PoisonError::into_inner) = Some(bytes);
-    }
-}
 
 /// What the runner knows about a job's step in progress beyond the job itself.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -85,16 +45,49 @@ pub struct Persisted {
     pub polls: u32,
 }
 
+/// `jobs.json`.
 #[derive(Serialize, Deserialize)]
-struct JobsFile {
-    version: u32,
-    jobs: Vec<Persisted>,
+pub struct JobsFile {
+    pub version: u32,
+    #[serde(default)]
+    pub jobs: Vec<Persisted>,
+    /// Keys this build doesn't know, written back as read.
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
-/// Writes every job in `jobs` (the runner keeps only the last finished ones).
-pub fn write(s: &dyn JobStore, jobs: &[Job], progress: impl Fn(super::JobId) -> Progress) {
+impl Default for JobsFile {
+    fn default() -> Self {
+        JobsFile {
+            version: VERSION,
+            jobs: Vec::new(),
+            extra: serde_json::Map::new(),
+        }
+    }
+}
+
+impl Versioned for JobsFile {
+    const CURRENT: u32 = VERSION;
+    const KIND: FileKind = FileKind::Jobs;
+}
+
+/// How the runner writes `jobs.json` back: whether it may, and the keys it didn't understand.
+#[derive(Clone, Debug, Default)]
+pub struct FileMeta {
+    /// A newer Workbench wrote it (or it couldn't be read): never written.
+    pub read_only: bool,
+    pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+/// Writes every job in `jobs` (the runner keeps only the last finished ones); a no-op when
+/// `meta.read_only`.
+pub fn write(
+    s: &dyn RawStore,
+    jobs: &[Job],
+    progress: impl Fn(super::JobId) -> Progress,
+    meta: &FileMeta,
+) {
     let file = JobsFile {
-        version: VERSION,
         jobs: jobs
             .iter()
             .map(|j| {
@@ -107,34 +100,32 @@ pub fn write(s: &dyn JobStore, jobs: &[Job], progress: impl Fn(super::JobId) -> 
                 }
             })
             .collect(),
+        extra: meta.extra.clone(),
+        ..JobsFile::default()
     };
-    match serde_json::to_vec_pretty(&file) {
-        Ok(bytes) => s.write(bytes),
-        Err(e) => tracing_free_warn(&format!("jobs.json not saved: {e}")),
-    }
+    persist::save(s, &file, meta.read_only);
 }
 
-/// The saved jobs, or `None` when there is no file, it is from a newer app, or it is corrupt
-/// (WB-007 moves a corrupt file aside; until then it is ignored and overwritten).
-pub fn read(s: &dyn JobStore) -> Option<Vec<Persisted>> {
-    let bytes = s.read()?;
-    match serde_json::from_slice::<JobsFile>(&bytes) {
-        Ok(f) if f.version <= VERSION => Some(f.jobs),
-        Ok(f) => {
-            tracing_free_warn(&format!("jobs.json is version {}; ignored", f.version));
-            None
-        }
-        Err(e) => {
-            tracing_free_warn(&format!("jobs.json is unreadable ({e}); ignored"));
-            None
-        }
-    }
+/// What [`read`] found.
+#[derive(Default)]
+pub struct JobsLoad {
+    pub jobs: Vec<Persisted>,
+    pub meta: FileMeta,
+    /// It was corrupt, and was moved aside (`persist/recovered`).
+    pub recovery: Option<Recovery>,
 }
 
-/// wb-core has no logging dependency; WB-007's recovery toast replaces this.
-fn tracing_free_warn(msg: &str) {
-    if cfg!(debug_assertions) {
-        eprintln!("wb-core: {msg}");
+/// The saved jobs: none when there is no file or it was corrupt (moved aside); what parses of a
+/// newer file, marked read-only.
+pub fn read(s: &dyn RawStore) -> JobsLoad {
+    let l = persist::load::<JobsFile>(s);
+    JobsLoad {
+        jobs: l.value.jobs,
+        meta: FileMeta {
+            read_only: l.read_only,
+            extra: l.value.extra,
+        },
+        recovery: l.recovery,
     }
 }
 

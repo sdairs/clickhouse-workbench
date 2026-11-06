@@ -107,8 +107,8 @@ pub struct PaletteState {
     pub results: Vec<PaletteItem>,
     /// One `Latest` per async provider asked for the current query.
     pub pending: BTreeMap<&'static str, Latest<Vec<PaletteItem>>>,
-    /// Recent picks, newest first, as `<provider>:<id>`. In memory until WB-007's
-    /// `workspace.json` `extra.palette_mru` exists.
+    /// Recent picks, newest first, as `<provider>:<id>`. Saved in `workspace.json`
+    /// (`palette_mru`) by `persist`, and restored at start.
     pub mru: Vec<String>,
     /// The providers it asks: `actions::PROVIDERS` (tests swap in their own).
     pub providers: &'static [&'static PaletteProvider],
@@ -203,6 +203,7 @@ pub fn refresh(s: &mut AppState) {
             }
         }
     }
+    let waker = s.services.waker();
     let ps = &mut s.palette;
     ps.sync_items = sync_items;
     ps.async_items.clear();
@@ -217,7 +218,13 @@ pub fn refresh(s: &mut AppState) {
     for (id, job) in asked {
         ps.pending
             .entry(id)
-            .or_insert_with(|| Latest::default().debounce(DEBOUNCE))
+            .or_insert_with(|| {
+                let l = Latest::default().debounce(DEBOUNCE);
+                if let Some(w) = waker.clone() {
+                    l.set_waker(w);
+                }
+                l
+            })
             .request((), move |()| job());
     }
     rank(s, prefix.is_none() && query.is_empty());
@@ -424,9 +431,10 @@ fn poll(s: &mut AppState, _: AppTime, tx: &mut Tx) -> bool {
         let (prefix, query) = split_prefix(s, &text);
         rank(s, prefix.is_none() && query.is_empty());
     }
-    // `services` (WB-006) owns `setup` and keeps its waker private, so `Latest::set_waker` has
-    // nothing to take: poll again while work is out (only while an async provider is pending).
-    if still {
+    // Each `Latest` carries the app's waker (`Services::waker`), so an answer runs `poll` by
+    // itself and an idle frame asks for nothing. Without one (a runtime built without `setup`),
+    // poll again while work is out.
+    if still && s.services.waker().is_none() {
         tx.wake_after(Duration::from_millis(16));
     }
     landed

@@ -2,7 +2,7 @@
 //! `WB_FAKE_CHCTL`), the Tokio runtime and the driver, and the inventory `poll`.
 //!
 //! - `main` calls [`preflight`] first: an invalid `WB_FAKE_CHCTL` scenario prints why and exits 2.
-//! - [`setup`] keeps the Rune waker. Headless runs (`--snap`, `--tree`, `--script`) start at once
+//! - [`setup`] keeps the Rune waker ([`Services::waker`] hands it to features). Headless runs (`--snap`, `--tree`, `--script`) start at once
 //!   on an [`InlineDriver`] over the fake (`scenarios/empty.toml` when the variable is unset), so
 //!   every run sees the same tree; they never spawn real chctl.
 //! - A window starts in `App::on_ready`, after the first frame (D-11): a multi-thread Tokio
@@ -93,6 +93,18 @@ pub struct Services {
 }
 
 impl Services {
+    /// The Rune waker `setup` handed over, for work that lands off the UI thread: hand it to
+    /// `rune::Latest::set_waker` (the palette's async providers) so an answer runs `poll` once
+    /// and an idle window stays idle. `None` before `setup` (`AppState::default` in tests).
+    pub fn waker(&self) -> Option<Waker> {
+        self.waker.clone()
+    }
+
+    /// Keeps `waker` (what [`setup`] does; tests that build their own runtime call it).
+    pub fn set_waker(&mut self, waker: Waker) {
+        self.waker = Some(waker);
+    }
+
     /// Whether the app runs on a fake chctl (headless, or `WB_FAKE_CHCTL`).
     pub fn is_fake(&self) -> bool {
         self.fake.is_some()
@@ -111,7 +123,7 @@ impl Services {
 
 /// `AppSpec::setup`: keeps the waker; headless runs start here, on the inline fake.
 pub fn setup(s: &mut AppState, waker: Waker) {
-    s.services.waker = Some(waker);
+    s.services.set_waker(waker);
     // A scene that primed the store (`prime`) already started.
     if rune::is_headless() && !s.services.started {
         let fake = match take_preloaded()
@@ -203,11 +215,8 @@ fn start_window(s: &mut AppState, handle: AppHandle<AppState>) {
     start_watching(s);
 }
 
-fn wake(sv: &Services) -> Arc<dyn Fn() + Send + Sync> {
-    match &sv.waker {
-        Some(w) => w.clone(),
-        None => Arc::new(|| {}),
-    }
+fn wake(sv: &Services) -> Waker {
+    sv.waker().unwrap_or_else(|| Arc::new(|| {}))
 }
 
 /// What the app watches until WB-011 opens projects.

@@ -1,7 +1,10 @@
 # The M0 demo (WB-005): one project (the `/home/user/acme` stand-in) with two ClickHouse servers
 # (`default` running, `dev` stopped) and one Postgres, one org with three Cloud services, and a
 # start job: `cloud service start` on `events` sets `start-requested`, after which its `get`
-# answers starting twice, then running.
+# answers starting twice, then running. `service list` follows the same flags (`events` stopped,
+# then starting, then running once a `get` said so), so a refresh never flips it back.
+# Flags: `start-requested` → `events-starting-1` → `events-starting-2` → `events-running`, one
+# per `get`.
 #
 #   WB_FAKE_CHCTL=fixtures/scenarios/m0-demo.toml cargo run -p wb-app
 #
@@ -56,6 +59,16 @@ stdout = "chctl/cloud-org-list.json"
 
 [[rule]]
 argv = ["cloud", "service", "list", "**"]
+when = "events-running"
+stdout = "chctl/cloud-service-list.events-running.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "**"]
+when = "start-requested"
+stdout = "chctl/cloud-service-list.events-starting.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "**"]
 when = "signed-in"
 stdout = "chctl/cloud-service-list.json"
 
@@ -71,11 +84,30 @@ set = ["start-requested"]
 stdout = "chctl/cloud-service-get.starting.json"
 delay_ms = 300
 
+# `events` after the start: starting, starting, then running for good. Each answer sets the next
+# flag (rules match in file order, so the latest flag wins).
+[[rule]]
+argv = ["cloud", "service", "get", "00000000-0000-4000-8000-000000000004", "**"]
+when = "events-running"
+stdout = "chctl/cloud-service-get.running.json"
+
+[[rule]]
+argv = ["cloud", "service", "get", "00000000-0000-4000-8000-000000000004", "**"]
+when = "events-starting-2"
+set = ["events-running"]
+stdout = "chctl/cloud-service-get.running.json"
+
+[[rule]]
+argv = ["cloud", "service", "get", "00000000-0000-4000-8000-000000000004", "**"]
+when = "events-starting-1"
+set = ["events-starting-2"]
+stdout = "chctl/cloud-service-get.starting.json"
+
 [[rule]]
 argv = ["cloud", "service", "get", "00000000-0000-4000-8000-000000000004", "**"]
 when = "start-requested"
-sequence = [ { stdout = "chctl/cloud-service-get.starting.json", times = 2 },
-             { stdout = "chctl/cloud-service-get.running.json" } ]
+set = ["events-starting-1"]
+stdout = "chctl/cloud-service-get.starting.json"
 
 [[rule]]
 argv = ["cloud", "service", "get", "00000000-0000-4000-8000-000000000004", "**"]

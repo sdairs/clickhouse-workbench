@@ -10,8 +10,8 @@ use wb_chctl::{FakeChctl, VecSink};
 
 use super::*;
 use crate::driver::{Completion, InlineDriver};
-use crate::jobs::persist::MemoryJobStore;
 use crate::jobs::spec::{Check, InvocationSpec, NotFound, POLL_TIMEOUT_SECS};
+use crate::persist::{FileKind, MemoryStore, RawStore};
 use crate::scheduler::Lane;
 
 const ORG: &str = "00000000-0000-4000-8000-000000000001";
@@ -119,6 +119,8 @@ struct Held {
     fake: Arc<FakeChctl>,
     held: Vec<Completion>,
     done: Vec<Completion>,
+    /// Every `Driver::cancel`.
+    cancelled: Vec<u64>,
 }
 
 impl Held {
@@ -127,6 +129,7 @@ impl Held {
             fake,
             held: Vec::new(),
             done: Vec::new(),
+            cancelled: Vec::new(),
         }
     }
 
@@ -143,6 +146,11 @@ impl Driver for Held {
 
     fn drain(&mut self) -> Vec<Completion> {
         std::mem::take(&mut self.done)
+    }
+
+    fn cancel(&mut self, id: u64) {
+        self.cancelled.push(id);
+        self.held.retain(|c| c.id != id);
     }
 }
 
@@ -399,8 +407,12 @@ fn cancel_before_during_run_and_during_poll() {
     let mut r = JobRunner::default();
     let id = r.start(start_spec(POLL_TIMEOUT_SECS));
     r.tick(0.0, wall(0), &mut d);
+    let req = d.held.first().map(|c| c.id).unwrap();
     r.cancel(id);
     assert!(matches!(state(&r, id), JobState::Unknown { .. }));
+    assert!(d.cancelled.is_empty(), "cancel waits for the next tick");
+    r.tick(0.5, wall(0), &mut d);
+    assert_eq!(d.cancelled, [req], "the in-flight run is killed");
     d.release();
     assert!(r.tick(1.0, wall(1), &mut d).is_empty());
     assert!(matches!(state(&r, id), JobState::Unknown { .. }));
@@ -433,7 +445,7 @@ fn restart_mid_poll_resumes_with_the_remaining_timeout() {
         "{START_OK}{}",
         get_rule(r#"stdout_inline = '{"state":"starting"}'"#)
     ));
-    let store = Arc::new(MemoryJobStore::new());
+    let store = Arc::new(MemoryStore::default());
     let mut d = InlineDriver::new(f.clone());
     let mut r = JobRunner::load(Some(store.clone()), wall(0));
     let id = r.start(start_spec(POLL_TIMEOUT_SECS));
@@ -463,7 +475,7 @@ fn restart_mid_run_is_unknown_and_never_reissues() {
         "{START_OK}{}",
         get_rule(r#"stdout_inline = '{"state":"running"}'"#)
     ));
-    let store = Arc::new(MemoryJobStore::new());
+    let store = Arc::new(MemoryStore::default());
     let mut d = Held::new(f.clone());
     let mut r = JobRunner::load(Some(store.clone()), wall(0));
     let running = r.start(start_spec(POLL_TIMEOUT_SECS));
@@ -490,7 +502,7 @@ fn finished_jobs_are_kept_up_to_twenty() {
         "{START_OK}{}",
         get_rule(r#"stdout_inline = '{"state":"running"}'"#)
     ));
-    let store = Arc::new(MemoryJobStore::new());
+    let store = Arc::new(MemoryStore::default());
     let mut d = InlineDriver::new(f.clone());
     let mut r = JobRunner::load(Some(store.clone()), wall(0));
     for _ in 0..25 {
@@ -501,7 +513,7 @@ fn finished_jobs_are_kept_up_to_twenty() {
     let r = JobRunner::load(Some(store.clone()), wall(10));
     assert_eq!(r.jobs().count(), KEEP_FINISHED);
     assert!(r.jobs().all(|j| j.state == JobState::Succeeded));
-    let text = String::from_utf8(store.bytes().unwrap()).unwrap();
+    let text = String::from_utf8(store.read(FileKind::Jobs).unwrap().unwrap()).unwrap();
     assert!(text.contains("\"version\": 1"));
     assert!(!text.to_lowercase().contains("secret"));
 }
@@ -561,4 +573,69 @@ fn next_wake_follows_polls_and_deadlines() {
         Some(1.0),
         "the 1 s deadline before the 2 s poll"
     );
+}
+
+#[test]
+fn a_corrupt_jobs_json_is_moved_aside_and_raises_a_recovery() {
+    let store = Arc::new(MemoryStore::with(FileKind::Jobs, "{ not json"));
+    let mut r = JobRunner::load(Some(store.clone()), wall(0));
+    assert_eq!(r.jobs().count(), 0);
+    assert!(!r.file_read_only());
+    let rec = r.take_recovery().unwrap();
+    assert!(rec.file.ends_with("jobs.json"), "{rec:?}");
+    assert!(r.take_recovery().is_none(), "raised once");
+    assert_eq!(store.corrupt(FileKind::Jobs).len(), 1);
+    r.start(start_spec(POLL_TIMEOUT_SECS));
+    let text = String::from_utf8(store.read(FileKind::Jobs).unwrap().unwrap()).unwrap();
+    assert!(text.contains("\"version\": 1"), "{text}");
+}
+
+#[test]
+fn a_newer_jobs_json_is_read_only_and_unknown_keys_are_kept() {
+    let newer = r#"{"version": 2, "jobs": [], "future": true}"#;
+    let store = Arc::new(MemoryStore::with(FileKind::Jobs, newer));
+    let mut r = JobRunner::load(Some(store.clone()), wall(0));
+    assert!(r.file_read_only());
+    assert!(r.take_recovery().is_none());
+    r.start(start_spec(POLL_TIMEOUT_SECS));
+    assert_eq!(store.writes(), 0, "a newer file is never written");
+    assert_eq!(
+        store.read(FileKind::Jobs).unwrap().unwrap(),
+        newer.as_bytes()
+    );
+
+    let store = Arc::new(MemoryStore::with(
+        FileKind::Jobs,
+        r#"{"version": 1, "jobs": [], "future": {"a": 1}}"#,
+    ));
+    let mut r = JobRunner::load(Some(store.clone()), wall(0));
+    assert!(!r.file_read_only());
+    r.start(start_spec(POLL_TIMEOUT_SECS));
+    let text = String::from_utf8(store.read(FileKind::Jobs).unwrap().unwrap()).unwrap();
+    assert!(text.contains("\"future\""), "{text}");
+}
+
+#[test]
+fn pending_jobs_survive_a_restart_on_the_disk_store() {
+    let f = fake(&format!(
+        "{START_OK}{}",
+        get_rule(r#"stdout_inline = '{"state":"starting"}'"#)
+    ));
+    let dir = tempfile::tempdir().unwrap();
+    let paths = || crate::persist::Paths {
+        root: dir.path().join("wb"),
+    };
+    let disk = Arc::new(crate::persist::DiskStore::open(paths()));
+    let mut d = InlineDriver::new(f.clone());
+    let mut r = JobRunner::load(Some(disk.clone()), wall(0));
+    let id = r.start(start_spec(POLL_TIMEOUT_SECS));
+    run(&mut r, &mut d, &f, 0.0, 3.0, 1.0);
+    drop(r);
+    disk.flush();
+    drop(disk);
+
+    let disk = Arc::new(crate::persist::DiskStore::open(paths()));
+    let r = JobRunner::load(Some(disk), wall(10));
+    assert!(matches!(state(&r, id), JobState::Running { step: 1, .. }));
+    assert_eq!(r.running(), 1);
 }

@@ -14,22 +14,23 @@
 //! ```
 //!
 //! Keys are [`TargetId::key`]. Unknown top-level keys, unknown tag values and keys that are not a
-//! `TargetId` are kept and written back; an unknown value reads as untagged. File I/O here is a
-//! small local helper (atomic write: temp file, fsync, rename) until WB-007's store takes over.
+//! `TargetId` are kept and written back; an unknown value reads as untagged. The file is WB-007's
+//! [`FileKind::EnvTags`] on a [`RawStore`]: writes are queued, coalesced and atomic (temp file,
+//! fsync, rename; 0600 in a 0700 directory). A file that doesn't parse is reported and never
+//! overwritten (the owner fixes it by hand), unlike WB-007's typed files, which move it aside.
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::io::Write;
-use std::path::{Path, PathBuf};
 
 use toml::{Table, Value};
 
 use crate::model::{EnvTag, Location, Target};
+use crate::persist::{FileKind, RawStore};
 use crate::target_id::TargetId;
 
 /// The file's schema version.
 pub const VERSION: i64 = 1;
-/// The file name under the workbench root.
+/// The file name under the workbench root (`FileKind::EnvTags`).
 pub const FILE: &str = "env-tags.toml";
 /// The longest custom label.
 pub const CUSTOM_MAX: usize = 24;
@@ -211,19 +212,23 @@ impl EnvTags {
         out
     }
 
-    /// Reads `path`; a missing file is an empty set.
-    pub fn load(path: &Path) -> Result<EnvTags, LoadError> {
-        match std::fs::read_to_string(path) {
-            Ok(text) => EnvTags::from_toml(&text).map_err(LoadError::Parse),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(EnvTags::default()),
+    /// Reads the file from `store`; a missing file is an empty set.
+    pub fn load_from(store: &dyn RawStore) -> Result<EnvTags, LoadError> {
+        match store.read(FileKind::EnvTags) {
+            Ok(Some(bytes)) => {
+                let text = String::from_utf8(bytes).map_err(|e| {
+                    LoadError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+                })?;
+                EnvTags::from_toml(&text).map_err(LoadError::Parse)
+            }
+            Ok(None) => Ok(EnvTags::default()),
             Err(e) => Err(LoadError::Io(e)),
         }
     }
 
-    /// Writes `path` atomically: a temp file in the same directory, fsync, rename. Creates the
-    /// directory (0700) and the file (0600) on unix.
-    pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        write_atomic(path, self.to_toml().as_bytes())
+    /// Queues the file on `store` (atomic, coalesced with other queued writes of it).
+    pub fn save_to(&self, store: &dyn RawStore) {
+        store.write(FileKind::EnvTags, self.to_toml().into_bytes());
     }
 
     /// The tag on `id`; `None` when untagged or when its stored value is unrecognised.
@@ -314,67 +319,6 @@ impl EnvTags {
     pub fn is_empty(&self) -> bool {
         self.tags.is_empty()
     }
-}
-
-/// The workbench root: `$WB_HOME`, else `~/.clickhouse/workbench/` (WB-007's rule).
-pub fn root_from_env() -> Option<PathBuf> {
-    if let Some(h) = std::env::var_os("WB_HOME").filter(|h| !h.is_empty()) {
-        return Some(PathBuf::from(h));
-    }
-    let home = std::env::var_os("HOME").filter(|h| !h.is_empty())?;
-    Some(PathBuf::from(home).join(".clickhouse").join("workbench"))
-}
-
-fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let dir = path.parent().unwrap_or(Path::new("."));
-    create_dir(dir)?;
-    let name = path
-        .file_name()
-        .map_or_else(|| FILE.to_owned(), |n| n.to_string_lossy().into_owned());
-    let tmp = dir.join(format!(".{name}.tmp-{}", std::process::id()));
-    {
-        let mut f = open_private(&tmp)?;
-        f.write_all(bytes)?;
-        f.sync_all()?;
-    }
-    if let Err(e) = std::fs::rename(&tmp, path) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(e);
-    }
-    if let Ok(d) = std::fs::File::open(dir) {
-        let _ = d.sync_all();
-    }
-    Ok(())
-}
-
-#[cfg(unix)]
-fn create_dir(dir: &Path) -> std::io::Result<()> {
-    use std::os::unix::fs::DirBuilderExt;
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(dir)
-}
-
-#[cfg(not(unix))]
-fn create_dir(dir: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(dir)
-}
-
-#[cfg(unix)]
-fn open_private(p: &Path) -> std::io::Result<std::fs::File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(p)
-}
-
-#[cfg(not(unix))]
-fn open_private(p: &Path) -> std::io::Result<std::fs::File> {
-    std::fs::File::create(p)
 }
 
 /// A tag the app offers for a target and why. Applied only by a click.

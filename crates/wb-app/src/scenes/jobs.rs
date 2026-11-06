@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use wb_chctl::fake::{Scenario, fixtures_dir};
+use wb_chctl::fake::{Scenario, scenarios_dir};
 use wb_chctl::{FakeChctl, VecSink};
 use wb_core::jobs::{
     Check, InvocationSpec, LOCAL_START_TIMEOUT_SECS, POLL_TIMEOUT_SECS, Select, StepSpec,
@@ -115,45 +115,10 @@ fn cloud_stop(id: &str, name: &str) -> JobSpec {
     }
 }
 
-/// Jobs (WB-010): one job of each ending, for the `jobs-finished` scene and tests.
-///
-/// - `cloud service start` on `events` is accepted and `get` answers running: Succeeded.
-/// - `local clickhouse start dev` exits 1 with a `startup_exit` envelope (details and guidance):
-///   Failed, and it may have partly applied.
-/// - `cloud service stop` on `etl` never answers: the write timed out, so the job is Unknown.
-///
-/// The envelope is hand-written from chctl 0.5.0's local error shape (`code`, `message`,
-/// `details`, `guidance[]`).
-const JOBS_SCENARIO: &str = r#"
-name = "jobs"
-chctl_version = "0.5.0"
-
-[[rule]]
-argv = ["--version"]
-stdout = "chctl/version.stdout"
-
-[[rule]]
-argv = ["cloud", "service", "start", "00000000-0000-4000-8000-000000000004", "**"]
-stdout = "chctl/cloud-service-get.starting.json"
-
-[[rule]]
-argv = ["cloud", "service", "get", "00000000-0000-4000-8000-000000000004", "**"]
-stdout = "chctl/cloud-service-get.running.json"
-
-[[rule]]
-argv = ["local", "clickhouse", "start", "dev", "--json"]
-exit = 1
-stderr = "chctl/errors/startup-exit.stderr"
-
-[[rule]]
-argv = ["cloud", "service", "stop", "00000000-0000-4000-8000-000000000003", "**"]
-hang = true
-"#;
-
-/// Runs the three `JOBS_SCENARIO` jobs to their ends: Start events (succeeded), Start dev (failed
+/// Runs the three `fixtures/scenarios/jobs.toml` jobs to their ends: Start events (succeeded), Start dev (failed
 /// with `startup_exit`), Stop etl (unknown: the write timed out). Returns the failed job.
 fn run_finished(s: &mut AppState) -> Option<wb_core::JobId> {
-    let sc = Scenario::parse(JOBS_SCENARIO, &fixtures_dir()).ok()?;
+    let sc = Scenario::load(&scenarios_dir().join("jobs.toml")).ok()?;
     let fake = Arc::new(FakeChctl::new(sc, VecSink::new()));
     let mut d = InlineDriver::new(fake);
     s.jobs.runner.start(jobs::demo_spec(None));

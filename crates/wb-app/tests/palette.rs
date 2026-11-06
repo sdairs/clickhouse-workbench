@@ -138,3 +138,23 @@ fn shift_cmd_b_toggles_the_sidebar_by_its_physical_key() {
     ));
     assert_eq!(rect(&after, "sidebar-pane").get(2).copied(), Some(0.0));
 }
+
+#[test]
+fn typing_jobs_lists_the_three_job_actions() {
+    let els = all(&tree("shell-tabs", Some("palette-jobs.json"), Some("1.0")));
+    let mut items: Vec<&str> = els
+        .iter()
+        .map(key)
+        .filter(|k| k.starts_with("palette/item/"))
+        .filter(|k| k.matches('/').count() == 3)
+        .collect();
+    items.sort();
+    assert_eq!(
+        items,
+        [
+            "palette/item/actions/jobs.cancel-selected",
+            "palette/item/actions/jobs.demo",
+            "palette/item/actions/jobs.show",
+        ]
+    );
+}

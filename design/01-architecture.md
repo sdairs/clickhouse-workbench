@@ -219,7 +219,7 @@ user asks for (a context file for agents, `.sql` files they save).
 | File | Holds |
 | --- | --- |
 | `settings.toml` | Preferences, chctl path, theme, polling intervals, default row limit, map renderer |
-| `workspace.json` | Open tabs (incl. unsaved query buffers and terminal tab list, never processes), pane widths, last selected target, open projects |
+| `workspace.json` | Open tabs (incl. unsaved query buffers and terminal tab list, never processes), pane widths, last selected target, open projects, the palette's recent picks |
 | `jobs.json` | Pending jobs, so polling resumes after a restart (WB-010) |
 | `consumers.toml` | Client groups pinned as named consumers (WB-037) |
 | `compare-pairs.toml` | Remembered compare pairs (WB-039) |
