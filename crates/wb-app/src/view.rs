@@ -1,13 +1,16 @@
-//! The root view. WB-003 replaces the placeholder with the shell; WB-002 replaces the kit.
+//! The root view. WB-003 replaces the placeholder with the shell. The kit is the dark brand
+//! theme (WB-002), whatever the system appearance (D-16).
 
 use rune::{Cx, El, col, text};
-use rune_kit::Kit;
 
 use crate::state::AppState;
 
-/// The window's root element: one centred placeholder on the dark neutral kit.
+/// The window's root element: one centred placeholder on the brand kit.
 pub fn view(_s: &AppState, _cx: &mut Cx<AppState>) -> El {
-    let k = Kit::neutral(true);
+    if crate::scenes::theme_gallery::shown() {
+        return rune_kit::root(crate::scenes::theme_gallery::view(), Vec::new());
+    }
+    let k = crate::theme::kit();
     let title = text("ClickHouse Workbench")
         .key("placeholder")
         .font(k.ty.ui_medium)
