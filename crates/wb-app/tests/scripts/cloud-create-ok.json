@@ -1,0 +1,11 @@
+{"events": [
+  {"t": 0.5, "type": "mark", "name": "review"},
+  {"t": 1.0, "type": "tap", "key": "cloud_create/create"},
+  {"t": 1.5, "type": "mark", "name": "created"},
+  {"t": 2.0, "type": "tap", "key": "secret_reveal/keychain"},
+  {"t": 2.5, "type": "mark", "name": "saved"},
+  {"t": 3.0, "type": "tap", "key": "secret_reveal/done"},
+  {"t": 3.5, "type": "mark", "name": "provisioning"},
+  {"t": 9.0, "type": "mark", "name": "running"},
+  {"t": 9.5, "type": "mark", "name": "end"}
+]}

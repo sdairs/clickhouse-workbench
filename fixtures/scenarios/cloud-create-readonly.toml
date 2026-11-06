@@ -1,0 +1,37 @@
+# WB-018: signed in with OAuth (read-only): the wizard opens with a banner and Create disabled. Writes
+# exit 4.
+name = "cloud-create-readonly"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "**"]
+stdout = "chctl/local-clickhouse-list.empty.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.oauth.json"
+
+[[rule]]
+argv = ["cloud", "org", "list", "--json"]
+stdout = "chctl/cloud-org-list.json"
+
+[[rule]]
+argv = ["cloud", "service", "profile", "list", "**"]
+stdout = "chctl/cloud-service-profile-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "service", "create", "**"]
+exit = 4
+stderr = "chctl/errors/auth-required.stderr"
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+stdout = "chctl/cloud-service-list.json"

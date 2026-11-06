@@ -24,7 +24,8 @@ Commands run with `--json` where they accept it (the exception is `cloud service
 | `cloud auth logout --json` | No JSON; the exit code is the result |
 | `cloud service get --json` | `id`, `name`, `state` (starting, stopping, terminating, softdeleting, awaking, partially_running, provisioning, running, stopped, terminated, softdeleted, degraded, failed, idle), `provider`, `region`, `clickhouseVersion`, `endpoints[]{protocol: https\|nativesecure\|mysql, host, port, username}`, `numReplicas`, `min/maxReplicas`, `min/maxReplicaMemoryGb`, `replicaMemoryGb`, `profile`, `idleScaling`, `idleTimeoutMinutes`, `ipAccessList[]`, `privateEndpointIds`, `dataWarehouseId`, `isPrimary`, `isReadonly`, `releaseChannel`, `tags[]{key, value}`, `createdAt`, and optionally `autoscalingMode`, `currentScaling{effective…}`, `scalingSchedule`, `byocId`, `hasTransparentDataEncryption`, `complianceType`. **No `tier`** (behind the unreleased `deprecated-fields` feature) |
 | `cloud service start/stop/wake/scale/update --json` | The Service object as accepted; jobs then poll `get`. `stop` settles at `stopped` or `idle` |
-| `cloud service profile list --region R --json` | Instance profiles `{profile, cpuCores, memoryGi}` (enterprise/BYOC); no command lists providers or regions |
+| `cloud service profile list --region R --org-id O --json` | Bare array of instance profiles `{profile?, cpuCores?, memoryGi?}` (enterprise/BYOC; empty otherwise); no command lists providers or regions |
+| `cloud service create … --json` | `{password?, service?}` (the Cloud API's `ServicePostResponse`); `password` is shown once. No `--dotenv`; `--region` is checked by chctl against its own list |
 | Error envelopes | Cloud: `code`, `message`, `host?`, `port?`, `command?`, `api_key_id?`, `ip_access_list?`. Local: `code`, `message`, `command?`, `details?`, `guidance?`, `project_scope?`, `server?`. Recovery commands may be spelled `local server …` (hidden alias), so allowlists accept both |
 
 ## Local
@@ -55,8 +56,8 @@ Commands run with `--json` where they accept it (the exception is `cloud service
 | Logout | `cloud auth logout [--oauth \| --api-keys] --json` (prints text even with `--json`; exit code only) | WB-016 |
 | Organizations | `cloud org list --json` | WB-017 |
 | Services / detail | `cloud service list --org-id O --json` (bare array) · `cloud service get ID --org-id O --json` | WB-017 |
-| Instance profiles | `cloud service profile list --region R --json` | WB-018 |
-| Create | `cloud service create --name N … --json` (service + one-time password) | WB-018 |
+| Instance profiles | `cloud service profile list --region R --org-id O --json` | WB-018 |
+| Create | `cloud service create --name N … --org-id O --json` (service + one-time password; mutating, 120 s), then a job polling `service get` until `running` | WB-018 |
 | Start / stop / wake / scale / update | `cloud service start\|stop\|wake\|scale\|update ID … --json`, then poll `get` | WB-019 |
 | Delete | `cloud service delete ID --json` (fails on a running service; the app stops first, never `--force`), then poll `list` | WB-019 |
 | Reset password | `cloud service reset-password ID --json` (shown once, offered to the keychain) | WB-019 |

@@ -1,0 +1,66 @@
+# WB-018: create `analytics-staging`: the create answers `provisioning` and a password; `get`
+# answers provisioning twice, then running (flags `created` → `p1` → `p2` → `running`), and the
+# org's list follows (the new row provisioning, then running).
+name = "cloud-create-ok"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "**"]
+stdout = "chctl/local-clickhouse-list.empty.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.api-key.json"
+
+[[rule]]
+argv = ["cloud", "org", "list", "--json"]
+stdout = "chctl/cloud-org-list.json"
+
+[[rule]]
+argv = ["cloud", "service", "profile", "list", "**"]
+stdout = "chctl/cloud-service-profile-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "service", "create", "**"]
+stdout = "chctl/cloud-service-create.provisioning.json"
+set = ["created"]
+
+[[rule]]
+argv = ["cloud", "service", "get", "00000000-0000-4000-8000-000000000018", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+when = "p2"
+stdout = "chctl/cloud-service-get.analytics-staging-running.json"
+set = ["running"]
+
+[[rule]]
+argv = ["cloud", "service", "get", "00000000-0000-4000-8000-000000000018", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+when = "p1"
+stdout = "chctl/cloud-service-get.provisioning.json"
+set = ["p2"]
+
+[[rule]]
+argv = ["cloud", "service", "get", "00000000-0000-4000-8000-000000000018", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+when = "created"
+stdout = "chctl/cloud-service-get.provisioning.json"
+set = ["p1"]
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+when = "running"
+stdout = "chctl/cloud-service-list.created-running.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+when = "created"
+stdout = "chctl/cloud-service-list.created-provisioning.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+stdout = "chctl/cloud-service-list.json"

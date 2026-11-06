@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "http_4xx",
+    "message": "API error (400 Bad Request): A service named analytics-staging already exists in this organization"
+  }
+}
