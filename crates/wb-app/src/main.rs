@@ -45,6 +45,9 @@ fn main() -> ExitCode {
             view::view,
         )
     };
-    persist::install(services::install(App::new(spec))).run();
+    persist::install(services::install(
+        App::new(spec).on_ime(features::terminal::on_ime),
+    ))
+    .run();
     ExitCode::SUCCESS
 }

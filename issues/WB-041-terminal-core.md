@@ -79,14 +79,16 @@ Draw only the viewport (≤ `rows` rows, never the scrollback) as one element pe
 `rune::memo(row_key, (row.version, theme_epoch, metrics))`, so a frame with two damaged rows builds two rows.
 A row is: background runs as absolutely positioned `el()` rects (only runs whose bg differs from the default),
 then text *segments* as `rich(text, spans)` with `Span::color`, `.bold()`, `.italic()`, `.underline(color)`,
-placed with `.absolute(col * cell_w, 0)` in `Family::SystemMono`, line height = cell height. A new segment starts
+placed with `.absolute(col * cell_w, 0)` in the mono slot (Inconsolata, D-16; `Family::SystemMono` would make
+snapshots machine-dependent), line height = cell height = 17 pt at 13 pt, the most at which Inconsolata's
+box-drawing glyphs (−0.4…1.0 em) still join vertically. A new segment starts
 at any wide char, at any char outside a known single-advance set (ASCII, Latin-1, U+2500–U+259F), and after it,
-so a fallback glyph with a different advance can't drift the rest of the row. Strikethrough and the cursor are
-rects. The cursor is one element bound to a `Live<[f32; 4]>` rect (`.live_rect`) so moves don't rebuild rows;
-blink is `.looping(LoopSpec::opacity(..))`, off under Reduce Motion. Selection and search highlights are rects in
-a layer between backgrounds and text, rebuilt only when they change. Cell metrics come from
-`rune::text::measure("MMMMMMMMMM", &[], style, None)` / 10 and are re-measured when `rune::text::font_epoch()`
-changes. Rune's shaped-layout cache keys on text and spans, so a row that scrolls up a line re-hits the cache;
+so a fallback glyph with a different advance can't drift the rest of the row. Strikethrough is the text's own
+`.strike()`; the cursor is a rect. The cursor is one element bound to a `Live<[f32; 4]>` rect (`.live_rect`) so moves don't rebuild rows;
+blink is `.looping(LoopSpec::opacity(..))`, off under Reduce Motion. Selection and search highlights are translucent rects
+in one memoized layer over the rows (keeping one memo per row), rebuilt only when they change. Cell metrics come
+from a hidden 100-`M` probe text the grid lays out (`Cx::layout_size`), keyed on `rune::text::font_epoch()`:
+`rune::text::measure` runs on its own text system, whose mono slot is not the window's in headless runs. Rune's shaped-layout cache keys on text and spans, so a row that scrolls up a line re-hits the cache;
 only new rows shape.
 
 Rejected: `Pixels` (CPU rasterising our own glyphs and uploading ~26 MB per full 200×60 frame at 2×); Rune
@@ -210,8 +212,9 @@ Paste, Select All, Clear (⌘K's usual terminal meaning), Clear Scrollback. Scen
 - [ ] Damage: after a one-character echo, the next commit rebuilds exactly one row memo. Check: `rune::Runtime`
       test counting row builds.
 - [ ] Flood: `cat` of a 50 MB file in a 200×60 terminal finishes in ≤ 3 s, no UI commit exceeds 8 ms p95 / 16 ms
-      p99 (`RUNE_COMMIT_BUDGET_MS=8` log), and Ctrl-C stops output within 200 ms. Check: `tests/flood.rs`
-      (`#[ignore]`, run by WB-052) plus a live check noted in the Log.
+      p99 (`RUNE_COMMIT_BUDGET_MS=8` log), and Ctrl-C stops output within 200 ms. Check: the `flood` test in
+      `features/terminal/tests.rs` (`#[ignore]`, run by WB-052; wb-app is a bin crate, so in-process Runtime tests
+      live in `src/`) plus a live check noted in the Log.
 
 ## Out of scope
 
@@ -225,7 +228,8 @@ shell integration scripts injected into user shells.
   `backend/mod.rs`, `backend/alacritty.rs` (+ `alacritty_tests.rs`), `backend/osc.rs`, `input/{mod,keys,mouse,paste,tests}.rs`,
   `selection.rs`, `replay.rs`, `benches/feed.rs`, `tests/fixtures.rs`, `tests/pty.rs`, `examples/record.rs` (fixture capture).
 - WB-041-A: `workbench/fixtures/vt/` — new files only (`generate.py` writes the hand-authored ones).
-- WB-041-B: `workbench/crates/wb-app/src/features/terminal/` — `mod.rs`, `grid_view.rs`, `metrics.rs`, `input.rs`.
+- WB-041-B: `workbench/crates/wb-app/src/features/terminal/` — `mod.rs`, `grid_view.rs`, `metrics.rs`, `input.rs`,
+  `scenes.rs`, `tests.rs`; `workbench/crates/wb-app/tests/terminal_tree.rs`.
 - Registration points: `features/mod.rs` (one line), `scenes.rs` (scene lines), and the `App::on_ime` hook through
   WB-003's Feature API (if WB-003 has no IME hook, add one line there and say so in the Log).
 
@@ -237,7 +241,7 @@ shell integration scripts injected into user shells.
 - Pin the newest `alacritty_terminal` and `portable-pty` with `cargo add` (in `workbench/`); re-check names above.
 - Check Rune for: whether a focused non-field element receives `Key::Text` with `mods.ctrl` for Ctrl-letters on
   macOS (the AppKit control bindings are field-only per `KeyEvent::control_binding`), and the headless frame-step
-  API used by `tests/flood.rs` (`Runtime::frame`).
+  API used by the `flood` test (`Runtime::frame`).
 - The commit budget is an estimate from research 31 (~0.3 µs/byte of shaping): a full new 200×60 frame shapes
   ~12 k chars ≈ 3–4 ms. If floods exceed it, sample the snapshot at 60 Hz while output is continuous.
 
