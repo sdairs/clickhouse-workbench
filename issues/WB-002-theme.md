@@ -66,15 +66,16 @@ the only base colours the theme uses; everything else derives from them.
   | `c.bg_deep` | `#0A0A0A` | sidebar and dock behind the main pane |
   | `c.layer_*` (step 1 → 4) | `#151515`, `#1D1D1D`, `#1F1F1C`, `#282828` | the site's panel scale (check field names in `kit.rs`) |
   | `c.text_base` / `c.text_muted` / `c.text_faint` | `#DFDFDF` / `#A0A0A0` / `#606060`* | body, lead, faint |
-  | `c.text_contrast` | `#FFFFFF` | headings, selected rows |
+  | `c.text_strong` | `#FFFFFF` | headings, field text, selected rows (rune-kit reads `text_strong` for titles) |
+  | `c.text_contrast`, `c.icon_contrast` | `#161517` | ink on `bg_contrast` and on accent badges, so it stays dark |
   | `c.border_muted` / `c.border_base` / `c.border_strong` | `#282828` / `#414141` / `#606060` | |
-  | `c.bg_accent`, `c.submit_highlight` | `#FAFF69` | primary button fill |
+  | `c.bg_accent`, `c.bg_icon_button_contrast`, `c.submit_highlight` | `#FAFF69` | accent fill; `Submit` buttons fill with `bg_icon_button_contrast`, `submit_highlight` is their sheen |
   | `c.submit_hover` | `#EEF400` | |
   | `c.submit_fg`, `c.submit_icon` | `#161517` | ink on yellow (16.9:1) |
   | `c.text_accent`, `c.icon_accent` | `#FAFF69` | 17:1 on `#131312` |
   | `c.border_focus` | `#FAFF69` | yellow focus ring, as the site's ring glow |
   | `c.success` / `c.warning` / `c.danger` / `c.info` | `#00C758` / `#F99C00` / `#FF6568` / `#54A2FF` | |
-  | selection (`k.selection()` source) | `#FAFF69` at 22 % over `bg` | site uses `#faff6933` |
+  | selection (`k.selection()` source) | `text_accent` (`#FAFF69`) | rune-kit fixes the alpha: 30 % for text selection, 24 % for table and tree rows (site uses `#faff6933`); the active sidebar row uses `primary-800` |
 
   \* `#606060` is 2.9:1 on `#131312`, below the 3:1 floor for text; `text_faint` is used only for decoration and
   disabled text, never for information. If an acceptance check needs 3:1, use `#6E6E6E`.
@@ -111,7 +112,7 @@ actions, focus and the active selection, never for a status, so "yellow = what I
   `.looping(LoopSpec::opacity(..))`, which Rune holds still under Reduce Motion.
 - `theme::tag_badge(th, TagHue, label)` draws env badges (rune-kit's `Badge` has no custom colours).
 - **Fonts**: `AppSpec::fonts` replaces Rune's built-in Inter, and native Rune bundles no mono face. Bundle Inter
-  Regular, Medium, SemiBold (OFL, from Rune at the pinned rev, `crates/rune/assets/`) and Inconsolata Regular, Medium
+  Regular, Medium, SemiBold (OFL, from Rune at the pinned rev, `crates/rune/assets/`) and Inconsolata 3.001 Regular, Medium (the Google Fonts build, WOFF2 decoded to TTF with its tables unchanged)
   (OFL, from Google Fonts' release, licence alongside), and set `families: ("Inter", "Inconsolata")`. SQL, chctl
   commands, the terminal and the results grid's numbers use `Family::Mono`. Check Inconsolata's metrics in the
   terminal grid (WB-041) early; IBM Plex Mono is the fallback if its line height or box-drawing glyphs fall short.
@@ -168,7 +169,9 @@ yellow keyword colour is too loud), chart palettes (WB-032).
 
 - `wb-app/src/theme/mod.rs`, `wb-app/src/theme/brand.rs`, `wb-app/src/theme/tokens.rs`,
   `wb-app/src/theme/fonts.rs`, `wb-app/assets/fonts/*` (+ licences), `wb-app/src/scenes/theme_gallery.rs`.
-- Registration point: `scenes.rs` (+1 line).
+- Registration point: `scenes.rs` (+1 scene line, +1 `pub mod theme_gallery;`).
+- Wiring: `main.rs` (`mod theme;`, `fonts`, `families`) and `view.rs` (the themed kit, and the gallery when its
+  scene is on: the theme has no state, so the scene sets a process-wide flag).
 
 ## Notes
 

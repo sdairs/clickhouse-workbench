@@ -5,6 +5,7 @@ mod features;
 mod scenes;
 mod snap_all;
 mod state;
+mod theme;
 mod view;
 
 use std::process::ExitCode;
@@ -25,6 +26,8 @@ fn main() -> ExitCode {
     let spec = AppSpec {
         min_size: Some((900.0, 560.0)),
         scenes: scenes::SCENES,
+        fonts: theme::FONTS,
+        families: theme::FAMILIES,
         ..AppSpec::new(
             "ClickHouse Workbench",
             (1280.0, 800.0),
