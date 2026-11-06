@@ -32,7 +32,7 @@ Size: **S** ≤ half a day of agent work, **M** ≤ a day, **L** more (split it 
 | [WB-014](WB-014-version-manager.md) | Version manager: installed, available, install, use, remove | wb-app | M | 010 | done |
 | [WB-015](WB-015-local-postgres.md) | Local Postgres instances: list and lifecycle | wb-app | S | 012, 013, 022, 048 | todo |
 | [WB-016](WB-016-cloud-auth.md) | Cloud auth: status, OAuth and API-key login, read-only indicator | wb-app | M | 003, 004, 041-A | done |
-| [WB-017](WB-017-cloud-services-list.md) | Cloud orgs and services in the sidebar, service detail | wb-app | M | 006, 016 | todo |
+| [WB-017](WB-017-cloud-services-list.md) | Cloud orgs and services in the sidebar, service detail | wb-app | M | 006, 016 | done |
 | [WB-018](WB-018-cloud-create-wizard.md) | Cloud service create wizard (owns the one-time `secret_reveal` widget) | wb-app | M | 010, 017, 048 | todo |
 | [WB-019](WB-019-cloud-service-lifecycle.md) | Cloud service start / stop / wake / scale / delete / reset password | wb-app | M | 010, 017, 018, 022, 048 | todo |
 | [WB-020](WB-020-cloud-postgres.md) | Cloud Postgres services: list, detail, lifecycle | wb-app | M | 010, 017, 018, 022, 048 | todo |

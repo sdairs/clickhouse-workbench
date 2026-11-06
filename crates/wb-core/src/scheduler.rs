@@ -111,6 +111,8 @@ pub struct Scheduler {
     visibility: Visibility,
     lanes: BTreeMap<Lane, LaneState>,
     cloud_paused: bool,
+    /// Per-kind base intervals that replace the cadence table's (WB-017: orgs every 10 min).
+    intervals: BTreeMap<RefreshKind, f64>,
 }
 
 impl Default for Scheduler {
@@ -127,7 +129,20 @@ impl Scheduler {
             visibility: Visibility::Focused,
             lanes: BTreeMap::new(),
             cloud_paused: false,
+            intervals: BTreeMap::new(),
         }
+    }
+
+    /// The cadence table it runs on.
+    pub fn cadence(&self) -> &Cadence {
+        &self.cadence
+    }
+
+    /// Refreshes the Cloud kind `k` every `secs` (focused or not) in place of the cadence table's interval:
+    /// unfocused it is never faster than the table's unfocused interval. Backoff and boosts
+    /// still apply on top. Kept across `unwatch`/`watch`.
+    pub fn set_interval(&mut self, k: RefreshKind, secs: f64) {
+        self.intervals.insert(k, secs);
     }
 
     /// Starts refreshing `k`; a new kind is due at once.
@@ -295,7 +310,12 @@ impl Scheduler {
         let c = &self.cadence;
         let focused = self.visibility == Visibility::Focused;
         let (base, cap) = if l.kind.is_cloud() {
-            let base = if focused { c.cloud } else { c.cloud_unfocused };
+            let base = match (self.intervals.get(&l.kind), focused) {
+                (Some(&secs), true) => secs,
+                (Some(&secs), false) => secs.max(c.cloud_unfocused),
+                (None, true) => c.cloud,
+                (None, false) => c.cloud_unfocused,
+            };
             (base, c.cloud_backoff_cap)
         } else {
             let base = if focused { c.local } else { c.local_unfocused };
@@ -545,5 +565,28 @@ mod tests {
         s.completed(&services(), Ok(()), 2.0);
         assert!(!s.is_watched(&services()));
         assert_eq!(s.next_wake(2.0), None);
+    }
+
+    #[test]
+    fn an_interval_override_replaces_the_cloud_cadence() {
+        let orgs = RefreshKind::CloudOrgs;
+        let mut s = Scheduler::default();
+        s.set_interval(orgs.clone(), 600.0);
+        s.watch(orgs.clone());
+        s.watch(services());
+        assert_eq!(s.due(0.0).len(), 2);
+        s.completed(&orgs, Ok(()), 0.0);
+        s.completed(&services(), Ok(()), 0.0);
+        assert_eq!(s.due(30.0), [services()], "services keep 30 s");
+        assert!(s.due(599.0).is_empty());
+        assert_eq!(s.due(600.0), std::slice::from_ref(&orgs));
+        s.completed(&orgs, Ok(()), 600.0);
+        s.set_visibility(Visibility::Visible, 600.0);
+        assert_eq!(s.interval(&lane(&orgs, None), 600.0), Some(600.0));
+        // A failure still backs off, capped at the override.
+        assert!(s.due(1200.0).contains(&orgs));
+        let e = ChctlError::Timeout;
+        s.completed(&orgs, Err(&e), 1200.0);
+        assert_eq!(s.interval(&lane(&orgs, None), 1200.0), Some(600.0));
     }
 }

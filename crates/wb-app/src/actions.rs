@@ -15,6 +15,7 @@ use crate::shell::actions as shell;
 #[rustfmt::skip]
 pub static ACTIONS: &[&Action] = &[
     &crate::features::cloud_auth::AUTH_STATUS,
+    &crate::features::cloud_services::OPEN_SERVICE,
     &crate::features::cloud_auth::SIGN_IN,
     &crate::features::cloud_auth::SIGN_OUT,
     &crate::features::cloud_auth::USE_API_KEY,

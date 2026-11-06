@@ -87,6 +87,13 @@ pub struct TargetFacts {
     pub raw_state: Option<String>,
     /// A Cloud service's resource tags `(key, value)`, in order (WB-022 suggests env tags from them).
     pub cloud_tags: Vec<(String, String)>,
+    /// A Cloud service's `state` as chctl printed it, whatever it maps to (WB-017's status pill
+    /// and row detail tell `partially_running` from `degraded`).
+    pub cloud_state: Option<String>,
+    /// A Cloud service's `dataWarehouseId`: services sharing one are a warehouse (WB-017).
+    pub warehouse: Option<String>,
+    /// A Cloud service's `isPrimary` within its warehouse.
+    pub primary: Option<bool>,
 }
 
 /// Which chctl command produced a target.

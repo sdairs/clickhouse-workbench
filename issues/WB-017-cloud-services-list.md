@@ -27,6 +27,8 @@ local test next to Cloud prod in one sidebar, and to know at a glance whether a 
   run when the auth state becomes usable (WB-016); this issue sets its cadence to 10 min (orgs rarely change) and
   `watch`es `CloudServices { org }` for each org found (unwatching orgs that disappear). One sidebar section per
   organization, "Cloud · <name>", ordered by name, collapse state persisted (WB-007).
+  *Drift:* collapse state is session-only pending a persist hook (needs a `FileKind` or a
+  feature-section hook in `workspace.json`, both owned by WB-007); follow-up to file.
 - **Services**: WB-006's `RefreshKind::CloudServices { org }` (`cloud service list --org-id <org> --json`, a bare
   array of full service objects; no per-service `get` is needed for the sidebar), on WB-006's cadence (30 s
   focused, 90 s unfocused, paused hidden or on auth failure, failure backoff to 300 s). While any service in the
@@ -67,7 +69,7 @@ local test next to Cloud prod in one sidebar, and to know at a glance whether a 
   come from a small registry (`ServicePageTab`, append-only in `cloud_services/page.rs`): this issue registers
   **Overview**; WB-020 registers the Postgres overview; WB-029, WB-035, WB-037, WB-039 and WB-046 add theirs later.
 - **Overview** content, each value from `cloud service get <id> --org-id <org> --json`:
-  1. **Status**: `state`, `clickhouseVersion`, `releaseChannel`, `createdAt` (local time), last refreshed age.
+  1. **Status**: `state`, `clickhouseVersion`, `releaseChannel`, `createdAt` (shown in UTC: the app carries no time-zone database), last refreshed age.
   2. **Location**: `provider`, `region`, `byocId` when set.
   3. **Endpoints** table: `endpoints[]` → protocol (`https`, `nativesecure`, `mysql`), `host`, `port`, `username`,
      each with Copy; "Copy URL" for https (`https://<host>:<port>`).
@@ -110,8 +112,9 @@ local test next to Cloud prod in one sidebar, and to know at a glance whether a 
 ## UI
 
 - `SidebarSection` per org, `SidebarRow` with `.depth`, `RowStatus::Busy` for transitional states; Service page as
-  a main tab with a `SegmentedControl` for page tabs, `Card`s per Overview section, a `Table` for endpoints and IP
-  list, `Collapsible` for All fields, env badges via WB-002's `theme::tag_badge` (not `rune_kit::Badge`, which
+  a main tab with a `SegmentedControl` for page tabs (shown once more than one tab applies), a panel per Overview
+  section, keyed rows for endpoints and the IP list (rune-kit's virtualised `Table` keys its own rows, and the
+  `endpoint/<protocol>` keys need ours), `Collapsible` for All fields, env badges via WB-002's `theme::tag_badge` (not `rune_kit::Badge`, which
   takes no custom colours), `IconButton` copy buttons.
 - Keys: `cloud_services/section/<org-id>`, `cloud_services/row/<target-key>`,
   `cloud_services/empty/<org-id>`, `cloud_services/stale/<org-id>`, `cloud_services/inspector`,
@@ -170,3 +173,15 @@ local test next to Cloud prod in one sidebar, and to know at a glance whether a 
 - Unknown states keep the raw string in `facts.raw_state` (WB-006), so 03's rule 5 ("shown verbatim") holds.
 - `cloud service stop` can end in `stopped` or `idle` (per its help), so "Stopped" in the sidebar may follow a stop
   as either.
+
+## Log
+
+
+- 2026-11-06 — merged. Landed: Cloud orgs and services in the sidebar and the Service page Overview (status from
+  WB-006's mapping, env badges and suggestions from WB-022, `aware_chctl()`/`cloud_cwd()` from WB-016), typed Cloud tags
+  replacing WB-022's `extra["tags"]` read. Verifier round 1 fixes: the page's `service get` poll holds while hidden or
+  while Cloud is paused (and runs at once when the hold ends); failed gets back off to the 300 s Cloud cap and reset on
+  success. Left: section collapse state is session-only — persisting it needs a WB-007 hook (a `FileKind` or a
+  workspace.json feature section); recorded as a follow-up.
+  Merge note: rebased past WB-008, so the page's `services::sink()` call now passes the state (`sink(s)`); checked with
+  clippy and the workspace tests before merging.

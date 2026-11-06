@@ -137,6 +137,12 @@ fn cloud_service_from(org: &str, s: &Service, at: AppTime, source: Source) -> Op
         idle_timeout_min: s.idle_timeout_minutes,
         read_only: s.is_readonly,
         cloud_tags: cloud_tags(s),
+        cloud_state: match &s.state {
+            CloudState::Missing => None,
+            st => Some(st.as_str().to_owned()),
+        },
+        warehouse: s.data_warehouse_id.clone(),
+        primary: s.is_primary,
         ..TargetFacts::default()
     };
     let status = match &s.state {
@@ -200,18 +206,12 @@ fn cloud_service_from(org: &str, s: &Service, at: AppTime, source: Source) -> Op
     })
 }
 
-/// `tags[]{ key, value }`, read from `extra` until WB-017 declares the field on `Service` (then
-/// read `s.tags`; `cloud_tags_are_mapped` fails if this stops finding them).
+/// `tags[]{ key, value }`; entries without a key are skipped.
 fn cloud_tags(s: &Service) -> Vec<(String, String)> {
-    let Some(tags) = s.extra.get("tags").and_then(|t| t.as_array()) else {
-        return Vec::new();
-    };
-    tags.iter()
-        .filter_map(|t| {
-            let key = t.get("key")?.as_str()?;
-            let value = t.get("value").and_then(|v| v.as_str()).unwrap_or("");
-            Some((key.to_owned(), value.to_owned()))
-        })
+    s.tags
+        .iter()
+        .filter(|t| !t.key.is_empty())
+        .map(|t| (t.key.clone(), t.value.clone()))
         .collect()
 }
 
@@ -352,6 +352,7 @@ mod tests {
                 (t.facts.lifecycle.clone(), t.facts.raw_state.clone()),
                 (None, None)
             );
+            assert_eq!(t.facts.cloud_state.as_deref(), Some(state));
         }
         for state in ["terminating", "softdeleting"] {
             let t = cloud_service("o", &service(state), 0.0).expect(state);
@@ -367,6 +368,11 @@ mod tests {
         let t = cloud_service("o", &service("hibernating"), 0.0).expect("other");
         assert_eq!(t.status, Status::Unknown);
         assert_eq!(t.facts.raw_state.as_deref(), Some("hibernating"));
+        assert_eq!(t.facts.cloud_state.as_deref(), Some("hibernating"));
+        let mut missing = service("running");
+        missing.state = CloudState::Missing;
+        let t = cloud_service("o", &missing, 0.0).expect("missing");
+        assert_eq!((t.status, t.facts.cloud_state), (Status::Unknown, None));
     }
 
     #[test]
@@ -399,6 +405,9 @@ mod tests {
                 idle_scaling: Some(false),
                 idle_timeout_min: Some(5.0),
                 read_only: Some(false),
+                cloud_state: Some("running".into()),
+                warehouse: Some("00000000-0000-4000-8000-000000000004".into()),
+                primary: Some(true),
                 ..TargetFacts::default()
             }
         );
@@ -468,6 +477,26 @@ mod tests {
                 ("Environment".to_owned(), "production".to_owned()),
                 ("team".to_owned(), String::new())
             ]
+        );
+    }
+
+    #[test]
+    fn warehouse_membership_is_mapped() {
+        let s: Service = wb_chctl::decode(
+            r#"{"id": "s2", "name": "b", "state": "partially_running",
+                "dataWarehouseId": "w1", "isPrimary": false, "isReadonly": true}"#,
+        )
+        .expect("decode");
+        let t = cloud_service("o", &s, 0.0).expect("target");
+        assert_eq!(t.status, Status::Degraded);
+        assert_eq!(t.facts.cloud_state.as_deref(), Some("partially_running"));
+        assert_eq!(
+            (
+                t.facts.warehouse.as_deref(),
+                t.facts.primary,
+                t.facts.read_only
+            ),
+            (Some("w1"), Some(false), Some(true))
         );
     }
 }
