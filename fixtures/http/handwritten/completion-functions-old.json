@@ -1,0 +1,36 @@
+{
+  "server_version": "handwritten",
+  "case": "completion-functions-old",
+  "note": "system.functions on an older server: only name, is_aggregate, case_insensitive and alias_to.",
+  "request": {
+    "sql": "/* chwb:completion */ SELECT name, is_aggregate, case_insensitive, alias_to FROM system.functions ORDER BY name",
+    "params": {}
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "Content-Type",
+        "text/plain; charset=UTF-8"
+      ],
+      [
+        "X-ClickHouse-Query-Id",
+        "00000000-0000-4000-8000-000000003101"
+      ],
+      [
+        "X-ClickHouse-Format",
+        "JSONCompactEachRowWithNamesAndTypes"
+      ],
+      [
+        "X-ClickHouse-Timezone",
+        "UTC"
+      ]
+    ],
+    "chunks": [
+      {
+        "delay_ms": 0,
+        "body": "[\"name\", \"is_aggregate\", \"case_insensitive\", \"alias_to\"]\n[\"String\", \"UInt8\", \"UInt8\", \"String\"]\n[\"COUNT\", 1, 1, \"count\"]\n[\"count\", 1, 1, \"\"]\n[\"quantile\", 1, 0, \"\"]\n[\"toStartOfHour\", 0, 0, \"\"]\n[\"uniqExact\", 1, 0, \"\"]\n"
+      }
+    ]
+  }
+}

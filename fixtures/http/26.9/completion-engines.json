@@ -1,0 +1,40 @@
+{
+  "server_version": "26.9.1.1312",
+  "case": "completion-engines",
+  "note": "Table engines. Captured with `clickhouse local` (same binary as the server).",
+  "request": {
+    "sql": "/* chwb:completion */ SELECT name FROM system.table_engines ORDER BY name",
+    "params": {}
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "X-ClickHouse-Summary",
+        "{\"read_rows\":\"83\",\"read_bytes\":\"1345\",\"written_rows\":\"0\",\"written_bytes\":\"0\",\"total_rows_to_read\":\"0\",\"result_rows\":\"0\",\"result_bytes\":\"0\",\"elapsed_ns\":\"1000000\",\"memory_usage\":\"1000000\"}"
+      ],
+      [
+        "Content-Type",
+        "text/plain; charset=UTF-8"
+      ],
+      [
+        "X-ClickHouse-Query-Id",
+        "00000000-0000-4000-8000-000000003006"
+      ],
+      [
+        "X-ClickHouse-Format",
+        "JSONCompactEachRowWithNamesAndTypes"
+      ],
+      [
+        "X-ClickHouse-Timezone",
+        "UTC"
+      ]
+    ],
+    "chunks": [
+      {
+        "delay_ms": 0,
+        "body": "[\"name\"]\n[\"String\"]\n[\"AggregatingMergeTree\"]\n[\"Alias\"]\n[\"ArrowFlight\"]\n[\"AzureBlobStorage\"]\n[\"AzureQueue\"]\n[\"BigQuery\"]\n[\"Buffer\"]\n[\"COSN\"]\n[\"CoalescingMergeTree\"]\n[\"CollapsingMergeTree\"]\n[\"DeltaLake\"]\n[\"DeltaLakeAzure\"]\n[\"DeltaLakeLocal\"]\n[\"DeltaLakeS3\"]\n[\"Dictionary\"]\n[\"Distributed\"]\n[\"EmbeddedRocksDB\"]\n[\"Executable\"]\n[\"ExecutablePool\"]\n[\"File\"]\n[\"FileLog\"]\n[\"FuzzJSON\"]\n[\"FuzzQuery\"]\n[\"GCS\"]\n[\"GenerateRandom\"]\n[\"GraphiteMergeTree\"]\n[\"HDFS\"]\n[\"Hive\"]\n[\"Hudi\"]\n[\"Iceberg\"]\n[\"IcebergAzure\"]\n[\"IcebergHDFS\"]\n[\"IcebergLocal\"]\n[\"IcebergS3\"]\n[\"JDBC\"]\n[\"Join\"]\n[\"Kafka\"]\n[\"KeeperMap\"]\n[\"Log\"]\n[\"Loop\"]\n[\"MaterializedPostgreSQL\"]\n[\"MaterializedView\"]\n[\"Memory\"]\n[\"Merge\"]\n[\"MergeTree\"]\n[\"MongoDB\"]\n[\"MySQL\"]\n[\"NATS\"]\n[\"Null\"]\n[\"ODBC\"]\n[\"OSS\"]\n[\"Paimon\"]\n[\"PaimonAzure\"]\n[\"PaimonHDFS\"]\n[\"PaimonLocal\"]\n[\"PaimonS3\"]\n[\"PostgreSQL\"]\n[\"QueryRunner\"]\n[\"RabbitMQ\"]\n[\"Redis\"]\n[\"Remote\"]\n[\"RemoteSecure\"]\n[\"ReplacingMergeTree\"]\n[\"ReplicatedAggregatingMergeTree\"]\n[\"ReplicatedCoalescingMergeTree\"]\n[\"ReplicatedCollapsingMergeTree\"]\n[\"ReplicatedGraphiteMergeTree\"]\n[\"ReplicatedMergeTree\"]\n[\"ReplicatedReplacingMergeTree\"]\n[\"ReplicatedSummingMergeTree\"]\n[\"ReplicatedVersionedCollapsingMergeTree\"]\n[\"S3\"]\n[\"S3Queue\"]\n[\"SQLite\"]\n[\"Set\"]\n[\"StripeLog\"]\n[\"SummingMergeTree\"]\n[\"TimeSeries\"]\n[\"TinyLog\"]\n[\"URL\"]\n[\"VersionedCollapsingMergeTree\"]\n[\"View\"]\n[\"YTsaurus\"]\n"
+      }
+    ]
+  }
+}

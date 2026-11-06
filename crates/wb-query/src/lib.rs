@@ -12,6 +12,7 @@
 pub mod cancel;
 pub mod catalog;
 pub mod chctl;
+pub mod complete;
 pub mod conn;
 pub mod decode;
 pub mod error;

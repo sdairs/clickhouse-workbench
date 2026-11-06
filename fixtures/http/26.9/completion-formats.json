@@ -1,0 +1,40 @@
+{
+  "server_version": "26.9.1.1312",
+  "case": "completion-formats",
+  "note": "Output formats. Captured with `clickhouse local` (same binary as the server).",
+  "request": {
+    "sql": "/* chwb:completion */ SELECT name FROM system.formats WHERE is_output ORDER BY name",
+    "params": {}
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "X-ClickHouse-Summary",
+        "{\"read_rows\":\"98\",\"read_bytes\":\"1958\",\"written_rows\":\"0\",\"written_bytes\":\"0\",\"total_rows_to_read\":\"0\",\"result_rows\":\"0\",\"result_bytes\":\"0\",\"elapsed_ns\":\"1000000\",\"memory_usage\":\"1000000\"}"
+      ],
+      [
+        "Content-Type",
+        "text/plain; charset=UTF-8"
+      ],
+      [
+        "X-ClickHouse-Query-Id",
+        "00000000-0000-4000-8000-000000003005"
+      ],
+      [
+        "X-ClickHouse-Format",
+        "JSONCompactEachRowWithNamesAndTypes"
+      ],
+      [
+        "X-ClickHouse-Timezone",
+        "UTC"
+      ]
+    ],
+    "chunks": [
+      {
+        "delay_ms": 0,
+        "body": "[\"name\"]\n[\"String\"]\n[\"Arrow\"]\n[\"ArrowStream\"]\n[\"Avro\"]\n[\"AvroConfluent\"]\n[\"BSONEachRow\"]\n[\"Buffers\"]\n[\"CSV\"]\n[\"CSVWithNames\"]\n[\"CSVWithNamesAndTypes\"]\n[\"CapnProto\"]\n[\"CustomSeparated\"]\n[\"CustomSeparatedWithNames\"]\n[\"CustomSeparatedWithNamesAndTypes\"]\n[\"GeoJSON\"]\n[\"Hash\"]\n[\"HiveText\"]\n[\"JSON\"]\n[\"JSONColumns\"]\n[\"JSONColumnsWithMetadata\"]\n[\"JSONCompact\"]\n[\"JSONCompactColumns\"]\n[\"JSONCompactEachRow\"]\n[\"JSONCompactEachRowWithNames\"]\n[\"JSONCompactEachRowWithNamesAndTypes\"]\n[\"JSONCompactEachRowWithProgress\"]\n[\"JSONCompactStrings\"]\n[\"JSONCompactStringsEachRow\"]\n[\"JSONCompactStringsEachRowWithNames\"]\n[\"JSONCompactStringsEachRowWithNamesAndTypes\"]\n[\"JSONCompactStringsEachRowWithProgress\"]\n[\"JSONEachRow\"]\n[\"JSONEachRowWithProgress\"]\n[\"JSONL\"]\n[\"JSONLines\"]\n[\"JSONObjectEachRow\"]\n[\"JSONStrings\"]\n[\"JSONStringsEachRow\"]\n[\"JSONStringsEachRowWithProgress\"]\n[\"LineAsString\"]\n[\"LineAsStringWithNames\"]\n[\"LineAsStringWithNamesAndTypes\"]\n[\"MD\"]\n[\"Markdown\"]\n[\"MsgPack\"]\n[\"MySQLWire\"]\n[\"NDJSON\"]\n[\"Native\"]\n[\"Npy\"]\n[\"Null\"]\n[\"ODBCDriver2\"]\n[\"ORC\"]\n[\"PNG\"]\n[\"Parquet\"]\n[\"PostgreSQLWire\"]\n[\"Pretty\"]\n[\"PrettyCompact\"]\n[\"PrettyCompactMonoBlock\"]\n[\"PrettyCompactNoEscapes\"]\n[\"PrettyCompactNoEscapesMonoBlock\"]\n[\"PrettyJSONEachRow\"]\n[\"PrettyJSONLines\"]\n[\"PrettyMonoBlock\"]\n[\"PrettyNDJSON\"]\n[\"PrettyNoEscapes\"]\n[\"PrettyNoEscapesMonoBlock\"]\n[\"PrettySpace\"]\n[\"PrettySpaceMonoBlock\"]\n[\"PrettySpaceNoEscapes\"]\n[\"PrettySpaceNoEscapesMonoBlock\"]\n[\"Prometheus\"]\n[\"Protobuf\"]\n[\"ProtobufList\"]\n[\"ProtobufSingle\"]\n[\"Raw\"]\n[\"RawBLOB\"]\n[\"RawWithNames\"]\n[\"RawWithNamesAndTypes\"]\n[\"RowBinary\"]\n[\"RowBinaryWithNames\"]\n[\"RowBinaryWithNamesAndTypes\"]\n[\"SQLInsert\"]\n[\"TSKV\"]\n[\"TSV\"]\n[\"TSVRaw\"]\n[\"TSVRawWithNames\"]\n[\"TSVRawWithNamesAndTypes\"]\n[\"TSVWithNames\"]\n[\"TSVWithNamesAndTypes\"]\n[\"TabSeparated\"]\n[\"TabSeparatedRaw\"]\n[\"TabSeparatedRawWithNames\"]\n[\"TabSeparatedRawWithNamesAndTypes\"]\n[\"TabSeparatedWithNames\"]\n[\"TabSeparatedWithNamesAndTypes\"]\n[\"Template\"]\n[\"Values\"]\n[\"Vertical\"]\n[\"XML\"]\n"
+      }
+    ]
+  }
+}

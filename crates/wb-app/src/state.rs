@@ -12,6 +12,7 @@ pub struct AppState {
     pub cloud_create: crate::features::cloud_create::State,
     pub cloud_services: crate::features::cloud_services::State,
     pub commandlog: crate::features::commandlog::State,
+    pub completion: crate::features::completion::CompletionState,
     pub demo: crate::features::demo::State,
     pub env_tags: crate::features::env_tags::State,
     pub inventory: wb_core::Inventory,
