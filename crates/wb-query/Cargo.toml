@@ -7,20 +7,33 @@ publish.workspace = true
 
 [dependencies]
 async-trait = "0.1.92"
+base64 = { version = "0.22.1", optional = true }
 bytes = "1.12.1"
+http-body-util = { version = "0.1.3", optional = true }
+hyper = { version = "1.9.0", features = ["http1", "server"], optional = true }
+hyper-util = { version = "0.1.20", features = ["tokio"], optional = true }
+regex = { version = "1.13.1", optional = true }
+# HttpDirect (WB-024-b). `Response::chunk` streams without the `stream` feature.
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "gzip", "zstd"] }
+# Only to tell an untrusted certificate apart from other TLS failures (already in reqwest's tree).
+rustls = { version = "0.23.40", default-features = false, features = ["std"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["raw_value"] }
-tokio = { version = "1.54.1", features = ["macros", "rt", "sync", "time"] }
+tokio = { version = "1.54.1", features = ["macros", "net", "rt", "sync", "time"] }
 uuid = { version = "1.29.0", features = ["v4"] }
 wb-chctl.workspace = true
 wb-core.workspace = true
 
 [features]
-# `ScriptedTransport` for tests of query flows (WB-024-a); `FakeClickHouse` joins it in WB-024-b.
-fake = []
+# `ScriptedTransport` (WB-024-a) and `FakeClickHouse` (WB-024-b) for tests of query flows.
+fake = ["dep:base64", "dep:http-body-util", "dep:hyper", "dep:hyper-util", "dep:regex"]
 
 [lints]
 workspace = true
+
+[[example]]
+name = "capture_http"
+required-features = ["fake"]
 
 [dev-dependencies]
 proptest = "1.12.0"

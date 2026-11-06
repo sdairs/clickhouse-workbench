@@ -5,16 +5,23 @@
 //!
 //! WB-024-a (this layer) is pure: types, decoder, exception parser, lexer and splitter,
 //! progress, the transport types and, behind feature `fake`, `ScriptedTransport`. WB-024-c adds
-//! [`chctl::ChctlQueryApi`], `QueryError::Chctl` and `ResolveError`.
+//! [`chctl::ChctlQueryApi`], `QueryError::Chctl` and `ResolveError`. WB-024-b adds
+//! [`http::HttpDirect`], [`conn::ConnectionResolver`], [`session::Session`] and, behind feature
+//! `fake`, `FakeClickHouse`.
 
 pub mod chctl;
+pub mod conn;
 pub mod decode;
 pub mod error;
+#[cfg(feature = "fake")]
+pub mod fake;
+pub mod http;
 pub mod lex;
 pub mod progress;
 pub mod result;
 #[cfg(feature = "fake")]
 pub mod scripted;
+pub mod session;
 pub mod split;
 pub mod transport;
 pub mod types;

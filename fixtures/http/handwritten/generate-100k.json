@@ -1,0 +1,40 @@
+{
+  "server_version": "handwritten",
+  "case": "generate-100k",
+  "note": "100 000 synthesised rows in 50 chunks 5 ms apart, in the request's default_format.",
+  "request": {
+    "sql_regex": "^SELECT number"
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "Content-Type",
+        "text/plain; charset=UTF-8"
+      ],
+      [
+        "X-ClickHouse-Query-Id",
+        "00000000-0000-4000-8000-000000000000"
+      ],
+      [
+        "X-ClickHouse-Timezone",
+        "UTC"
+      ]
+    ],
+    "generate": {
+      "rows": 100000,
+      "columns": [
+        [
+          "n",
+          "UInt64"
+        ],
+        [
+          "s",
+          "String"
+        ]
+      ],
+      "chunk_rows": 2000,
+      "delay_ms": 5
+    }
+  }
+}

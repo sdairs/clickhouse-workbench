@@ -81,7 +81,12 @@ fn load(path: &Path) -> Fixture {
 fn all_fixtures() -> Vec<Fixture> {
     let mut out = Vec::new();
     for dir in std::fs::read_dir(fixtures_dir()).unwrap() {
-        for f in std::fs::read_dir(dir.unwrap().path()).unwrap() {
+        let dir = dir.unwrap().path();
+        // Hand-written FakeClickHouse cassettes (WB-024-b) may be arrays or synthesised.
+        if dir.ends_with("handwritten") {
+            continue;
+        }
+        for f in std::fs::read_dir(dir).unwrap() {
             let p = f.unwrap().path();
             if p.extension().is_some_and(|e| e == "json") {
                 out.push(load(&p));

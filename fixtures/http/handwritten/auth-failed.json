@@ -1,0 +1,35 @@
+{
+  "server_version": "handwritten",
+  "case": "auth-failed",
+  "note": "Wrong password: HTTP 401 with code 516, for every request.",
+  "request": {
+    "sql_regex": "(?s).*"
+  },
+  "response": {
+    "status": 401,
+    "headers": [
+      [
+        "Content-Type",
+        "text/plain; charset=UTF-8"
+      ],
+      [
+        "X-ClickHouse-Query-Id",
+        "00000000-0000-4000-8000-000000000000"
+      ],
+      [
+        "X-ClickHouse-Timezone",
+        "UTC"
+      ],
+      [
+        "X-ClickHouse-Exception-Code",
+        "516"
+      ]
+    ],
+    "chunks": [
+      {
+        "delay_ms": 0,
+        "body": "Code: 516. DB::Exception: default: Authentication failed: password is incorrect, or there is no user with such name. (AUTHENTICATION_FAILED) (version 26.9.1.1312 (official build))\n"
+      }
+    ]
+  }
+}
