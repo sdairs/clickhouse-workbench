@@ -18,6 +18,7 @@ pub static ACTIONS: &[&Action] = &[
     &crate::features::cloud_auth::SIGN_IN,
     &crate::features::cloud_auth::SIGN_OUT,
     &crate::features::cloud_auth::USE_API_KEY,
+    &crate::features::commandlog::COPY_SCRIPT,
     &crate::features::env_tags::CLEAR,
     &crate::features::env_tags::SET,
     &crate::features::jobs::CANCEL_SELECTED,

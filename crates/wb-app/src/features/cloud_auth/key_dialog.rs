@@ -79,7 +79,7 @@ fn driver(s: &AppState) -> Result<Box<dyn LoginDriver>, String> {
         return Ok(Box::new(PtyLogin::new(
             Box::new(ScriptedSpawner(fake.clone())),
             "clickhousectl".into(),
-            None,
+            Some(crate::services::sink(s)),
             wake,
         )));
     }

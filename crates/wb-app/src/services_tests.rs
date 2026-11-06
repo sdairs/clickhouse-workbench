@@ -21,8 +21,8 @@ fn recording_poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
 
 fn demo_state() -> (AppState, Arc<FakeChctl>) {
     let sc = Scenario::load(&scenarios_dir().join("m0-demo.toml")).expect("scenario");
-    let fake = Arc::new(FakeChctl::new(sc, sink()));
     let mut s = AppState::default();
+    let fake = Arc::new(FakeChctl::new(sc, sink(&s)));
     s.services.project = Some(PathBuf::from("/home/user/acme"));
     start_inline(&mut s, fake.clone());
     (s, fake)

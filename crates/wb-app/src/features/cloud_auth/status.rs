@@ -101,7 +101,7 @@ pub fn backend(s: &AppState) -> Option<Backend> {
             chctl,
             bin: sv.chctl_bin.clone(),
             wake: crate::services::wake(sv),
-            sink: crate::services::sink(),
+            sink: crate::services::sink(s),
         });
     }
     sv.fake().map(|f| Backend::Inline(f.clone()))
