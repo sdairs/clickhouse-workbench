@@ -32,6 +32,9 @@ fn close<E: EntrySource>(s: &mut AppState) {
     }
 }
 
+/// The popover's width (points).
+const POPOVER_W: f32 = 520.0;
+
 /// Builds the open popover of `E`'s entry into the overlay layer.
 pub fn popover<E: EntrySource>(s: &AppState, vcx: &mut ViewCtx<'_>) {
     let k = vcx.th.kit;
@@ -112,7 +115,7 @@ pub fn popover<E: EntrySource>(s: &AppState, vcx: &mut ViewCtx<'_>) {
         .key("results/expand")
         .role("dialog")
         .label(format!("{} value", meta.name))
-        .w(520.0)
+        .w(POPOVER_W)
         .max_h(440.0)
         .padding(12.0)
         .gap(8.0)
@@ -132,13 +135,23 @@ pub fn popover<E: EntrySource>(s: &AppState, vcx: &mut ViewCtx<'_>) {
                 .child(body),
         );
     let surface = popover::raised(k, content, k.radius.md);
-    vcx.layer.push(popover::anchored(
-        k,
-        surface,
-        &cell_key(r, c),
-        Placement::BottomStart,
-        4.0,
-    ));
+    // Below the cell, unless that spills past the grid's right edge (over the inspector): then
+    // over the grid's right edge instead (FU-05).
+    let cell = cell_key(r, c);
+    let spills = match (
+        rune::memo::window_layout(&cell),
+        rune::memo::window_layout(super::GRID_KEY),
+    ) {
+        (Some(cr), Some(gr)) => cr[0] + POPOVER_W > gr[0] + gr[2],
+        _ => false,
+    };
+    let (anchor, placement) = if spills {
+        (super::GRID_KEY, Placement::TopEnd)
+    } else {
+        (cell.as_str(), Placement::BottomStart)
+    };
+    vcx.layer
+        .push(popover::anchored(k, surface, anchor, placement, 4.0));
 }
 
 #[cfg(test)]

@@ -109,6 +109,20 @@ impl LineageError {
         }
     }
 
+    /// The one-line summary a card shows: just `Code N NAME` when [`Self::details`] already
+    /// starts with the rest of the message, so the server's sentence is not said twice (FU-05).
+    pub fn summary(&self) -> String {
+        let message = self.message();
+        if let (Some((head, tail)), Some(d)) = (message.split_once(": "), self.details())
+            && !tail.is_empty()
+            && d.trim_start()
+                .starts_with(tail.trim_end_matches(['.', '…']))
+        {
+            return head.to_owned();
+        }
+        message.to_owned()
+    }
+
     pub fn details(&self) -> Option<&str> {
         match self {
             LineageError::Query { details, .. } => details.as_deref(),

@@ -48,7 +48,7 @@ fn fit_for_snap(s: &mut AppState) {
     for t in s.lineage.tabs.values_mut() {
         if t.viewport.is_none() && t.shown.is_some() {
             t.viewport = Some(SNAP_VIEWPORT);
-            super::canvas::fit(t);
+            super::canvas::fit_readable(t);
             t.viewport = None;
             t.fit_pending = true;
         }

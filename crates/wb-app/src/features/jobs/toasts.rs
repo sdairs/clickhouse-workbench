@@ -16,6 +16,13 @@ use crate::feature::ViewCtx;
 use crate::state::AppState;
 use crate::theme::{StatusHue, Theme};
 
+/// ⓘ for info toasts.
+static INFO: rune::Icon = rune::Icon {
+    name: "wb-toast-info",
+    view: 12.0,
+    body: r#"<circle cx="6" cy="6" r="4.6" stroke="currentColor" stroke-width="1.3" fill="none"/><path d="M6 5.4V8.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="6" cy="3.7" r="0.8"/>"#,
+};
+
 /// Seconds a success (or info) toast stays.
 pub const AUTO_DISMISS: f64 = 6.0;
 /// Toasts shown at once; the rest fold into "+N more".
@@ -283,20 +290,28 @@ fn toast(th: &Theme, t: &ToastSpec) -> El {
                 .w_full(),
         );
     }
-    let glyph = super::status_icon(
-        th,
-        &match t.kind {
-            ToastKind::Success => JobState::Succeeded,
-            ToastKind::Failure => JobState::Failed {
-                error: Default::default(),
-                maybe_applied: false,
+    let glyph = match t.kind {
+        // ⓘ, not the cancelled ⊘, which reads as "blocked" on an agent's or app notice (FU-05).
+        ToastKind::Info => el()
+            .role("image")
+            .label("info")
+            .size(12.0, 12.0)
+            .center()
+            .child(rune::icon(&INFO, 12.0).color(c.text_muted).a11y_hidden()),
+        kind => super::status_icon(
+            th,
+            &match kind {
+                ToastKind::Success => JobState::Succeeded,
+                ToastKind::Failure => JobState::Failed {
+                    error: Default::default(),
+                    maybe_applied: false,
+                },
+                _ => JobState::Unknown {
+                    reason: String::new(),
+                },
             },
-            ToastKind::Unknown => JobState::Unknown {
-                reason: String::new(),
-            },
-            ToastKind::Info => JobState::Cancelled,
-        },
-    );
+        ),
+    };
     let close_key = key.clone();
     let close = IconButton::new(k.glyph.close)
         .variant(IconButtonVariant::GhostMuted)

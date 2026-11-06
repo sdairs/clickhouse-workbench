@@ -260,12 +260,7 @@ fn stale_row(
         .on_press_tx(move |_: &mut AppState, tx: &mut Tx| tx.copy(command.clone()))
         .build(k)
         .key(format!("{key}/copy"));
-    let dot = theme::status_dot(th.t, theme::StatusHue::Failed, false);
-    // Two lines: the age under the title, so neither is cut beside the buttons.
-    let r = SidebarRow::new("Couldn't refresh")
-        .height(45.0)
-        .subtitle(when)
-        .avatar(dot)
+    let r = shell::refresh_failed_row(th, &when)
         .trailing(row().gap(2.0).center_y().child(retry_btn).child(copy))
         .selected(is_sel)
         .on_select(move |s: &mut AppState, _: &mut Tx| select(s, id.clone()))
@@ -362,7 +357,7 @@ fn global(s: &AppState, vcx: &mut ViewCtx<'_>) -> SidebarSection {
             loading_row(
                 vcx,
                 "local_servers/global/loading".to_owned(),
-                "Looking for running servers…",
+                "Checking for servers…",
             )
         });
     }

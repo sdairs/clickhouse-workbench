@@ -34,6 +34,11 @@ pub const ZOOM_MIN: f32 = 0.1;
 pub const ZOOM_MAX: f32 = 4.0;
 /// ⌘0 never zooms in further than this.
 pub const FIT_MAX: f32 = 1.5;
+/// The first show fits like ⌘0 while that zoom is at least this (the 21-node seed fits at ~0.47
+/// in the 1280×800 window's 720 pt canvas, and must show whole).
+pub const FIT_FLOOR: f32 = 0.4;
+/// A first show too big to fit at [`FIT_FLOOR`] opens at this zoom (cards' names stay ~9 pt).
+pub const FIT_MIN: f32 = 0.75;
 const DASH: f32 = 6.0;
 const DASH_GAP: f32 = 4.0;
 const EDGE_W: f32 = 1.5;
@@ -146,9 +151,77 @@ pub fn fit(tab: &mut LineageTab) -> bool {
     true
 }
 
+/// First show (and a refresh before any pan): fit like ⌘0 whenever that keeps cards readable
+/// (zoom at least [`FIT_FLOOR`]). A graph too big for that (FU-05) opens at [`FIT_MIN`] instead,
+/// centred on its densest viewport's worth of cards ([`densest`]), so the first show is a
+/// populated, readable region rather than ~4 pt cards or the world's empty corner.
+pub fn fit_readable(tab: &mut LineageTab) -> bool {
+    let (Some([vw, vh]), Some(sh)) = (tab.viewport, tab.shown.as_ref()) else {
+        tab.fit_pending = true;
+        return false;
+    };
+    let [w, h] = sh.size;
+    let z_fit = (0.95 * vw / w.max(1.0))
+        .min(0.95 * vh / h.max(1.0))
+        .min(FIT_MAX);
+    if z_fit >= FIT_FLOOR {
+        return fit(tab);
+    }
+    let z = FIT_MIN;
+    let centres: Vec<[f32; 2]> = sh
+        .layout
+        .nodes
+        .iter()
+        .map(|b| {
+            [
+                sh.offset[0] + b.rect[0] + b.rect[2] / 2.0,
+                sh.offset[1] + b.rect[1] + b.rect[3] / 2.0,
+            ]
+        })
+        .collect();
+    let p = densest(&centres, [vw / z, vh / z]).unwrap_or([w / 2.0, h / 2.0]);
+    // Centre `p`, but never past the world's edge on an axis the world overflows.
+    let axis = |view: f32, world: f32, p: f32| {
+        if world * z <= view {
+            (view - world * z) / 2.0
+        } else {
+            (view / 2.0 - p * z).clamp(view - world * z, 0.0)
+        }
+    };
+    tab.cam.set([axis(vw, w, p[0]), axis(vh, h, p[1])], z);
+    tab.fit_pending = false;
+    tab.moved = false;
+    recull(tab);
+    true
+}
+
+/// The centroid of the most card centres one `win`-sized window (centred on a card) holds; ties
+/// go to the leftmost, then topmost, window, so the sources' side wins.
+fn densest(centres: &[[f32; 2]], win: [f32; 2]) -> Option<[f32; 2]> {
+    let (hw, hh) = (win[0] / 2.0, win[1] / 2.0);
+    let inside = |c: [f32; 2], q: [f32; 2]| (q[0] - c[0]).abs() <= hw && (q[1] - c[1]).abs() <= hh;
+    let mut best: Option<(usize, [f32; 2])> = None;
+    for &c in centres {
+        let n = centres.iter().filter(|&&q| inside(c, q)).count();
+        let better = match best {
+            None => true,
+            Some((bn, b)) => n > bn || (n == bn && (c[0], c[1]) < (b[0], b[1])),
+        };
+        if better {
+            best = Some((n, c));
+        }
+    }
+    let (n, c) = best?;
+    let sum = centres
+        .iter()
+        .filter(|&&q| inside(c, q))
+        .fold([0.0, 0.0], |a, q| [a[0] + q[0], a[1] + q[1]]);
+    Some([sum[0] / n as f32, sum[1] / n as f32])
+}
+
 pub fn fit_if_pending(tab: &mut LineageTab) {
     if tab.fit_pending {
-        fit(tab);
+        fit_readable(tab);
     }
 }
 
@@ -221,7 +294,8 @@ fn color(th: &Theme, kind: EdgeKind, dim: bool) -> Color {
     }
     match group(kind) {
         Group::Flow => k.c.text_muted,
-        Group::Ingest => brand::PRIMARY_300,
+        // The external sources' blue: yellow is the primary action's, not a kind (FU-05).
+        Group::Ingest => brand::BLUE_400,
         Group::Reference => k.c.text_faint,
     }
 }
@@ -351,15 +425,51 @@ fn role_title(r: Role) -> &'static str {
     }
 }
 
-/// The rank column headers along the world's top.
+/// Each rank's header role: the role every node in it shares, else `None` (a mixed rank gets no
+/// header, FU-05). The layout's own `RankBand::role` is a 60% majority, which put LANDING over a
+/// rank holding a Kafka source.
+fn rank_roles(sh: &Shown) -> Vec<Option<Role>> {
+    let mut roles: Vec<Option<Option<Role>>> = vec![None; sh.layout.ranks.len()];
+    for (node, b) in sh.graph.nodes.iter().zip(&sh.layout.nodes) {
+        let Some(slot) = roles.get_mut(b.rank) else {
+            continue;
+        };
+        *slot = match *slot {
+            None => Some(Some(node.role)),
+            Some(Some(r)) if r == node.role => Some(Some(r)),
+            Some(_) => Some(None),
+        };
+    }
+    roles.into_iter().map(Option::flatten).collect()
+}
+
+/// Runs of adjacent ranks sharing one header role: `(first rank, role)` per run.
+fn header_runs(roles: &[Option<Role>]) -> Vec<(usize, Role)> {
+    let mut runs = Vec::new();
+    let mut prev = None;
+    for (i, &role) in roles.iter().enumerate() {
+        if let Some(r) = role
+            && prev != Some(r)
+        {
+            runs.push((i, r));
+        }
+        prev = role;
+    }
+    runs
+}
+
+/// The rank column headers along the world's top: one per run of same-role ranks, over its
+/// first rank.
 fn headers(sh: &Shown, th: &Theme) -> El {
     let k = th.kit;
     let mut row = el()
         .key("lineage/headers")
         .pin(Some(0.0), Some(0.0), None, None)
         .size(sh.size[0], HEADER + PAD / 2.0);
-    for (i, band) in sh.layout.ranks.iter().enumerate() {
-        let Some(role) = band.role else { continue };
+    for (i, role) in header_runs(&rank_roles(sh)) {
+        let Some(band) = sh.layout.ranks.get(i) else {
+            continue;
+        };
         row = row.child(
             text(role_title(role))
                 .key(format!("lineage/header/{i}"))
@@ -475,6 +585,44 @@ mod tests {
         let len = |p: &Vec<[f32; 2]>| p.last().map_or(0.0, |l| l[0]) - p[0][0];
         assert!(d.iter().all(|p| (len(p) - DASH).abs() < 1e-3), "{d:?}");
         assert!((d[1][0][0] - 10.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn adjacent_same_role_ranks_share_one_header_and_mixed_ranks_get_none() {
+        use Role::*;
+        let roles = [
+            Some(Source),
+            Some(Source),
+            None,
+            Some(Landing),
+            Some(Transform),
+        ];
+        assert_eq!(
+            header_runs(&roles),
+            [(0, Source), (3, Landing), (4, Transform)]
+        );
+        // A run broken by a mixed rank starts again after it.
+        assert_eq!(
+            header_runs(&[Some(Target), None, Some(Target)]),
+            [(0, Target), (2, Target)]
+        );
+    }
+
+    #[test]
+    fn densest_centres_on_the_most_populated_window() {
+        // A lone card far left, a cluster of three on the right: the cluster wins.
+        let c = [[0.0, 0.0], [500.0, 0.0], [510.0, 20.0], [520.0, 40.0]];
+        let p = densest(&c, [100.0, 100.0]);
+        assert!(
+            p.is_some_and(|p| (p[0] - 510.0).abs() < 1e-3 && (p[1] - 20.0).abs() < 1e-3),
+            "{p:?}"
+        );
+        // Equal counts: the leftmost window.
+        assert_eq!(
+            densest(&[[300.0, 0.0], [0.0, 0.0]], [10.0, 10.0]),
+            Some([0.0, 0.0])
+        );
+        assert_eq!(densest(&[], [10.0, 10.0]), None);
     }
 
     #[test]

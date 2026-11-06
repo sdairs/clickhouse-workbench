@@ -46,12 +46,13 @@ fn status(st: &Status) -> (StatusHue, &'static str, String) {
             "listening",
             "Agents started from the dock reach it through wb-bridge-stdio.".into(),
         ),
+        // Not a transition: nothing here will settle by itself (FU-05).
         Status::Conflict(_) => (
-            StatusHue::Transition,
+            StatusHue::Unknown,
             "owned by another instance",
             "Another ClickHouse Workbench answers on this socket, so this window runs without a bridge. Quit the other one and reopen this window to serve agents here.".into(),
         ),
-        Status::Error(e) => (StatusHue::Failed, "error", e.clone()),
+        Status::Error(e) => (StatusHue::Failed, "failed", e.clone()),
     }
 }
 

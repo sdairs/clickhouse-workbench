@@ -68,3 +68,16 @@ fixture roots are FU-04 #12. The schema pane shows "Loading…" forever in query
 ## Files
 
 The owners named above; `shell/` only for a small shared helper (refresh-failure row, inspector section) if needed.
+
+## Log
+
+
+- 2026-11-06 — merged. Fix 1 (real bug): the query column no longer overflows with a side pane open — Run, Run all
+  and the row count stay in the main pane; the `close_side_pane` workaround is gone from results tests. Fixes 2–7:
+  lineage rank headers only over uniform ranks; first show fits graphs that fit (readable floor ~0.5) and opens
+  `lineage-large` at a readable zoom centred on its densest area; ClickPipe/ingest edges blue, no yellow kinds;
+  bridge empty state already matched FU-04's shared one (no change); one shared "Couldn't refresh" row for local
+  and Cloud; whole last terminal row and "Claude Code · acme" tab title. `shell::command_card` now shows only
+  `$ cmd` for `cd <dir> && cmd` (full line in tooltip and copy). Nits done except 14 (emoji modifier shaping, a
+  Rune limitation) and the shared inspector layout half of 10 (cross-feature restyle, too large here). Passed after
+  verifier round 3.

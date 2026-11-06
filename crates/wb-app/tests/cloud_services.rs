@@ -118,6 +118,8 @@ fn stale_org_keeps_dimmed_rows_and_a_footer() {
     let footer = shown(&els, &format!("cloud_services/stale/{ORG}")).unwrap_or_default();
     assert!(footer.contains("Couldn't refresh"), "{footer}");
     assert!(find(&els, &format!("cloud_services/stale/{ORG}/retry")).is_some());
+    // The local servers' refresh-failure row (FU-05): Retry and Copy command.
+    assert!(find(&els, &format!("cloud_services/stale/{ORG}/copy")).is_some());
     let r = find(&els, &row("5")).expect("rows stay");
     let o = r["opacity"].as_f64().unwrap_or(1.0);
     assert!(o < 1.0, "dimmed: {o}");

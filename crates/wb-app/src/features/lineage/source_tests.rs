@@ -280,3 +280,17 @@ fn clickpipes_exit_4_keeps_the_graph_with_a_sign_in_chip() {
     assert_eq!(fake.calls().len(), 1);
     assert_eq!(fake.calls()[0].rule, Some(0));
 }
+
+#[test]
+fn the_summary_drops_the_sentence_details_repeats() {
+    let e = LineageError::Query {
+        message: "Code 497 ACCESS_DENIED: default: Not enough privileges.".into(),
+        details: Some("default: Not enough privileges. To execute this query, …".into()),
+    };
+    assert_eq!(e.summary(), "Code 497 ACCESS_DENIED");
+    let short = LineageError::Query {
+        message: "Code 60 UNKNOWN_TABLE: no table".into(),
+        details: None,
+    };
+    assert_eq!(short.summary(), "Code 60 UNKNOWN_TABLE: no table");
+}

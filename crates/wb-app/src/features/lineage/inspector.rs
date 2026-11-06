@@ -267,7 +267,8 @@ fn body(s: &AppState, id: TabId, tab: &LineageTab, sh: &Shown, n: &Node, vcx: &V
             .w_full()
             .gap(6.0)
             .py(3.0)
-            .px(4.0)
+            // No left inset: the rows line up with Upstream and Downstream above (FU-05).
+            .pr(4.0)
             .radius(k.radius.sm)
             .center_y()
             .child(

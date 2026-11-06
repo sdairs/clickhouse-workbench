@@ -7,7 +7,9 @@ use std::time::Duration;
 
 use rune::{El, Tx, row};
 use rune_kit::shell::RowStatus;
-use rune_kit::{Button, ButtonVariant, ControlSize, SidebarRow, SidebarSection};
+use rune_kit::{
+    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, SidebarRow, SidebarSection,
+};
 use wb_core::{RefreshKind, Scope, ScopeHealth};
 
 use crate::feature::{Selection, ViewCtx};
@@ -173,14 +175,25 @@ fn stale_row(s: &AppState, org: &str, since: f64, code: &str, vcx: &ViewCtx<'_>)
         })
         .build(k)
         .key(format!("cloud_services/stale/{}/retry", rows::org_key(org)));
+    let command = super::inspector::list_command(org);
+    let copy = IconButton::new(k.glyph.copy)
+        .variant(IconButtonVariant::GhostMuted)
+        .control_size(ControlSize::Small)
+        .label("Copy command")
+        .help("Copy command")
+        .on_press_tx(move |_: &mut AppState, tx: &mut Tx| tx.copy(command.clone()))
+        .build(k)
+        .key(format!("cloud_services/stale/{}/copy", rows::org_key(org)));
     let label = format!("Couldn't refresh · {age}");
-    let r = SidebarRow::new(label.clone())
-        .trailing(retry)
+    // The local servers' row: Retry and Copy command (FU-05).
+    let r = shell::refresh_failed_row(th, &age)
+        .trailing(row().gap(2.0).center_y().child(retry).child(copy))
         .selected(is_sel)
         .on_select(move |s: &mut AppState, _: &mut Tx| select(s, id.clone()))
         .build(k);
     shell::sidebar_row(th, r, is_sel)
         .key(format!("cloud_services/stale/{}", rows::org_key(org)))
         .role("listitem")
+        .label(label.clone())
         .description(format!("{label} ({code})"))
 }

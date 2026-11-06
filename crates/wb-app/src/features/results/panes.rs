@@ -77,7 +77,12 @@ pub fn switcher(s: &AppState, id: TabId, e: &ResultEntry, vcx: &mut ViewCtx<'_>)
                 .key("results/sort-spinner")
                 .gap(6.0)
                 .center_y()
-                .child(rune_kit::Spinner::new().size(12.0).build(k))
+                .child(
+                    rune_kit::Spinner::new()
+                        .size(12.0)
+                        .color(vcx.th.t.status(crate::theme::StatusHue::Transition))
+                        .build(k),
+                )
                 .child(text("Sorting…").font(k.ty.small).color(k.c.text_muted)),
         );
     }
@@ -120,7 +125,13 @@ fn results(s: &AppState, e: &ResultEntry, vcx: &mut ViewCtx<'_>) -> El {
         };
         let mut r = row().key(key).padding(12.0).gap(8.0).center_y();
         if e.state == EntryState::Running {
-            r = r.child(rune_kit::Spinner::new().size(12.0).build(k));
+            // The transition amber, as every other loading spinner (FU-05).
+            r = r.child(
+                rune_kit::Spinner::new()
+                    .size(12.0)
+                    .color(vcx.th.t.status(crate::theme::StatusHue::Transition))
+                    .build(k),
+            );
         }
         return r.child(text(msg).font(k.ty.small).color(k.c.text_muted));
     }

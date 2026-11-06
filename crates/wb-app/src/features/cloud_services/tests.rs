@@ -593,6 +593,7 @@ fn overview_lines() {
     );
     assert_eq!(overview::https_url(&s.endpoints[1]), None);
     assert_eq!(overview::age(75.0), "1 min ago");
+    assert_eq!(overview::age(0.4), "just now");
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! Closing sessions (WB-042). A session is *running* when the PTY's foreground process group
 //! isn't its own top-level shell (the shell runs a job), or when it is an agent profile whose
 //! process lives. Closing a running tab, or ⌘W on it, asks first (`terminal/close-dialog`):
-//! "Terminate claude in ‘claude · acme’?" with Terminate and Cancel; the Quit action lists every
+//! "Terminate claude in ‘Claude Code · acme’?" with Terminate and Cancel; the Quit action lists every
 //! running session in one dialog. Terminate is `Pty::hangup` (SIGHUP to the group, SIGKILL
 //! after 2 s). Idle shells close without asking.
 

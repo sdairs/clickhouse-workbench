@@ -172,8 +172,13 @@ fn tab(s: &AppState, t: &TerminalSession, index: usize, count: usize, vcx: &View
         } else {
             k.c.danger.fg
         };
+        // "✕ exited 1", not a bare "✕1" beside the close ×, which read as a second close (FU-05).
+        let shown = match m.strip_prefix('✕') {
+            Some(code) => format!("✕ exited{code}"),
+            None => format!("{m} exited"),
+        };
         r = r.child(
-            text(m)
+            text(shown)
                 .key("exit")
                 .font(k.ty.small_medium)
                 .color(c)
@@ -192,6 +197,19 @@ fn tab(s: &AppState, t: &TerminalSession, index: usize, count: usize, vcx: &View
     } else {
         close.group_opacity(0.0, 1.0)
     });
+    // The main strip's underline: the accent glow under the active tab (FU-05).
+    r = r.child(
+        el().key("underline")
+            .pin(Some(8.0), None, Some(8.0), Some(0.0))
+            .h(2.0)
+            .radius(1.0)
+            .fill(if active {
+                vcx.th.t.accent_glow
+            } else {
+                rune::Color::TRANSPARENT
+            })
+            .a11y_hidden(),
+    );
     r = if active {
         r.fill(k.c.layer_02)
     } else {

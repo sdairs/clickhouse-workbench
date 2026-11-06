@@ -23,7 +23,7 @@ fn action_toast_shows_undo_over_an_unrun_query_tab() {
     for needle in [
         "toast/bridge-1",
         "toast/bridge-1/action",
-        "claude · acme opened a query tab",
+        "Claude Code · acme opened a query tab",
         "query/editor",
         "CREATE TABLE analytics.events_hourly",
         "results/empty",

@@ -110,11 +110,36 @@ pub fn view(
                 .inert()
                 .a11y_hidden(),
         )
-        .child(grid);
+        .child(whole_rows(grid, cx, m, rows, gw, v.exit.is_some()));
     if let Some(e) = &v.exit {
         body = body.child(exited(t.id, e, vcx));
     }
     body
+}
+
+/// `grid` cut to the whole rows `terminal/view` has room for (FU-05). The PTY is resized to fit
+/// on layout, so this only bites until that lands (a first frame, a replayed scene, a resize in
+/// flight): the last row is never drawn in half.
+fn whole_rows(
+    grid: El,
+    cx: &mut Cx<AppState>,
+    m: metrics::Metrics,
+    rows: u16,
+    gw: f32,
+    exited: bool,
+) -> El {
+    let reserve = if exited { 24.0 + 6.0 } else { 0.0 };
+    let room = cx.layout_with("terminal/view", move |r| {
+        ((r[3] - 2.0 * PAD - reserve) / m.cell_h).floor().max(1.0) as u16
+    });
+    match room {
+        Some(fit) if fit < rows => el()
+            .key("terminal/grid-clip")
+            .size(gw, fit as f32 * m.cell_h)
+            .clip_soft(0.0)
+            .child(grid),
+        _ => grid,
+    }
 }
 
 /// The line under the grid once the process exited, with Restart and Close; the grid stays

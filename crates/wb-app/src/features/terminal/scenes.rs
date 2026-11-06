@@ -98,8 +98,15 @@ pub fn tui_altscreen(s: &mut AppState) {
     show(s, replay(VIM));
 }
 
+/// Claude Code's splash under its own profile, so the tab says "Claude Code · acme" (FU-05).
 pub fn claude(s: &mut AppState) {
+    profiles(s);
     show(s, replay(CLAUDE));
+    if let Some(id) = s.terminal.active
+        && let Some(t) = s.terminal.session_mut(id)
+    {
+        t.profile = ProfileId::new("claude-code");
+    }
 }
 
 pub fn wide_chars(s: &mut AppState) {
@@ -263,7 +270,7 @@ pub fn dock_close_confirm(s: &mut AppState) {
     add(s, "zsh", b, c2, r2);
     if let Some(t) = s.terminal.session_mut(claude) {
         t.fake_job = Some("claude".to_owned());
-        t.title.user = Some("claude · acme".to_owned());
+        t.title.user = Some("Claude Code · acme".to_owned());
     }
     dock_on(s, claude, r, 0.0);
     if let Some(r) = close::running(s, claude) {
@@ -276,7 +283,7 @@ pub fn dock_close_confirm(s: &mut AppState) {
 pub fn dock_dormant_agent(s: &mut AppState) {
     profiles(s);
     let mut agent = TerminalSession::new(ProfileId::new("claude-code"), PathBuf::from(PROJECT));
-    agent.title.user = Some("claude · acme".to_owned());
+    agent.title.user = Some("Claude Code · acme".to_owned());
     let id = agent.id;
     s.terminal.sessions.push(agent);
     s.terminal.sessions.push(TerminalSession::new(

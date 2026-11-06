@@ -104,8 +104,13 @@ fn wheel_pinch_and_drag_move_the_camera_without_a_commit() {
     let mut rt = runtime(scenes::seed);
     rt.check_live_only(false);
     let (cx, cy) = rt.find("lineage/canvas").expect("canvas");
-    // A background point: below the graph, inside the canvas.
+    // A background point: below the fitted graph, inside the canvas.
     let (bx, by) = (cx, cy + 300.0);
+    assert!(
+        rt.element_at(bx, by)
+            .is_none_or(|p| !p.path().contains("lineage/node/")),
+        "the background point is off every card"
+    );
     let (commits, live) = (rt.stats.commits, rt.live_only_events());
     let cam = |rt: &Runtime<AppState>| (tab(rt).cam.pan, tab(rt).cam.zoom);
     let before = cam(&rt);
@@ -314,7 +319,39 @@ fn world_fits(rt: &Runtime<AppState>) -> bool {
 #[test]
 fn cmd_0_fits_the_world_into_the_viewport() {
     let mut rt = runtime(scenes::seed);
-    assert!(world_fits(&rt), "the first layout fits");
+    // A small graph fits on first show (FU-05: the readable minimum is only for graphs that
+    // would fit below FIT_FLOOR).
+    assert!(
+        world_fits(&rt),
+        "the first layout fits: zoom {} viewport {:?} size {:?} world {:?} canvas {:?}",
+        tab(&rt).cam.zoom,
+        tab(&rt).viewport,
+        tab(&rt).shown.as_ref().map(|s| s.size),
+        rt.presented("lineage/world").map(|p| p.0),
+        rt.presented("lineage/canvas").map(|p| p.0)
+    );
+    let z = tab(&rt).cam.zoom;
+    assert!(z >= canvas::FIT_FLOOR, "{z}");
+    let seen = canvas::visible(tab(&rt));
+    let sh = tab(&rt).shown.as_ref().unwrap();
+    for b in &sh.layout.nodes {
+        let r = [
+            sh.offset[0] + b.rect[0],
+            sh.offset[1] + b.rect[1],
+            b.rect[2],
+            b.rect[3],
+        ];
+        assert!(
+            r[0] >= seen[0]
+                && r[1] >= seen[1]
+                && r[0] + r[2] <= seen[0] + seen[2]
+                && r[1] + r[3] <= seen[1] + seen[3],
+            "{} is on screen",
+            b.id
+        );
+    }
+    key(&mut rt, text("0"), |m| m.cmd = true);
+    assert!(world_fits(&rt), "⌘0 fits");
     for _ in 0..4 {
         key(&mut rt, text("="), |m| m.cmd = true);
     }
@@ -324,6 +361,47 @@ fn cmd_0_fits_the_world_into_the_viewport() {
     key(&mut rt, text("0"), |m| m.cmd = true);
     assert!(world_fits(&rt), "⌘0 fits again");
     assert!(!tab(&rt).moved);
+}
+
+#[test]
+fn a_graph_too_big_to_fit_opens_readable_and_centred_on_content() {
+    let rt = runtime(scenes::large);
+    let t = tab(&rt);
+    assert!(t.cam.zoom >= canvas::FIT_MIN, "{}", t.cam.zoom);
+    let seen = canvas::visible(t);
+    let sh = t.shown.as_ref().unwrap();
+    let centres: Vec<[f32; 2]> = sh
+        .layout
+        .nodes
+        .iter()
+        .map(|b| {
+            [
+                sh.offset[0] + b.rect[0] + b.rect[2] / 2.0,
+                sh.offset[1] + b.rect[1] + b.rect[3] / 2.0,
+            ]
+        })
+        .collect();
+    let on = |q: &[f32; 2]| {
+        q[0] >= seen[0] && q[1] >= seen[1] && q[0] <= seen[0] + seen[2] && q[1] <= seen[1] + seen[3]
+    };
+    let n = centres.iter().filter(|q| on(q)).count();
+    assert!(n >= 12, "a populated first view: {n} cards");
+    // Centred on content: cards on both sides of the view's centre, on each axis.
+    let mid = [seen[0] + seen[2] / 2.0, seen[1] + seen[3] / 2.0];
+    for axis in 0..2 {
+        assert!(
+            centres
+                .iter()
+                .filter(|q| on(q))
+                .any(|q| q[axis] < mid[axis])
+        );
+        assert!(
+            centres
+                .iter()
+                .filter(|q| on(q))
+                .any(|q| q[axis] > mid[axis])
+        );
+    }
 }
 
 /// A fixture source that counts its fetches.

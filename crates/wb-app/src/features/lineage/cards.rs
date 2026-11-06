@@ -73,7 +73,7 @@ pub fn glyph(kind: NodeKind) -> &'static str {
     }
 }
 
-/// The kind's tint: sources blue, transforms purple, serving green, tables neutral.
+/// The kind's tint (never yellow, which is the primary action's, FU-05): sources and ClickPipes blue, transforms purple, serving green, tables neutral.
 pub fn tint(th: &Theme, kind: NodeKind) -> Color {
     match kind {
         NodeKind::StreamSource
@@ -81,8 +81,8 @@ pub fn tint(th: &Theme, kind: NodeKind) -> Color {
         | NodeKind::ExternalTable
         | NodeKind::ExternalDatabase
         | NodeKind::Endpoint
-        | NodeKind::TableFunction => brand::BLUE_400,
-        NodeKind::ClickPipe => brand::PRIMARY_300,
+        | NodeKind::TableFunction
+        | NodeKind::ClickPipe => brand::BLUE_400,
         NodeKind::MaterializedView | NodeKind::RefreshableView | NodeKind::View => PURPLE_400,
         NodeKind::Dictionary | NodeKind::Distributed | NodeKind::Merge => brand::GREEN_500,
         NodeKind::Missing => th.kit.c.text_faint,
@@ -113,7 +113,11 @@ pub fn subtitle(n: &Node) -> String {
             Some(l) => format!("dictionary · {}", l.to_lowercase()),
             None => "dictionary".into(),
         },
-        NodeKind::ClickPipe => match (d("source"), d("pipe_state")) {
+        // A paused pipe's badge says "paused": don't also print its raw state (FU-05).
+        NodeKind::ClickPipe => match (
+            d("source"),
+            d("pipe_state").filter(|_| n.state != NodeState::Paused),
+        ) {
             (Some(src), Some(st)) => format!("ClickPipe · {src} · {}", st.to_lowercase()),
             (Some(src), None) => format!("ClickPipe · {src}"),
             _ => "ClickPipe".into(),

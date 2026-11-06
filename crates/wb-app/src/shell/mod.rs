@@ -208,8 +208,30 @@ pub fn empty_detail(k: &rune_kit::Kit, line: &str) -> El {
 /// The shell's one command card (the inspector's Commands, popovers, confirm dialogs): `$ cmd`
 /// on one line in mono, cut with "…" at the end (the program and subcommand lead), the whole
 /// command in the tooltip, and a copy icon keyed `copy_key` that copies all of it.
+///
+/// A `cd <dir> && <cmd>` command shows only `$ <cmd>`, so `clickhousectl` leads instead of the
+/// directory (FU-05); the card stays one line, and the tooltip and the copy are the whole line.
 pub fn command_card(k: &rune_kit::Kit, cmd: &str, copy_key: impl Into<String>) -> El {
     let copy = cmd.to_owned();
+    let shown = cmd
+        .strip_prefix("cd ")
+        .and_then(|r| r.split_once(" && "))
+        .map_or(cmd, |(_, rest)| rest);
+    let line = text(format!("$ {shown}"))
+        .font(k.ty.mono)
+        .color(k.c.text_base)
+        .selectable(true)
+        .selection_color(k.selection())
+        .truncate()
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0);
+    // The directory is hidden, so the full command is always in the tooltip.
+    let line = if shown.len() == cmd.len() {
+        line.help_when_truncated(cmd.to_owned())
+    } else {
+        line.help(cmd.to_owned())
+    };
     row()
         .w_full()
         .gap(6.0)
@@ -218,17 +240,7 @@ pub fn command_card(k: &rune_kit::Kit, cmd: &str, copy_key: impl Into<String>) -
         .radius(6.0)
         .fill(k.c.layer_01)
         .border(1.0, k.c.border_muted)
-        .child(
-            text(format!("$ {cmd}"))
-                .font(k.ty.mono)
-                .color(k.c.text_base)
-                .selectable(true)
-                .selection_color(k.selection())
-                .truncate()
-                .help_when_truncated(cmd.to_owned())
-                .grow(1.0)
-                .shrink(),
-        )
+        .child(line)
         .child(
             IconButton::new(k.glyph.copy)
                 .variant(IconButtonVariant::GhostMuted)
@@ -252,6 +264,16 @@ pub fn no_break(s: &str) -> String {
         }
     }
     out
+}
+
+/// The one "Couldn't refresh" sidebar row (local servers, Cloud services; FU-05): a red ✕, the
+/// title over its age, two lines so neither is cut beside the trailing buttons. Callers add the
+/// buttons, selection and keys, then pass it through [`sidebar_row`].
+pub fn refresh_failed_row(th: &Theme, age: &str) -> rune_kit::SidebarRow {
+    rune_kit::SidebarRow::new("Couldn't refresh")
+        .height(45.0)
+        .subtitle(age.to_owned())
+        .avatar(theme::status_dot(th.t, theme::StatusHue::Failed, false))
 }
 
 /// A built `SidebarRow` with the theme's selected-row look (the theme gallery's selection):

@@ -71,3 +71,60 @@ fn the_error_scene_shows_the_mark() {
     assert!(keyed(&rows, "query/error-mark").is_some());
     assert!(keyed(&rows, "results/entry/1").is_some());
 }
+
+fn rect(e: &serde_json::Value) -> [f64; 4] {
+    let r = e["rect"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no rect: {e}"));
+    let n = |i: usize| r[i].as_f64().unwrap_or_else(|| panic!("rect: {e}"));
+    [n(0), n(1), n(2), n(3)]
+}
+
+fn inside(inner: [f64; 4], outer: [f64; 4]) -> bool {
+    inner[0] >= outer[0] - 0.5
+        && inner[1] >= outer[1] - 0.5
+        && inner[0] + inner[2] <= outer[0] + outer[2] + 0.5
+        && inner[1] + inner[3] <= outer[1] + outer[3] + 0.5
+}
+
+/// FU-05 fix 1: with the schema side pane open, the editor+results column shrinks to what the pane
+/// leaves, so Run and Run all stay inside the main pane even over a wide grid.
+#[test]
+fn run_stays_inside_the_main_pane_with_the_side_pane_open() {
+    for scene in [
+        "results-types",
+        "results-100k",
+        "results-capped",
+        "results-expand",
+        "schema-inspector",
+        "bridge-action-toast",
+    ] {
+        let rows = all(scene);
+        assert!(
+            keyed(&rows, "query/side/schema").is_some(),
+            "{scene}: the side pane is open"
+        );
+        let pane = rows
+            .iter()
+            .find(|e| {
+                e["path"]
+                    .as_str()
+                    .is_some_and(|p| p.ends_with("/main-pane"))
+            })
+            .map(rect)
+            .unwrap_or_else(|| panic!("{scene}: no main-pane"));
+        let main =
+            rect(keyed(&rows, "query/main").unwrap_or_else(|| panic!("{scene}: no query/main")));
+        assert!(
+            inside(main, pane),
+            "{scene}: query/main {main:?} in {pane:?}"
+        );
+        for key in ["query/run", "query/run-all"] {
+            let r = rect(keyed(&rows, key).unwrap_or_else(|| panic!("{scene}: no {key}")));
+            assert!(
+                inside(r, main),
+                "{scene}: {key} {r:?} in query/main {main:?}"
+            );
+        }
+    }
+}

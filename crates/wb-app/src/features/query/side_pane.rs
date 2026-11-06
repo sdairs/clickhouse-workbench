@@ -109,5 +109,15 @@ pub fn wrap_with(
         .min_h(0.0)
         .child(side)
         .child(grip)
-        .child(col().grow(1.0).h_full().min_h(0.0).child(main))
+        // `min_w(0)`: the column shrinks to what the pane leaves, so a wide grid scrolls inside it
+        // instead of widening the column past the main pane's edge (FU-05).
+        .child(
+            col()
+                .key("query/main")
+                .grow(1.0)
+                .min_w(0.0)
+                .h_full()
+                .min_h(0.0)
+                .child(main),
+        )
 }
