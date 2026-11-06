@@ -2,7 +2,6 @@
 //! `rune::Runtime` tests of the jobs feature on `m0-demo.toml` with the inline driver.
 
 use std::cell::RefCell;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use rune::{Env, Runtime};
@@ -30,8 +29,8 @@ fn demo_runtime() -> (Runtime<AppState>, Arc<FakeChctl>) {
     let sc = Scenario::load(&scenarios_dir().join("m0-demo.toml")).expect("scenario");
     let fake = Arc::new(FakeChctl::new(sc, VecSink::new()));
     let mut s = AppState::default();
-    s.services.project = Some(PathBuf::from("/home/user/acme"));
     services::start_inline(&mut s, fake.clone());
+    crate::features::projects::fixture(&mut s, "/home/user/acme");
     let env = Env {
         system_dark: true,
         scale: 1.0,

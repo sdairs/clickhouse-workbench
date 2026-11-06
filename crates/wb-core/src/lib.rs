@@ -11,6 +11,7 @@ pub mod jobs;
 pub mod map;
 pub mod model;
 pub mod persist;
+pub mod projects;
 pub mod refresh;
 pub mod safety;
 pub mod scheduler;

@@ -43,10 +43,10 @@ fn m0_demo_scenario_lands_in_the_tree() {
         "chwb --tree on m0-demo failed: {run:?}"
     );
     let label = status_label(&tree);
-    // The watched project is chwb's cwd, so acme's running `default` from the global list is a
-    // seventh target next to the cwd's two ClickHouse servers, Postgres and three services.
+    // No project is open (WB-011: never chwb's cwd), so the inventory is acme's running `default`
+    // from the global list and the three Cloud services.
     assert_eq!(
-        label, "Inventory: 7 targets, 4 running · Cloud: Acme Example",
+        label, "Inventory: 4 targets, 2 running · Cloud: Acme Example",
         "{label}"
     );
 }

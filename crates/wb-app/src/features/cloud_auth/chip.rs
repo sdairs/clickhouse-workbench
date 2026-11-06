@@ -100,7 +100,7 @@ fn line(k: &Kit, s: impl Into<String>) -> El {
 pub fn stored(s: &AppState, src: &AuthSource) -> String {
     match src {
         AuthSource::OAuth => "OAuth, all projects".to_owned(),
-        AuthSource::ApiKey => match &s.services.project {
+        AuthSource::ApiKey => match s.projects.active_path() {
             Some(p) => format!("API key saved in {}", display_path(p)),
             None => "API key saved in Workbench's home folder".to_owned(),
         },

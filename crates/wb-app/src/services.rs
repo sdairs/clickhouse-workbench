@@ -11,9 +11,11 @@
 //! - [`FEATURE`]'s `poll` steps the inventory and asks for a wake at the next due refresh.
 //!   `App::on_focus` and `AppHandle::is_visible` feed the scheduler's visibility.
 //!
-//! Until WB-011 the app watches `LocalGlobal`, `CloudOrgs` (then each org's services) and the
-//! process cwd as a project. Until the sidebar rows exist (WB-012, WB-017), the inventory shows
-//! only as the screen-reader status `services/status`.
+//! The app watches `LocalGlobal`, `CloudOrgs` (then each org's services) and every open project
+//! (WB-011's `features::projects`, which owns the active project: never the process cwd). Both
+//! drivers are tapped (`projects::Tap`) so projects see `local init` and `project_scope` output.
+//! Until the sidebar rows exist (WB-012, WB-017), the inventory shows only as the screen-reader
+//! status `services/status`.
 
 use std::path::PathBuf;
 use std::sync::mpsc;
@@ -85,8 +87,6 @@ pub struct Services {
     pub chctl_bin: Option<PathBuf>,
     runtime: Option<tokio::runtime::Runtime>,
     locating: Option<mpsc::Receiver<Result<Located, LocateError>>>,
-    /// The project watched until WB-011; `None` uses the process cwd.
-    pub project: Option<PathBuf>,
     unfocused: bool,
     started: bool,
     /// Why chctl isn't available (no binary, too old, no runtime). WB-004's update flow reads it.
@@ -152,27 +152,35 @@ pub fn setup(s: &mut AppState, waker: Waker) {
     }
 }
 
-/// Starts on `fake` with an [`InlineDriver`]: headless runs, scenes and tests.
+/// Starts on `fake` with an [`InlineDriver`]: headless runs, scenes and tests. A fake chctl gets
+/// fake project folders.
 pub fn start_inline(s: &mut AppState, fake: Arc<FakeChctl>) {
-    s.services.driver = Some(Box::new(InlineDriver::new(fake.clone())));
-    s.services.jobs_driver = Some(Box::new(InlineDriver::new(fake.clone())));
+    crate::features::projects::use_fake_fs(s);
+    let tap = s.projects.tap.clone();
+    s.services.driver = Some(tap.wrap(Box::new(InlineDriver::new(fake.clone()))));
+    s.services.jobs_driver = Some(tap.wrap(Box::new(InlineDriver::new(fake.clone()))));
     s.services.fake = Some(fake);
     start_watching(s);
 }
 
 /// For scenes that need targets: starts on `scenario` (under `fixtures/scenarios/`) with
-/// `project` as the watched project, and lands everything due at time 0 synchronously.
+/// `project` open and active, and lands everything due at time 0 synchronously.
 #[cfg_attr(not(test), allow(dead_code))] // the first callers are WB-012's and WB-017's scenes
 pub fn prime(s: &mut AppState, scenario: &str, project: &str) -> Result<(), ScenarioError> {
     let sc = fake::Scenario::load(&fake::scenarios_dir().join(scenario))?;
-    s.services.project = Some(PathBuf::from(project));
+    start_inline(s, Arc::new(FakeChctl::new(sc, sink(s))));
+    crate::features::projects::fixture(s, project);
     s.inventory.cloud_cwd = crate::features::cloud_auth::cloud_cwd(s);
-    let fake = Arc::new(FakeChctl::new(sc, sink(s)));
-    start_inline(s, fake);
-    if let Some(d) = s.services.driver.as_deref_mut() {
-        s.inventory.tick(0.0, d);
-    }
+    tick_now(s, 0.0);
     Ok(())
+}
+
+/// Steps the inventory once on the current driver (scenes land their data with it).
+pub fn tick_now(s: &mut AppState, now: f64) -> bool {
+    match s.services.driver.as_deref_mut() {
+        Some(d) => s.inventory.tick(now, d),
+        None => false,
+    }
 }
 
 /// Adds the window hooks: focus feeds visibility, `on_ready` starts the services.
@@ -210,12 +218,15 @@ fn start_window(s: &mut AppState, handle: AppHandle<AppState>) {
     };
     let wake = wake(&s.services);
     if let Some(f) = take_preloaded(s) {
+        crate::features::projects::use_fake_fs(s);
         let f = Arc::new(f);
         let chctl: Arc<dyn Chctl> = f.clone();
+        let tap = s.projects.tap.clone();
         let jobs = TokioDriver::new(rt.handle().clone(), chctl.clone(), wake.clone());
-        s.services.jobs_driver = Some(Box::new(jobs));
+        s.services.jobs_driver = Some(tap.wrap(Box::new(jobs)));
         s.services.chctl = Some(chctl.clone());
-        s.services.driver = Some(Box::new(TokioDriver::new(rt.handle().clone(), chctl, wake)));
+        let inv = TokioDriver::new(rt.handle().clone(), chctl, wake);
+        s.services.driver = Some(tap.wrap(Box::new(inv)));
         s.services.fake = Some(f);
     } else {
         let (tx, rx) = mpsc::channel();
@@ -234,20 +245,13 @@ pub(crate) fn wake(sv: &Services) -> Waker {
     sv.waker().unwrap_or_else(|| Arc::new(|| {}))
 }
 
-/// What the app watches until WB-011 opens projects.
+/// What the app watches: running servers everywhere, Cloud, and every open project.
 fn start_watching(s: &mut AppState) {
     s.services.started = true;
-    let project = s
-        .services
-        .project
-        .clone()
-        .or_else(|| std::env::current_dir().ok());
     let sched = &mut s.inventory.scheduler;
     sched.watch(RefreshKind::LocalGlobal);
     sched.watch(RefreshKind::CloudOrgs);
-    if let Some(p) = project {
-        sched.watch(RefreshKind::LocalProject(p));
-    }
+    crate::features::projects::sync_watch(s);
 }
 
 /// The `FEATURE` poll: land `locate`, follow visibility, tick, schedule the next wake.
@@ -283,13 +287,11 @@ fn land_locate(s: &mut AppState) -> bool {
                 Arc::new(ChctlRunner::new(located, RunnerConfig::default(), sink));
             s.services.chctl = Some(runner.clone());
             let wake = wake(&s.services);
+            let tap = s.projects.tap.clone();
             let jobs = TokioDriver::new(rt.handle().clone(), runner.clone(), wake.clone());
-            s.services.jobs_driver = Some(Box::new(jobs));
-            s.services.driver = Some(Box::new(TokioDriver::new(
-                rt.handle().clone(),
-                runner,
-                wake,
-            )));
+            s.services.jobs_driver = Some(tap.wrap(Box::new(jobs)));
+            let inv = TokioDriver::new(rt.handle().clone(), runner, wake);
+            s.services.driver = Some(tap.wrap(Box::new(inv)));
         }
         (Err(e), _) => s.services.error = Some(e.to_string()),
         (Ok(_), None) => {}

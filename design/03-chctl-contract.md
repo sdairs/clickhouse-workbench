@@ -15,7 +15,7 @@ Commands run with `--json` where they accept it (the exception is `cloud service
 | `local clickhouse list --json` | `{servers[], total_servers, total_running_servers, project_scope{kind, path, parent_projects_searched}, guidance[]{action, message, command?}}`; each server: `name`, `running` (bool, not a state), `pid?`, `version?`, `http_port?`, `tcp_port?`, `engine`, `container_id?`. Stopped servers omit version, ports and pid. |
 | `local clickhouse list --global --json` | Running ClickHouse servers only, found by process discovery (slow), each with `project`; no `project_scope` |
 | `local status --json` | ClickHouse and Postgres in one `servers[]`, told apart by `engine`; fails whole with `docker_unavailable` if a project has Postgres and Docker is down — so the app doesn't use it for refresh |
-| `local init --json` | `paths[]` created by that run only |
+| `local init --json` | `paths[]` created by that run only (top-level: `.clickhouse/`, `clickhouse/`, `postgres/`; `[]` when already initialized); `io_error` envelope on failure |
 | `local list --remote --json` | Minor versions with an `installed` flag; no channel, no sizes. Install progress is hidden in JSON mode (CHG-06) |
 | `local which --json` · `local list --json` | `{version, binary_path}` · `{versions[]{version, default}}` (exact builds, newest first). No default: `which` fails with `version_selection_required` (or `version_not_installed` for a stale marker) |
 | `local install V` · `use V [--no-global]` · `remove V [--force]` (`--json`) | `{version, set_as_default}` · `{version}` · `{version, was_default}`. `remove` refuses with `version_is_default` or `server_running` (any project) unless `--force`; `install` may answer `version_already_installed` |

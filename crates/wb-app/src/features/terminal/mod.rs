@@ -387,12 +387,12 @@ pub fn login_shell(cwd: PathBuf) -> SpawnSpec {
     }
 }
 
-/// "Start shell": a login shell in the watched project (else the process cwd, else `$HOME`).
+/// "Start shell": a login shell in the active project (else the process cwd, else `$HOME`).
 pub fn start_shell(s: &mut AppState) {
     let cwd = s
-        .services
-        .project
-        .clone()
+        .projects
+        .active_path()
+        .map(std::path::Path::to_path_buf)
         .or_else(|| std::env::current_dir().ok())
         .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
         .unwrap_or_else(|| PathBuf::from("/"));

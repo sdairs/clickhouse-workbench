@@ -1,0 +1,46 @@
+{
+  "servers": [
+    {
+      "name": "default",
+      "running": true,
+      "pid": 4242,
+      "version": "26.9.1.1312",
+      "http_port": 8123,
+      "tcp_port": 9000,
+      "project": "/fixture/acme",
+      "engine": "clickhouse"
+    },
+    {
+      "name": "agent-test",
+      "running": true,
+      "pid": 5151,
+      "version": "26.8.2.7",
+      "http_port": 8124,
+      "tcp_port": 9001,
+      "project": "/fixture/scratch",
+      "engine": "clickhouse"
+    },
+    {
+      "name": "billing",
+      "running": true,
+      "pid": 6262,
+      "version": "26.9.1.1312",
+      "http_port": 8125,
+      "tcp_port": 9002,
+      "project": "/fixture/billing",
+      "engine": "clickhouse"
+    },
+    {
+      "name": "default",
+      "running": true,
+      "pid": 7373,
+      "version": "26.9.1.1312",
+      "http_port": 8126,
+      "tcp_port": 9003,
+      "project": "/fixture/scratch",
+      "engine": "clickhouse"
+    }
+  ],
+  "total_servers": 4,
+  "total_running_servers": 4
+}

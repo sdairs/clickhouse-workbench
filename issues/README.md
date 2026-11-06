@@ -26,7 +26,7 @@ Size: **S** ≤ half a day of agent work, **M** ≤ a day, **L** more (split it 
 
 | ID | Title | Crate | Size | Depends on | Status |
 | --- | --- | --- | --- | --- | --- |
-| [WB-011](WB-011-projects.md) | Projects: open a directory, recents, `local init` | wb-core, wb-app | S | 006, 007 | todo |
+| [WB-011](WB-011-projects.md) | Projects: open a directory, recents, `local init` | wb-core, wb-app | S | 006, 007 | done |
 | [WB-012](WB-012-local-servers-list.md) | Local ClickHouse servers in the sidebar (project and global) | wb-app | M | 003, 006, 011 | todo |
 | [WB-013](WB-013-local-server-lifecycle.md) | Local server start / stop / remove / dotenv | wb-app | M | 010, 012, 022 | todo |
 | [WB-014](WB-014-version-manager.md) | Version manager: installed, available, install, use, remove | wb-app | M | 010 | done |

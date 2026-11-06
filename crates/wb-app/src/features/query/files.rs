@@ -93,7 +93,7 @@ fn toast(s: &mut AppState, key: &str, title: String, body: Option<String>, kind:
 pub fn open(s: &mut AppState, tx: &mut Tx) {
     let options = FileDialogOptions {
         title: "Open SQL file".into(),
-        directory: s.services.project.clone(),
+        directory: s.projects.active_path().map(Path::to_path_buf),
         ..Default::default()
     }
     .filter("SQL", &["sql"]);
@@ -179,7 +179,7 @@ pub fn save_as(s: &mut AppState, id: TabId, tx: &mut Tx) {
         .file
         .as_ref()
         .and_then(|f| f.path.parent().map(Path::to_path_buf))
-        .or_else(|| s.services.project.clone());
+        .or_else(|| s.projects.active_path().map(Path::to_path_buf));
     let options = FileDialogOptions {
         title: "Save SQL file".into(),
         directory,

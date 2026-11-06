@@ -17,6 +17,7 @@ pub mod demo;
 pub mod env_tags;
 pub mod jobs;
 pub mod palette;
+pub mod projects;
 pub mod query;
 pub mod terminal;
 pub mod versions;
@@ -29,6 +30,7 @@ pub static FEATURES: &[&Feature] = &[
     &env_tags::FEATURE,
     &jobs::FEATURE,
     &palette::FEATURE,
+    &projects::FEATURE,
     &query::FEATURE,
     &terminal::FEATURE,
     &versions::FEATURE,

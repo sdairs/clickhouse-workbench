@@ -82,7 +82,8 @@ fn shell_empty_shows_every_empty_state() {
     let mut all = Vec::new();
     rows(&tree("shell-empty"), &mut all);
     for k in [
-        "shell/sidebar/empty",
+        // With no project open, WB-011's "Open a project folder…" row is the sidebar's empty state.
+        "projects/empty/open",
         "shell/main/empty",
         "shell/inspector/empty",
         // Jobs (WB-010) always docks, so the dock is never without items.

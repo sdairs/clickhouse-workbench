@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "io_error",
+    "message": "Local I/O operation failed"
+  }
+}
