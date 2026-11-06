@@ -1,0 +1,47 @@
+# ClickHouse Workbench: its own Cargo workspace, excluded from the clickhousectl workspace (D-04),
+# so Rune, wgpu and the terminal stack never enter clickhousectl's lockfile, audit, MSRV or CI.
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+# Rune is pre-release; pin a `dev` rev and bump deliberately (D-01). Its `dev` is fast-forward-only.
+rune = { git = "https://github.com/anomalyco/rune", rev = "781e2b6d87cd5f32d6f4365956fad4baaf24ee50" }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "781e2b6d87cd5f32d6f4365956fad4baaf24ee50" }
+rune-mac = { git = "https://github.com/anomalyco/rune", rev = "781e2b6d87cd5f32d6f4365956fad4baaf24ee50" }
+
+wb-bridge = { path = "crates/wb-bridge" }
+wb-chctl = { path = "crates/wb-chctl" }
+wb-core = { path = "crates/wb-core" }
+wb-lineage = { path = "crates/wb-lineage" }
+wb-query = { path = "crates/wb-query" }
+wb-term = { path = "crates/wb-term" }
+
+# Copied from Rune: same codegen as release, without incremental, which can move frame timings.
+# Profiles only apply from the root workspace, so WB-052's benches need it here.
+[profile.perf]
+inherits = "release"
+opt-level = 3
+codegen-units = 16
+lto = false
+debug = false
+incremental = false
+
+# Copied from Rune's shared lints; clippy runs with `-D warnings`.
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+await_holding_lock = "deny"
+await_holding_refcell_ref = "deny"
+dbg_macro = "deny"
+disallowed_types = "deny"
+expect_used = "warn"
+todo = "warn"
+unwrap_used = "warn"

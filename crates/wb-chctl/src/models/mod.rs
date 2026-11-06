@@ -1,0 +1,5 @@
+//! Typed models for the chctl JSON the app reads (design/03-chctl-contract.md).
+//!
+//! Registration point (design/06-swarm-playbook.md): one `pub mod <command>;` line per model
+//! module, sorted, appended by the issue that adds it. Each model has a fixture under
+//! `workbench/fixtures/chctl/` and a decode test.
