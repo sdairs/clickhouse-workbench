@@ -1,0 +1,47 @@
+{
+  "id": "00000000-0000-4000-8000-000000000018",
+  "name": "analytics-staging",
+  "provider": "aws",
+  "region": "eu-west-1",
+  "state": "provisioning",
+  "clickhouseVersion": "25.10.1.6",
+  "endpoints": [
+    {
+      "protocol": "nativesecure",
+      "host": "analytics-staging.eu-west-1.aws.host.example",
+      "port": 9440,
+      "username": "default"
+    },
+    {
+      "protocol": "https",
+      "host": "analytics-staging.eu-west-1.aws.host.example",
+      "port": 8443,
+      "username": "default"
+    }
+  ],
+  "minReplicaMemoryGb": 8,
+  "maxReplicaMemoryGb": 16,
+  "replicaMemoryGb": 8,
+  "numReplicas": 2,
+  "minReplicas": 2,
+  "maxReplicas": 2,
+  "idleScaling": true,
+  "idleTimeoutMinutes": 15,
+  "ipAccessList": [
+    {
+      "source": "203.0.113.0/24",
+      "description": "office"
+    }
+  ],
+  "createdAt": "2026-11-06T00:00:00Z",
+  "isPrimary": true,
+  "isReadonly": false,
+  "dataWarehouseId": "00000000-0000-4000-8000-000000000018",
+  "privateEndpointIds": [],
+  "tags": [
+    {
+      "key": "team",
+      "value": "data"
+    }
+  ]
+}

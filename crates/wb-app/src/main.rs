@@ -12,6 +12,7 @@ mod snap_all;
 mod state;
 mod theme;
 mod view;
+mod widgets;
 
 use std::process::ExitCode;
 

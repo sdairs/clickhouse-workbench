@@ -18,6 +18,8 @@ pub static ACTIONS: &[&Action] = &[
     &crate::features::bridge::SETTINGS,
     &crate::features::bridge::UNDO,
     &crate::features::cloud_auth::AUTH_STATUS,
+    &crate::features::cloud_create::CREATE,
+    &crate::features::cloud_create::OPEN_CREATED,
     &crate::features::cloud_services::OPEN_SERVICE,
     &crate::features::cloud_auth::SIGN_IN,
     &crate::features::cloud_auth::SIGN_OUT,

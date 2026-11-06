@@ -1,0 +1,12 @@
+[
+  {
+    "profile": "v1-default",
+    "cpuCores": 4,
+    "memoryGi": 16
+  },
+  {
+    "profile": "v1-highmem-xs",
+    "cpuCores": 2,
+    "memoryGi": 16
+  }
+]

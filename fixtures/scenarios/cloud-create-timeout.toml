@@ -1,0 +1,37 @@
+# WB-018: the create times out (`timeout` envelope): it may have been accepted. The list, refreshed,
+# doesn't have the service.
+name = "cloud-create-timeout"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "**"]
+stdout = "chctl/local-clickhouse-list.empty.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.api-key.json"
+
+[[rule]]
+argv = ["cloud", "org", "list", "--json"]
+stdout = "chctl/cloud-org-list.json"
+
+[[rule]]
+argv = ["cloud", "service", "profile", "list", "**"]
+stdout = "chctl/cloud-service-profile-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "service", "create", "**"]
+exit = 1
+stderr = "chctl/errors/timeout.stderr"
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+stdout = "chctl/cloud-service-list.json"

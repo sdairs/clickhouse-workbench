@@ -36,7 +36,7 @@ still teaches the CLI.
 | Basics | Name | `--name` | required, trimmed |
 | | Organization | `--org-id` | Select of known orgs; preselected from the section it was opened from |
 | | Provider | `--provider` | `aws` (default), `gcp`, `azure` |
-| | Region | `--region` | Combobox filtered by provider (list in Notes), free text accepted (server validates) |
+| | Region | `--region` | Combobox filtered by provider (list in Notes), free text accepted (clickhousectl checks it against its own region list and answers with an envelope, shown on Review) |
 | Size | Autoscaling | `--autoscaling-mode` | `vertical` (default, flag omitted) / `horizontal` |
 | | Replicas (vertical) | `--num-replicas` | blank = server default; 1–50; hint "the first service in a warehouse needs at least 2" |
 | | Memory per replica (vertical) | `--min-replica-memory-gb`, `--max-replica-memory-gb` | multiples of 4, min ≥ 8, min ≤ max, max ≤ 356; hint at > 120 "unpaid organizations allow up to 120" |
@@ -49,7 +49,7 @@ still teaches the CLI.
 | Options | Release channel | `--release-channel` | none / `slow` / `default` / `fast` (production services only) |
 | | Tags | `--tag KEY[=VALUE]` (repeated) | rows |
 | | MySQL endpoint | `--enable-endpoint mysql` | switch |
-| | Password | `--dotenv [FILE]` | radio: "Show it once and offer the keychain" (default) or "Write it with the connection settings to a file in ~/acme" (file name field, default `.env`) |
+| | Password | — | always "show it once and offer the keychain": `cloud service create` has no `--dotenv` (checked against `--help` at 0.5.1; a candidate chctl gap), so the file option is dropped |
 | Review | — | — | summary, the full argv with `--json`, Create |
 
 - **Command preview**: the Review step shows `clickhousectl cloud service create --name … --org-id … --json`
@@ -58,7 +58,7 @@ still teaches the CLI.
   1. The wizard runs `cloud service create … --json` itself (`Invocation::mutating()`, timeout 120 s, recorded in
      the command log like any invocation) while showing "Creating…". Output `{ password?, service }`. The service is
      inserted into the inventory at once from `service` (usually `provisioning`) and selected in the sidebar.
-  2. Unless `--dotenv` was chosen, the password reveal dialog opens (below).
+  2. The password reveal dialog opens (below); a create that returned no password toasts "reset it later" instead.
   3. The wizard closes and starts a WB-010 job "Create <name>" (`target` = the new `TargetId::key()`) with one
      `PollUntil` on `cloud service get <id> --org-id <org> --json`, `Check { pointer: "/state", done: ["running"],
      failed: ["failed", "terminated"], not_found: Failed }`, `timeout_secs: 1200`. `degraded` and
@@ -87,7 +87,8 @@ still teaches the CLI.
 - `cloud service create --name N [--provider P] [--region R] [--autoscaling-mode M] [--num-replicas K]
   [--min-replicas A --max-replicas B] [--min-replica-memory-gb X] [--max-replica-memory-gb Y] [--profile F]
   [--idle-scaling false] [--idle-timeout-minutes T] [--ip-allow CIDR=DESC]… [--release-channel C] [--tag K=V]…
-  [--enable-endpoint mysql] [--dotenv FILE] --org-id O --json` → `{ password?, service: Service }`.
+  [--enable-endpoint mysql] --org-id O --json` → `{ password?, service: Service }`. "Anywhere" sends no `--ip-allow`
+  (chctl's default is 0.0.0.0/0), so the minimal form is exactly `--name N --org-id O --json`.
 - `cloud service get ID --org-id O --json` (WB-006's `cloud_services::Service`, with WB-017's added fields) for polling.
 - Models: `wb-chctl/src/models/cloud_service_create.rs` — `ServiceCreated { password: Option<Secret>,
   service: Option<Service> }`, `ServiceProfile`.
@@ -101,7 +102,7 @@ still teaches the CLI.
 - Keys: `cloud_create/wizard`, `cloud_create/step/<basics|size|idle|network|options|review>`, `cloud_create/name`,
   `/org`, `/provider`, `/region`, `/mode`, `/replicas`, `/min-mem`, `/max-mem`, `/min-replicas`, `/max-replicas`,
   `/profile`, `/idle`, `/idle-timeout`, `/ip/<i>`, `/ip/add`, `/ip-anywhere`, `/ip-anywhere-ack`, `/channel`,
-  `/tag/<i>`, `/mysql`, `/password-mode`, `/dotenv-file`, `/preview`, `/create`, `/error`, `/readonly-banner`;
+  `/tag/<i>`, `/mysql`, `/preview`, `/create`, `/error`, `/readonly-banner`;
   `secret_reveal`, `secret_reveal/value`, `/reveal`, `/copy`, `/keychain`, `/done`.
 - Scenes: `cloud-create-basics`, `cloud-create-size-horizontal`, `cloud-create-network-anywhere`,
   `cloud-create-review`, `cloud-create-readonly`, `cloud-create-password`, `cloud-create-job-provisioning`.
@@ -119,7 +120,7 @@ still teaches the CLI.
       scripted walkthrough with marks.
 - [ ] "Save to keychain" stores the password under the new target's id; the password never appears in the command
       log or in `--tree` before Reveal — `rune::Runtime` test with a fake keychain.
-- [ ] `--dotenv` mode passes `--dotenv .env` and does not open the reveal dialog — unit + `rune::Runtime` test.
+- [ ] ~~`--dotenv` mode~~ dropped: `cloud service create` has no `--dotenv` flag (see the Password row).
 - [ ] Scenario `cloud-create-4xx`: the envelope message shows on `cloud_create/error` and the form keeps its
       values — `rune::Runtime` test.
 - [ ] Scenario `cloud-create-timeout`: no Create button until "Refresh list" has run; no second `create` is issued
@@ -139,7 +140,9 @@ still teaches the CLI.
   `regions.rs`, `job.rs`, `scenes.rs`.
 - `workbench/crates/wb-app/src/widgets/secret_reveal.rs` (new, shared).
 - `workbench/crates/wb-chctl/src/models/cloud_service_create.rs` (new) + one line in `models/mod.rs`.
-- Fixtures (new under `fixtures/chctl/`, password = WB-048's sentinel `wb-sentinel-secret`):
+- Fixtures (new under `fixtures/chctl/`; the password is the placeholder `<redacted>`: WB-048's guard and the
+  WB-005 scrubber refuse the sentinel, or any password-shaped value, in fixture files, so tests plant the sentinel in
+  memory):
   `cloud-service-create.provisioning.json`, `cloud-service-get.provisioning.json`, `cloud-service-profile-list.json`,
   `cloud-service-profile-list.empty.json`, `errors/http-4xx.stderr`, `errors/timeout.stderr`.
 - Scenarios (new): `cloud-create-ok`, `cloud-create-profiles`, `cloud-create-4xx`, `cloud-create-timeout`,
@@ -158,3 +161,36 @@ still teaches the CLI.
 - The shared `secret_reveal` widget is wanted by WB-015, WB-019 and WB-020. WB-019 and WB-020 depend on this
   issue; WB-015 does not, so whichever of WB-015 and this issue lands first creates it and the other adopts it.
 - Check Rune for a clipboard write from a handler (the README documents `tx.read_clipboard`).
+
+## As built
+
+- Dialog keys: Rune's `Dialog` keys itself `<key>-dialog`, so the wizard's body is `cloud_create/wizard` (dialog
+  `cloud_create-dialog`) and the password dialog's body is `secret_reveal` (dialog `secret_reveal-dialog`).
+- The shared widget is `widgets/secret_reveal.rs` (`SecretReveal::new`, `poll`, `overlay(r, access, vcx)`, plus
+  `cloud_username`); `widgets/mod.rs` and one `mod widgets;` line in `main.rs` hold it.
+- The job's "done" toast replaces WB-010's generic one (same `job-<id>` key) with "<name> is running" and "Open
+  service" (`cloud.open-created`); the wizard steps the job runner itself while its job runs so the toast lands in the
+  same frame.
+- The folder also has `review.rs` (Review and the footer), `rows.rs` (Network and Options) and `tests.rs`, to keep
+  files under 800 lines.
+- Extra fixtures: `cloud-service-get.analytics-staging-running.json`, `cloud-service-list.created-provisioning.json`,
+  `cloud-service-list.created-running.json`. Extra scenes: `cloud-create-size-profiles`, `cloud-create-creating`,
+  `cloud-create-error`, `cloud-create-uncertain`.
+- Not added: a "+" on the org section header (WB-017's `cloud_services/sidebar.rs`); the empty-org row already runs
+  `cloud.create`.
+
+## Log
+
+
+- 2026-11-06 — merged. Landed: `features/cloud_create/` — a six-step wizard (Basics, Size, Idle, Network, Options,
+  Review) with inline validation; `create_args(&form)` is the one pure argv source for the preview and the run;
+  region combobox by provider; instance profiles from `cloud service profile list`; "Anywhere" needs an
+  acknowledgement. Create runs as a mutating call (120 s), adds and selects the service, opens the password dialog
+  and follows it with a WB-010 job until running; envelopes return to Review with the form kept; timeout/transport
+  failures say "may have been accepted" and need a refresh before Create comes back; OAuth sessions get a banner
+  and no Create. The shared `widgets/secret_reveal.rs` (masked until Reveal, Redactor-registered, history-excluded
+  copy cleared after 60 s, Save to keychain) is ready for WB-019/020. 11 scenes, 5 scenarios, `ServiceCreated`
+  model. Doc drift fixed here and in 03-chctl-contract: `cloud service create` has no `--dotenv` on 0.5.1, so the
+  "write the password to a file" mode and its criterion are dropped (a candidate chctl gap, not filed); fixtures
+  use `<redacted>` with the sentinel swapped in by tests; "Anywhere" sends no `--ip-allow`. Left: the "+" on the org
+  header (WB-017's sidebar) and the Fleet entry point (WB-023). Verifier passed round 1.

@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "timeout",
+    "message": "HTTP request timed out"
+  }
+}
