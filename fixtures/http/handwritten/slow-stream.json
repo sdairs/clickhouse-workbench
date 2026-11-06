@@ -1,0 +1,51 @@
+{
+  "server_version": "handwritten",
+  "case": "slow-stream",
+  "note": "A 24.10-style stream (no in-band progress): one row now, then one every 400 ms for 1.6 s, then a clean end.",
+  "request": {
+    "sql_regex": "sleepEachRow\\(0\\.4\\)"
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "Content-Type",
+        "text/plain; charset=UTF-8"
+      ],
+      [
+        "X-ClickHouse-Query-Id",
+        "00000000-0000-4000-8000-000000000000"
+      ],
+      [
+        "X-ClickHouse-Format",
+        "JSONCompactEachRowWithNamesAndTypes"
+      ],
+      [
+        "X-ClickHouse-Timezone",
+        "UTC"
+      ]
+    ],
+    "chunks": [
+      {
+        "delay_ms": 0,
+        "body": "[\"n\"]\n[\"UInt64\"]\n[0]\n"
+      },
+      {
+        "delay_ms": 400,
+        "body": "[1]\n"
+      },
+      {
+        "delay_ms": 400,
+        "body": "[2]\n"
+      },
+      {
+        "delay_ms": 400,
+        "body": "[3]\n"
+      },
+      {
+        "delay_ms": 400,
+        "body": "[4]\n"
+      }
+    ]
+  }
+}

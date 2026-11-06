@@ -166,6 +166,8 @@ pub fn set_target(s: &mut AppState, id: TabId, target: TargetId) {
     if t.target.as_ref() == Some(&target) {
         return;
     }
+    super::cancel::request(s, id);
+    let t = s.query.tab_mut(id);
     t.target = Some(target);
     t.database = db;
     t.session = wb_query::session::Session::new();

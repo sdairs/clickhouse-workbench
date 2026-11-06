@@ -1,0 +1,54 @@
+{
+  "server_version": "handwritten",
+  "case": "withprogress-slow",
+  "note": "In-band progress (26.9 shape: string counters, read_rows/read_bytes/total_rows_to_read/elapsed_ns) four times, 100 ms apart, before the one data row; no X-ClickHouse-Progress headers.",
+  "request": {
+    "sql": "SELECT sum(number) AS s FROM numbers_mt(750000000)",
+    "params": {
+      "default_format": "JSONCompactEachRowWithProgress"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "Content-Type",
+        "text/plain; charset=UTF-8"
+      ],
+      [
+        "X-ClickHouse-Query-Id",
+        "00000000-0000-4000-8000-000000000000"
+      ],
+      [
+        "X-ClickHouse-Format",
+        "JSONCompactEachRowWithProgress"
+      ],
+      [
+        "X-ClickHouse-Timezone",
+        "UTC"
+      ]
+    ],
+    "chunks": [
+      {
+        "delay_ms": 100,
+        "body": "{\"progress\":{\"read_rows\":\"78643200\",\"read_bytes\":\"629145600\",\"total_rows_to_read\":\"750000000\",\"elapsed_ns\":\"1050000000\"}}\n"
+      },
+      {
+        "delay_ms": 100,
+        "body": "{\"progress\":{\"read_rows\":\"157286400\",\"read_bytes\":\"1258291200\",\"total_rows_to_read\":\"750000000\",\"elapsed_ns\":\"2110000000\"}}\n"
+      },
+      {
+        "delay_ms": 100,
+        "body": "{\"progress\":{\"read_rows\":\"232783872\",\"read_bytes\":\"1862270976\",\"total_rows_to_read\":\"750000000\",\"elapsed_ns\":\"3150000000\"}}\n"
+      },
+      {
+        "delay_ms": 100,
+        "body": "{\"progress\":{\"read_rows\":\"310378496\",\"read_bytes\":\"2483027968\",\"total_rows_to_read\":\"750000000\",\"elapsed_ns\":\"4200000000\"}}\n"
+      },
+      {
+        "delay_ms": 50,
+        "body": "{\"meta\":[{\"name\":\"s\",\"type\":\"UInt64\"}]}\n{\"row\":[\"117703125108906496\"]}\n"
+      }
+    ]
+  }
+}

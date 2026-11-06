@@ -231,12 +231,22 @@ pub fn start_plan(
     t.results.active = 0;
     let mut session = std::mem::take(&mut t.session);
     let run_target = target.clone();
+    // WB-027: the status line's live handles and the ⌘. switch.
+    let (cancel_tx, mut cancel_rx) = tokio::sync::watch::channel(false);
+    t.status.cancel = Some(cancel_tx);
+    t.status.cancelling = false;
+    let live = t.status.live.clone();
+    let cluster = matches!(target.location, Location::Cloud { .. });
     let task = handle.spawn(async move {
         // One wake per message: an idle window stays idle and each landed event runs `poll` once.
-        let send = |m: Msg| {
+        // A message sent without a wake lands with the next one.
+        let emit = |m: Msg, w: bool| {
             let _ = sender.send(m);
-            wake();
+            if w {
+                wake();
+            }
         };
+        let send = |m: Msg| emit(m, true);
         let resolved = match resolver(&run_target) {
             Ok(r) => r,
             Err(e) => {
@@ -272,34 +282,18 @@ pub fn start_plan(
                 index,
                 query_id: q.query_id.clone(),
             });
-            let mut ok = false;
-            match session.run(transport.as_ref(), q).await {
-                Ok(mut stream) => {
-                    while let Some(ev) = stream.next().await {
-                        let end = match &ev {
-                            QueryEvent::Finished(_) | QueryEvent::Capped { .. } => Some(true),
-                            QueryEvent::Failed(_) => Some(false),
-                            _ => None,
-                        };
-                        send(Msg::Event {
-                            tab,
-                            run: run_id,
-                            index,
-                            ev,
-                        });
-                        if let Some(o) = end {
-                            ok = o;
-                            break;
-                        }
-                    }
-                }
-                Err(e) => send(Msg::Event {
-                    tab,
-                    run: run_id,
-                    index,
-                    ev: QueryEvent::Failed(e),
-                }),
-            }
+            let cx = super::cancel::StatementCtx {
+                tab,
+                run: run_id,
+                index,
+                transport: &transport,
+                cluster,
+                live: &live,
+                writes: p.kind.writes(),
+            };
+            let ran =
+                super::cancel::run_statement(&mut session, q, cx, &mut cancel_rx, &emit).await;
+            let ok = ran == super::cancel::Ran::Ok;
             if let Some(SessionNotice::Renewed {
                 replayed,
                 temporary_tables_lost,
@@ -325,7 +319,7 @@ pub fn start_plan(
                     tpl.database = Some(db);
                 }
             }
-            if !ok && !keep_going {
+            if ran == super::cancel::Ran::Stopped || (!ok && !keep_going) {
                 break;
             }
         }
@@ -468,6 +462,7 @@ pub fn land(s: &mut AppState) -> bool {
                     && t.run.as_ref().is_some_and(|r| r.id == run)
                 {
                     let r = t.run.take();
+                    super::cancel::run_over(&mut t.status);
                     // A target change during the run started a new session; keep that one.
                     if let (Some(session), Some(r)) = (session, r)
                         && t.target.as_ref() == Some(&r.target)
@@ -478,6 +473,7 @@ pub fn land(s: &mut AppState) -> bool {
                     t.results.entries.retain(|e| e.state != EntryState::Queued);
                 }
             }
+            Msg::Status(m) => super::status::land(s, m),
             Msg::Databases { target, result } => {
                 use super::state::DbList;
                 s.query.databases.insert(
@@ -712,7 +708,10 @@ pub fn abandon(s: &mut AppState, tab: TabId) {
     let Some(mut r) = t.run.take() else {
         return;
     };
-    if let Some(task) = r.task.take() {
+    // A worker that can still kill its query cancels first and finishes on its own.
+    if let Some(task) = r.task.take()
+        && !super::cancel::stop_detached(&mut t.status)
+    {
         task.abort();
     }
     let file = t.file.as_ref().map(|f| f.path.clone());

@@ -44,8 +44,11 @@ moving and how far along it is, and a mistaken query must be stoppable without g
   with a thin bar under the line. Elapsed is the client wall clock (server `elapsed_ns` is used for the final line).
   Rows: `999`, `12.3k`, `1.2M`, `3.4B`; bytes binary `KiB/MiB/GiB/TiB` with one decimal; elapsed `0.041 s`,
   `3.4 s`, `1:02.3`. Before the first byte: `⟳ connecting…`, or `⟳ waking <service>…` for an `Idle` Cloud target.
-- **Rendering without re-running the view.** The timer and the four counters are `rune::LiveText` handles
-  (placeholder `00:00.0` / `000.0M` sizes the boxes, `TextStyle` with `'tnum' 1`); a Tokio interval task (100 ms)
+- **Rendering without re-running the view.** The timer and the counters are `rune::LiveText` handles
+  (placeholders as wide as each box's widest value, e.g. `00.0 s` / `00.0M rows read`, size the boxes,
+  `TextStyle` with `'tnum' 1`; the `(41%)`, memory and a past-ten-minutes clock each add or widen a box once,
+  the only progress-driven view run). Where the line is wider than the pane left of Cancel it drops memory,
+  then bytes, never the result rows; a Tokio interval task (100 ms)
   sets the elapsed text and the forwarding task sets counters on each progress event. The bar fill is a
   `Live<[f32; 4]>` bound with `.live_rect`. The view re-runs only on state transitions (start, first rows,
   finish, cancel), so a 10-minute query costs no commits for its progress.
@@ -56,13 +59,13 @@ moving and how far along it is, and a mistaken query must be stoppable without g
   `· <written_rows> written`. Errors: `✕ Code 60 UNKNOWN_TABLE · after 1.2 s`
   (+ `· 40 000 rows received` when mid-stream). Capped: `✓ 100 000 rows (capped) · …`. WB-031 may later replace the
   numbers with `system.query_log` values; the line then drops its `~`.
-- **Cancel.** ⌘. or the Cancel button (replaces Run while running) → `RunState::Cancelling` and the line shows
-  `◌ cancelling…`:
+- **Cancel.** ⌘. or the Cancel button (at the status line's right end, as the UI wireframe shows; the header's
+  Run stays, disabled, while running) → the tab's cancel switch flips and the line shows `◌ cancelling…`:
   1. `HttpDirect`: drop the response stream (the request carried `cancel_http_readonly_queries_on_client_close=1`,
      so a SELECT stops server-side), then on a fresh sessionless connection
      `KILL QUERY WHERE query_id = {qid:String} ASYNC` (`ON CLUSTER default` for Cloud), without `readonly`
      (read-only users may kill their own queries). Then poll `system.processes` for the id every 250 ms up to 5 s.
-     Gone → `Cancelled`. Still there → `StillRunning` ("Cancel requested; the server is still stopping it", with
+     Gone → `Cancelled`. Still there → `StillRunning` ("Cancel requested; the server is still stopping", with
      Retry and `KILL … SYNC`). The stream finished before the kill landed → `FinishedFirst` (results kept, line
      says "finished before cancel"). KILL refused (497 ACCESS_DENIED) → error with the code.
   2. `ChctlQueryApi`: drop the `LineStream` (WB-004 kills the child) → `Abandoned`: "Stopped waiting. The Cloud
@@ -91,7 +94,7 @@ pub enum CancelOutcome { Cancelled, FinishedFirst, StillRunning, Abandoned, Fail
 pub async fn cancel_http(t: &dyn QueryTransport, query_id: &str, cluster: bool, wait: Duration) -> CancelOutcome;
 // wb-app/src/features/query/status.rs
 pub struct StatusLive { pub elapsed: rune::LiveText, pub rows: rune::LiveText, pub bytes: rune::LiveText,
-    pub mem: rune::LiveText, pub result: rune::LiveText, pub bar: rune::Live<[f32; 4]> }
+    pub pct: rune::LiveText, pub mem: rune::LiveText, pub result: rune::LiveText, pub bar: rune::Live<[f32; 4]> }
 pub fn fmt_rows(n: u64) -> String; pub fn fmt_bytes(n: u64) -> String; pub fn fmt_elapsed(d: Duration) -> String;
 ```
 
@@ -119,7 +122,8 @@ Keys: `query/status`, `query/status/elapsed`, `query/status/rows`, `query/status
       `send_progress_in_http_headers` and the cassettes carry no `X-ClickHouse-Progress` headers.
 - [ ] Integration (`slow-stream` + `processes-poll`): the poller issues the `system.processes` query with the
       run's `query_id`, at most every 500 ms, and stops when the stream ends.
-- [ ] Integration: `cancel_http` on a hung stream sends `KILL QUERY WHERE query_id = '<id>' ASYNC` sessionless
+- [ ] Integration: `cancel_http` on a hung stream sends `KILL QUERY WHERE query_id = {qid:String} ASYNC` (the id as
+      `param_qid`, like every app query) sessionless
       and returns `Cancelled` once the fake's processes cassette goes empty; `FinishedFirst` when the stream
       completes first; `StillRunning` after the wait when the process row stays.
 - [ ] `rune::Runtime` test: during a 10 s fake stream with progress, the view commits fewer than 10 times
@@ -135,9 +139,15 @@ Keys: `query/status`, `query/status/elapsed`, `query/status/rows`, `query/status
 ## Files
 
 - Owns `wb-query/src/cancel.rs`, the `RunStats`/`ProgressPoller` additions in `wb-query/src/progress.rs`,
-  `wb-query/tests/progress_cancel.rs`, `wb-app/src/features/query/{status,cancel}.rs`, `wb-app/tests/query_status.rs`.
-- Fixtures (new): `fixtures/http/*/withprogress-slow.json`, `processes-poll.json`, `processes-empty.json`,
-  `kill-query.json`, and a `query-api-hang` FakeChctl scenario.
+  `wb-query/tests/progress_cancel.rs`, `wb-app/src/features/query/{status,status_view,cancel,status_scenes,status_tests}.rs`
+  (`chwb` is a binary crate, so the `rune::Runtime` tests live beside the feature), `wb-app/tests/query_status.rs`
+  (`--tree` assertions on the scenes).
+- Hooks into WB-025/026 code (one line or a few each): a `status` field on `QueryTab` and `ResultEntry`,
+  `Msg::Status`, the status line in the query view, the run worker calling `cancel::run_statement` per statement,
+  `abandon` signalling cancel instead of aborting, and `set_target` cancelling first.
+- Fixtures (new, hand-written in `fixtures/http/handwritten/`): `withprogress-slow.json`, `slow-stream.json`,
+  `processes-poll.json`, `processes-empty.json`, `kill-query.json`, `kill-query-none.json`, `kill-query-denied.json`,
+  and the `fixtures/scenarios/query-api-hang.toml` FakeChctl scenario.
 - Registration points: `scenes.rs`, `actions.rs` (`query.cancel`).
 
 ## Notes

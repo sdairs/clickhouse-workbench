@@ -35,7 +35,7 @@ pub const ERRORING: &str = "SELECT 1;\nSELECT 1,\nFROM t AS 2 2;\n";
 pub const SYNTAX_ERROR: &str = "Code: 62. DB::Exception: Syntax error: failed at position 21 ('2') (line 2, col 11): 2 2. Expected one of: token, Comma, OpenBracket, OpenSquareBracket. (SYNTAX_ERROR) (version 26.9.1.1312 (official build))";
 
 /// The shell over the `m0-demo` inventory, with one query tab on `target` (by display name).
-fn behind(s: &mut AppState, target: &str, text: &str) -> TabId {
+pub(super) fn behind(s: &mut AppState, target: &str, text: &str) -> TabId {
     if let Err(e) = crate::services::prime(s, "m0-demo.toml", "/home/user/acme") {
         s.services.error = Some(format!("m0-demo: {e}"));
     }

@@ -9,6 +9,7 @@
 //! [`http::HttpDirect`], [`conn::ConnectionResolver`], [`session::Session`] and, behind feature
 //! `fake`, `FakeClickHouse`.
 
+pub mod cancel;
 pub mod catalog;
 pub mod chctl;
 pub mod conn;
