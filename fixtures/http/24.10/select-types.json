@@ -1,0 +1,54 @@
+{
+  "server_version": "24.10.4.191",
+  "case": "select-types",
+  "note": "Every common type; 24.10 quotes 64-bit ints by default, 26.9 does not.",
+  "request": {
+    "sql": "SELECT\n  toUInt64(18446744073709551615) AS u64,\n  toInt64(-9223372036854775808) AS i64,\n  toUInt128('340282366920938463463374607431768211455') AS u128,\n  toInt256('-57896044618658097711785492504343953926634992332820282019728792003956564819968') AS i256,\n  toDecimal128('-1234567890123456789012345678901234567.8', 1) AS d38,\n  toDecimal64(1.5, 3) AS d64,\n  toDecimal256('1.25', 2) AS d256,\n  nan AS f_nan, inf AS f_inf, -inf AS f_ninf, toFloat32(0.1) AS f32,\n  CAST(NULL AS Nullable(Float64)) AS f_null,\n  true AS b,\n  toFixedString('ab', 3) AS fs,\n  'é\"\\\\x' AS s,\n  toLowCardinality('lc') AS lc,\n  toDate('2024-02-29') AS d, toDate32('1900-01-01') AS d32,\n  toDateTime('2024-01-02 03:04:05', 'UTC') AS dt,\n  toDateTime64('2024-01-02 03:04:05.123', 3, 'Europe/Berlin') AS dt64,\n  toUUID('61f0c404-5cb3-11e7-907b-a6006ad3dba0') AS uuid,\n  toIPv4('10.0.0.1') AS ip4, toIPv6('::1') AS ip6,\n  CAST('b', 'Enum8(\\'a\\' = 1, \\'b\\' = 2, \\'it\\\\\\'s\\' = 3)') AS e8,\n  [1, 2, 3] AS arr,\n  map('k', 1) AS m,\n  CAST((1, 'x'), 'Tuple(a UInt8, b String)') AS nt,\n  (1, 'y') AS t,\n  CAST(NULL AS Nullable(String)) AS ns,\n  toNullable(42) AS ni",
+    "params": {
+      "cancel_http_readonly_queries_on_client_close": "1",
+      "date_time_output_format": "simple",
+      "default_format": "JSONCompactEachRowWithNamesAndTypes",
+      "output_format_decimal_trailing_zeros": "1",
+      "output_format_json_named_tuples_as_objects": "1",
+      "output_format_json_quote_denormals": "1",
+      "output_format_json_validate_utf8": "1",
+      "query_id": "00000000-0000-4000-8000-000000000001",
+      "session_timezone": "UTC"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "Content-Type",
+        "text/plain; charset=UTF-8"
+      ],
+      [
+        "X-ClickHouse-Query-Id",
+        "00000000-0000-4000-8000-000000000001"
+      ],
+      [
+        "X-ClickHouse-Format",
+        "JSONCompactEachRowWithNamesAndTypes"
+      ],
+      [
+        "X-ClickHouse-Timezone",
+        "UTC"
+      ],
+      [
+        "X-ClickHouse-Summary",
+        "{\"read_rows\":\"1\",\"read_bytes\":\"1\",\"written_rows\":\"0\",\"written_bytes\":\"0\",\"total_rows_to_read\":\"1\",\"result_rows\":\"0\",\"result_bytes\":\"0\",\"elapsed_ns\":\"1203875\"}"
+      ]
+    ],
+    "chunks": [
+      {
+        "delay_ms": 0,
+        "body": "[\"u64\", \"i64\", \"u128\", \"i256\", \"d38\", \"d64\", \"d256\", \"f_nan\", \"f_inf\", \"f_ninf\", \"f32\", \"f_null\", \"b\", \"fs\", \"s\", \"lc\", \"d\", \"d32\", \"dt\", \"dt64\", \"uuid\", \"ip4\", \"ip6\", \"e8\", \"arr\", \"m\", \"nt\", \"t\", \"ns\", \"ni\"]\n[\"UInt64\", \"Int64\", \"UInt128\", \"Int256\", \"Decimal(38, 1)\", \"Decimal(18, 3)\", \"Decimal(76, 2)\", \"Float64\", \"Float64\", \"Float64\", \"Float32\", \"Nullable(Float64)\", \"Bool\", \"FixedString(3)\", \"String\", \"LowCardinality(String)\", \"Date\", \"Date32\", \"DateTime('UTC')\", \"DateTime64(3, 'Europe\\/Berlin')\", \"UUID\", \"IPv4\", \"IPv6\", \"Enum8('a' = 1, 'b' = 2, 'it\\\\'s' = 3)\", \"Array(UInt8)\", \"Map(String, UInt8)\", \"Tuple(a UInt8, b String)\", \"Tuple(UInt8, String)\", \"Nullable(String)\", \"Nullable(UInt8)\"]\n"
+      },
+      {
+        "delay_ms": 0,
+        "body": "[\"18446744073709551615\", \"-9223372036854775808\", \"340282366920938463463374607431768211455\", \"-57896044618658097711785492504343953926634992332820282019728792003956564819968\", -1234567890123456789012345678901234567.8, 1.500, 1.25, \"nan\", \"inf\", \"-inf\", 0.1, null, true, \"ab\\u0000\", \"é\\\"\\\\x\", \"lc\", \"2024-02-29\", \"1900-01-01\", \"2024-01-02 03:04:05\", \"2024-01-02 03:04:05.123\", \"61f0c404-5cb3-11e7-907b-a6006ad3dba0\", \"10.0.0.1\", \"::1\", \"b\", [1,2,3], {\"k\":1}, {\"a\":1,\"b\":\"x\"}, [1,\"y\"], null, 42]\n"
+      }
+    ]
+  }
+}
