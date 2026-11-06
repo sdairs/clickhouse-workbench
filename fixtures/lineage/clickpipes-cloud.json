@@ -192,7 +192,7 @@
         "objectStorage": {
           "type": "s3",
           "format": "JSONEachRow",
-          "url": "https://wb-bucket.s3.invalid/landing/*.json?X-Amz-Credential=AKIAFAKEFAKEFAKEFAKE",
+          "url": "https://wb-bucket.s3.invalid/landing/*.json?X-Amz-Credential=AKIAFAKEFAKEFAKE",
           "authentication": "FAKE-AUTH-IAM-USER",
           "iamRole": "arn:aws:iam::000000000000:role/fake-clickpipes",
           "isContinuous": true

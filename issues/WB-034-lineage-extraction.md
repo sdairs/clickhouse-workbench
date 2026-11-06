@@ -277,3 +277,7 @@ resolving `Distributed` clusters to remote targets (WB-036).
   linear-scaling regression test (4× input < 10× time). Doc fixes: `NOSIGN` on the seed's `s3()` (ACCESS_DENIED on 26.9
   without it), more external id prefixes, captured server facts in Notes. The first attempt was stopped by the
   worktree write hook; rerun reused its captures. Left: the view (WB-035).
+- 2026-11-06 — post-merge fix: the full check failed because WB-005's fixture leak check (merged after this issue was
+  verified) flags `AKIA[0-9A-Z]{16}`, and `clickpipes-cloud.json` had a 16-character fake key in an S3 URL to test
+  credential stripping. Shortened it to `AKIAFAKEFAKEFAKE`, which lineage still strips (`AKIA` + 12 or more) and the
+  leak check ignores.
