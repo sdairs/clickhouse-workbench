@@ -4590,6 +4590,7 @@ dependencies = [
 name = "wb-app"
 version = "0.0.1"
 dependencies = [
+ "async-trait",
  "log",
  "rune",
  "rune-kit",

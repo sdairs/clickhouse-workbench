@@ -13,6 +13,7 @@ pub mod demo;
 pub mod env_tags;
 pub mod jobs;
 pub mod palette;
+pub mod query;
 
 #[rustfmt::skip]
 pub static FEATURES: &[&Feature] = &[
@@ -20,6 +21,7 @@ pub static FEATURES: &[&Feature] = &[
     &env_tags::FEATURE,
     &jobs::FEATURE,
     &palette::FEATURE,
+    &query::FEATURE,
     &crate::persist::FEATURE,
     &crate::services::FEATURE,
 ];

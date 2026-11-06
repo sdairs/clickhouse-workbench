@@ -12,6 +12,7 @@ pub struct AppState {
     pub inventory: wb_core::Inventory,
     pub jobs: crate::features::jobs::State,
     pub palette: crate::features::palette::PaletteState,
+    pub query: crate::features::query::QueryFeatureState,
     pub services: crate::services::Services,
     pub shell: crate::shell::ShellState,
     pub store: crate::persist::Persist,

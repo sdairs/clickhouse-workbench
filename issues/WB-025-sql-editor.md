@@ -37,7 +37,9 @@ their time. Running exactly the statement under the cursor, and seeing where it 
   is replaced by the fix ("Start server", "Wake", "Add password…").
   A Cloud target without a password shows a "Query API" chip with a tooltip: no progress, no settings, cancel
   may not stop the statement. The prod frame and read-only chip come from WB-049 via the slot `prod_frame(…)`.
-- **Editor.** `TextArea::new(&tab.edit)` in the mono family (`Family::Mono`), no wrapping where Rune allows it,
+- **Editor.** `TextArea::new(&tab.edit)` in the mono family (`Family::Mono`), no wrapping where Rune allows it
+  (at 781e2b6d `TextArea` has no text-style option and multi-line fields always wrap, so the editor is Rune's
+  `text_input` in `k.ty.mono` with the same caret, selection and focus outline),
   `.on_edit(..)`, `.on_key(..)`, `.on_change(..)`, `.decorations(spans)`. Spans = highlight + error mark +
   current-statement tint. Tab inserts two spaces (⇧Tab outdents the selected lines); ⌘/ toggles `-- ` on
   selected lines; Return keeps the line's indent. Status bar under the editor: `Ln 12, Col 5`, statement
@@ -47,8 +49,8 @@ their time. Running exactly the statement under the cursor, and seeing where it 
   `rune_kit::syntax::Syntax` kinds (Keyword, String, Number, Comment, Type for `Nullable(…)`-style type names
   after `::`/`CAST … AS`, Function for an identifier followed by `(`, Property for `{p:Type}`, Punctuation).
   Wrap it in `rune_kit::syntax::Highlighter::new(f).key("clickhouse-sql")` so output is cached per text, and
-  turn ranges into spans with `SyntaxTheme::from_kit(&k).spans(&ranges, 0)`. Highlight at most the first
-  256 KiB; beyond that the text draws plain.
+  turn ranges into spans with `SyntaxTheme::from_kit(&k).spans(&ranges, 0)`. Rune's `Highlighter` colours a
+  text's first 32 KiB (cut at a line end); beyond that the text draws plain.
 - **What runs** (`run::plan(text, selection, caret, mode) -> Vec<PlannedStatement>`):
 
   | Key | Selection empty | Selection non-empty |
@@ -163,7 +165,8 @@ prod read-only policy and write detection (WB-049; this issue only calls its pol
 ## Files
 
 - Owns `wb-app/src/features/query/{mod,state,editor,highlight,run,files,target_chip,side_pane}.rs` and
-  `wb-app/tests/query_editor.rs`; creates and owns the registration point `features/query/side_panes.rs` (empty
+  `wb-app/tests/query_editor.rs` (`--tree` checks; `chwb` is a binary crate, so the `rune::Runtime` tests live in
+  `features/query/tests.rs`); creates and owns the registration point `features/query/side_panes.rs` (empty
   `SIDE_PANES` list; WB-028 and WB-029 register).
   `highlight.rs` exposes `pub fn spans(text: &str, k: &Kit) -> Vec<Span>` for read-only SQL elsewhere (DDL views).
 - Registration points: `features/mod.rs` (`mod query;` + `&query::FEATURE`), `actions.rs` (the action ids
