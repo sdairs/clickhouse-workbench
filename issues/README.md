@@ -107,6 +107,7 @@ Small fixes from the post-wave snapshot reviews, built in the next wave like any
 | [FU-04](FU-04-waves3-4-visual-consistency.md) | Visual consistency after waves 3–4 (yellow badges, status words, empty states, command cards) | wb-app | S | FU-01, 008, 010, 011, 014, 016, 022, 025 | done |
 | [FU-05](FU-05-wave5-visual-consistency.md) | Layout and visual consistency after wave 5 (query column overflow, lineage headers/fit, shared rows) | wb-app | S | 012, 026, 029, 035, 042, 044, FU-04 | done |
 | [FU-06](FU-06-wave5-integration-seams.md) | Wire the wave-5 seams together (Cloud collapse state, schema pane loading, bridge result/lineage tools) | wb-app | S | 007, 017, 026, 029, 035, 044 | todo |
+| [FU-07](FU-07-wave6-integration-seams.md) | Wire the wave-6 seams together (unknown job outcomes, `jobs.recheck`, query parameters, query/mod.rs seams) | wb-core, wb-app | S | 010, 019, 025, 027, 028 | todo |
 
 ## clickhousectl gaps
 

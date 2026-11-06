@@ -1,0 +1,37 @@
+# FU-07 — Wire the wave-6 seams together
+
+| Milestone | Crate(s) | Size | Depends on | Blocks |
+| --- | --- | --- | --- | --- |
+| M2 | wb-core, wb-app | S | WB-010, WB-019, WB-025, WB-027, WB-028 | — |
+
+## Summary
+
+Seams left by parallel builders in wave 6. Behaviour these issues already specify; nothing new.
+
+## Fixes
+
+1. **Unknown outcomes in the Jobs dock.** WB-010's runner turns chctl's own `timeout`/`transport` error envelope
+   (exit 1) into `Failed { maybe_applied }`, so the Jobs dock row shows ✕ while WB-019's inspector shows
+   "Unknown — re-check". Map those two envelope codes to the job's `Unknown` outcome in wb-core, so the dock, the
+   toast and WB-019 agree. Unit test on the mapping; Runtime test on the `cloud-start-timeout` scenario that the dock
+   row shows the unknown state, not ✕.
+2. **`jobs.recheck` is registered.** The toast for an unknown job offers `jobs.recheck`, which no feature registers
+   (left from FU-02). Register it (re-check runs the job's one read-only `get`, as WB-019's Re-check does) and test
+   that the toast button runs it.
+3. **Query parameters reach the server.** WB-028 ships the parameters bar and `history::params::values` but WB-025's
+   `run.rs` doesn't use them. Send each value as `param_<name>` on `HttpDirect`, and disable Run on the Query API
+   route while the statement has parameters (reason: "Parameters need a direct connection"). FakeClickHouse test
+   that the request carries `param_<name>`; Runtime test that Run is disabled on a Query API tab with parameters.
+4. **WB-028's two seams in `features/query/mod.rs`.** The tab title goes through `history::saved::title` and the
+   params bar sits above the editor, as one-line calls in WB-025's file. Leave them, but add a line to the
+   `query/mod.rs` header saying who owns each, so later builders don't remove them.
+
+## Acceptance criteria
+
+- [ ] Each fix done with the check named in it.
+- [ ] `scripts/check.sh` green; affected scenes render as before or better (`--snap` review).
+
+## Files
+
+`wb-core` jobs/runner outcome mapping, `features/jobs/`, `features/cloud_lifecycle/` (only if the mapping changes its
+handling), `features/query/{run,mod}.rs`, `features/history/params.rs`.
