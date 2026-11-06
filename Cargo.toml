@@ -24,6 +24,13 @@ wb-term = { path = "crates/wb-term" }
 
 # Copied from Rune: same codegen as release, without incremental, which can move frame timings.
 # Profiles only apply from the root workspace, so WB-052's benches need it here.
+# Keep debug builds small: many parallel worktrees share one disk. Line tables still give backtraces.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.perf]
 inherits = "release"
 opt-level = 3
