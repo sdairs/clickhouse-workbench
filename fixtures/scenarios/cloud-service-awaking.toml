@@ -1,0 +1,40 @@
+# WB-017: `staging` wakes while its page is open: `get` answers idle, awaking, awaking, then
+# running for good.
+name = "cloud-service-awaking"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "**"]
+stdout = "chctl/local-clickhouse-list.empty.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.api-key.json"
+
+[[rule]]
+argv = ["cloud", "org", "list", "--json"]
+stdout = "chctl/cloud-org-list.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+stdout = "chctl/cloud-service-list.mixed.json"
+
+[[rule]]
+argv = ["cloud", "service", "get", "00000000-0000-4000-8000-000000000007", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+sequence = [
+  { stdout = "chctl/cloud-service-get.staging-idle.json" },
+  { stdout = "chctl/cloud-service-get.awaking.json", times = 2 },
+  { stdout = "chctl/cloud-service-get.staging-running.json" },
+]
+
+[[rule]]
+argv = ["cloud", "service", "get", "00000000-0000-4000-8000-000000000005", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+stdout = "chctl/cloud-service-get.prod-eu.json"

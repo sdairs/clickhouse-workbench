@@ -42,6 +42,80 @@ pub struct Service {
     pub is_readonly: Option<bool>,
     #[serde(default)]
     pub endpoints: Vec<ServiceEndpoint>,
+    // WB-017: the Service page's Overview.
+    /// `vertical` or `horizontal` today; kept as a string.
+    #[serde(default)]
+    pub autoscaling_mode: Option<String>,
+    #[serde(default)]
+    pub current_scaling: Option<CurrentScaling>,
+    /// Shown only as "Scaling schedule set"; kept raw.
+    #[serde(default)]
+    pub scaling_schedule: Option<Value>,
+    #[serde(default)]
+    pub ip_access_list: Vec<IpAccessEntry>,
+    #[serde(default)]
+    pub private_endpoint_ids: Vec<String>,
+    #[serde(default)]
+    pub data_warehouse_id: Option<String>,
+    #[serde(default)]
+    pub is_primary: Option<bool>,
+    #[serde(default)]
+    pub release_channel: Option<String>,
+    /// RFC 3339, as the API sends it.
+    #[serde(default)]
+    pub created_at: Option<String>,
+    #[serde(default)]
+    pub byoc_id: Option<String>,
+    #[serde(default)]
+    pub has_transparent_data_encryption: Option<bool>,
+    #[serde(default)]
+    pub compliance_type: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<Tag>,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+/// `ipAccessList[]`: a CIDR (`0.0.0.0/0` is open to all) and what it is for.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct IpAccessEntry {
+    #[serde(default)]
+    pub source: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+/// `currentScaling`: what the service runs at now, when it differs from its settings.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CurrentScaling {
+    #[serde(default)]
+    pub effective_autoscaling_mode: Option<String>,
+    #[serde(default)]
+    pub effective_min_replicas: Option<i64>,
+    #[serde(default)]
+    pub effective_max_replicas: Option<i64>,
+    #[serde(default)]
+    pub effective_min_replica_memory_gb: Option<f64>,
+    #[serde(default)]
+    pub effective_max_replica_memory_gb: Option<f64>,
+    #[serde(default)]
+    pub effective_idle_scaling: Option<bool>,
+    #[serde(default)]
+    pub effective_idle_timeout_minutes: Option<f64>,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+/// `tags[]`: a Cloud resource tag. A tag with no `value` has an empty one.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Tag {
+    #[serde(default)]
+    pub key: String,
+    #[serde(default)]
+    pub value: String,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -182,7 +256,8 @@ mod tests {
         assert_eq!(a.endpoints[0].protocol, "nativesecure");
         assert_eq!(a.endpoints[1].port, 8443);
         assert_eq!(a.endpoints[1].username.as_deref(), Some("default"));
-        assert!(a.extra.contains_key("ipAccessList"));
+        assert_eq!(a.ip_access_list[0].source, "0.0.0.0/0");
+        assert!(!a.extra.contains_key("ipAccessList"));
         assert!(!a.extra.contains_key("tier"));
         assert_eq!(list[1].state, CloudState::Idle);
         assert_eq!(list[2].state, CloudState::Stopped);
@@ -198,6 +273,99 @@ mod tests {
         ] {
             assert_eq!(get(variant).state, state, "{variant}");
         }
+    }
+
+    #[test]
+    fn running_get_decodes_the_overview_fields() {
+        let s = get("running");
+        assert_eq!(s.ip_access_list.len(), 1);
+        assert_eq!(s.ip_access_list[0].source, "0.0.0.0/0");
+        assert_eq!(s.ip_access_list[0].description.as_deref(), Some("Anywhere"));
+        assert_eq!(s.created_at.as_deref(), Some("2026-01-01T00:00:00Z"));
+        assert_eq!(
+            (s.is_primary, s.release_channel.as_deref()),
+            (Some(true), Some("default"))
+        );
+        assert_eq!(
+            s.data_warehouse_id.as_deref(),
+            Some("00000000-0000-4000-8000-000000000004")
+        );
+        assert!(s.private_endpoint_ids.is_empty() && s.tags.is_empty());
+        for k in [
+            "ipAccessList",
+            "createdAt",
+            "isPrimary",
+            "tags",
+            "dataWarehouseId",
+        ] {
+            assert!(!s.extra.contains_key(k), "{k} is declared");
+        }
+    }
+
+    #[test]
+    fn prod_eu_get_decodes_every_added_field() {
+        let s = get("prod-eu");
+        assert_eq!(s.autoscaling_mode.as_deref(), Some("vertical"));
+        let cs = s.current_scaling.as_ref().expect("currentScaling");
+        assert_eq!(
+            (
+                cs.effective_min_replicas,
+                cs.effective_max_replica_memory_gb
+            ),
+            (Some(3), Some(32.0))
+        );
+        assert!(s.scaling_schedule.is_some());
+        assert_eq!(s.private_endpoint_ids.len(), 2);
+        assert_eq!(s.byoc_id, None);
+        assert_eq!(s.has_transparent_data_encryption, Some(true));
+        assert_eq!(s.compliance_type.as_deref(), Some("hipaa"));
+        let tags: Vec<_> = s
+            .tags
+            .iter()
+            .map(|t| (t.key.as_str(), t.value.as_str()))
+            .collect();
+        assert_eq!(tags, [("env", "prod"), ("team", "data")]);
+        let protos: Vec<_> = s.endpoints.iter().map(|e| e.protocol.as_str()).collect();
+        assert_eq!(protos, ["https", "nativesecure", "mysql"]);
+    }
+
+    #[test]
+    fn mixed_list_decodes_with_an_unknown_state_and_a_secondary() {
+        let list: Vec<Service> = crate::decode(include_str!(
+            "../../../../fixtures/chctl/cloud-service-list.mixed.json"
+        ))
+        .expect("decode");
+        let states: Vec<_> = list.iter().map(|s| s.state.as_str()).collect();
+        assert_eq!(
+            states,
+            [
+                "running",
+                "running",
+                "idle",
+                "stopped",
+                "provisioning",
+                "hibernating"
+            ]
+        );
+        assert_eq!(list[5].state, CloudState::Other("hibernating".into()));
+        let reader = &list[1];
+        assert_eq!(
+            (reader.is_primary, reader.is_readonly),
+            (Some(false), Some(true))
+        );
+        assert_eq!(reader.data_warehouse_id, list[0].data_warehouse_id);
+        let empty: Vec<Service> = crate::decode(include_str!(
+            "../../../../fixtures/chctl/cloud-service-list.empty.json"
+        ))
+        .expect("decode");
+        assert!(empty.is_empty());
+    }
+
+    #[test]
+    fn awaking_get_decodes() {
+        assert_eq!(get("awaking").state, CloudState::Awaking);
+        assert_eq!(get("staging-idle").state, CloudState::Idle);
+        assert_eq!(get("staging-running").state, CloudState::Running);
     }
 
     #[test]

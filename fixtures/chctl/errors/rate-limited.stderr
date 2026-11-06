@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "rate_limited",
+    "message": "API error (429 Too Many Requests): rate limit exceeded, retry later"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "transport",
+    "message": "HTTP request failed: connection reset"
+  }
+}

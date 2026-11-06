@@ -1,0 +1,8 @@
+{"events": [
+  {"t": 1.0, "type": "mark", "name": "idle"},
+  {"t": 2.0, "type": "tap", "key": "cloud_services/page/refresh"},
+  {"t": 3.0, "type": "mark", "name": "awaking"},
+  {"t": 8.5, "type": "mark", "name": "still-awaking"},
+  {"t": 13.0, "type": "mark", "name": "running"},
+  {"t": 13.5, "type": "mark", "name": "end"}
+]}

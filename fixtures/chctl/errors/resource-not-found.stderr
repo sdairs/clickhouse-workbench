@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "resource_not_found",
+    "message": "API error (404 Not Found): Service not found"
+  }
+}
