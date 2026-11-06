@@ -16,6 +16,7 @@ use wb_term::{Attrs, Cell, CursorShape, GridSnapshot, Rgb, RowSnapshot};
 
 use super::input;
 use super::metrics::{self, Metrics};
+use super::{SessionId, TermView, TerminalSession};
 use crate::feature::ViewCtx;
 use crate::state::AppState;
 use crate::theme::brand;
@@ -37,11 +38,15 @@ pub fn color(c: Rgb) -> Color {
     brand::srgb(((c.r as u32) << 16) | ((c.g as u32) << 8) | c.b as u32)
 }
 
-/// The dock item's view.
-pub fn view(s: &AppState, _id: &str, cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) -> El {
-    let Some(v) = s.terminal.view.as_ref() else {
-        return empty(s, vcx);
-    };
+/// A started session's grid: `terminal/view` with its rows, selection, find highlights, the
+/// ⌘-hover link and the cursor, and the exit line once the process has gone.
+pub fn view(
+    s: &AppState,
+    t: &TerminalSession,
+    v: &TermView,
+    cx: &mut Cx<AppState>,
+    vcx: &mut ViewCtx<'_>,
+) -> El {
     metrics::observe(cx.layout_size(metrics::PROBE_KEY).map(|s| s[0]));
     let m = metrics::current();
     let snap = &v.snap;
@@ -61,8 +66,14 @@ pub fn view(s: &AppState, _id: &str, cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_
             .map(|(i, r)| memo_row(i, r, snap, m)),
     );
     grid = grid.child(row_stack.absolute(0.0, 0.0));
+    if let Some(hl) = super::find::highlight_layer(&s.terminal.find, t.id, snap, m) {
+        grid = grid.child(hl);
+    }
     if let Some(sel) = selection_layer(snap, m) {
         grid = grid.child(sel);
+    }
+    if let Some(link) = super::links::hover_layer(&s.terminal.links, t.id, snap, m) {
+        grid = grid.child(link);
     }
     grid = grid.child(cursor(v, m));
     if let Some(p) = &v.preedit {
@@ -72,9 +83,9 @@ pub fn view(s: &AppState, _id: &str, cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_
     let mut body = col()
         .key("terminal/view")
         .role("textbox")
-        .label(v.title.clone().unwrap_or_else(|| "Terminal".to_owned()))
+        .label(t.title_text(&s.terminal.profiles))
         .w_full()
-        .h_full()
+        .grow(1.0)
         .min_h(0.0)
         .padding(PAD)
         .gap(6.0)
@@ -101,51 +112,14 @@ pub fn view(s: &AppState, _id: &str, cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_
         )
         .child(grid);
     if let Some(e) = &v.exit {
-        body = body.child(exited(e, vcx));
+        body = body.child(exited(t.id, e, vcx));
     }
     body
 }
 
-/// No session yet: what the terminal is, and a button that starts a login shell.
-fn empty(s: &AppState, vcx: &ViewCtx<'_>) -> El {
-    let k = vcx.th.kit;
-    let mut c = col()
-        .key("terminal/empty")
-        .w_full()
-        .h_full()
-        .center()
-        .gap(8.0)
-        .child(
-            text("No terminal session")
-                .font(k.ty.ui_medium)
-                .color(k.c.text_muted),
-        )
-        .child(
-            text("Run a shell or an agent harness next to your servers.")
-                .font(k.ty.small)
-                .color(k.c.text_faint),
-        )
-        .child(
-            Button::new("Start shell")
-                .variant(ButtonVariant::Neutral)
-                .control_size(ControlSize::Small)
-                .on_press(super::start_shell)
-                .build(k)
-                .key("terminal/start"),
-        );
-    if let Some(e) = &s.terminal.error {
-        c = c.child(
-            text(format!("Couldn't start the shell: {e}"))
-                .key("terminal/error")
-                .font(k.ty.small)
-                .color(k.c.danger.fg),
-        );
-    }
-    c
-}
-
-/// The line under the grid once the process exited; the grid stays readable above it.
-fn exited(e: &wb_term::ExitStatus, vcx: &ViewCtx<'_>) -> El {
+/// The line under the grid once the process exited, with Restart and Close; the grid stays
+/// readable above it.
+fn exited(id: SessionId, e: &wb_term::ExitStatus, vcx: &ViewCtx<'_>) -> El {
     let k = vcx.th.kit;
     let (glyph, msg, c) = if e.success() {
         ("✓", "Process exited".to_owned(), k.c.text_muted)
@@ -168,6 +142,23 @@ fn exited(e: &wb_term::ExitStatus, vcx: &ViewCtx<'_>) -> El {
                 .font(k.ty.small)
                 .color(k.c.text_muted)
                 .a11y_hidden(),
+        )
+        .child(el().w(6.0))
+        .child(
+            Button::new("Restart")
+                .variant(ButtonVariant::Ghost)
+                .control_size(ControlSize::Small)
+                .on_press(move |s: &mut AppState| super::dock::restart(s, id))
+                .build(k)
+                .key("terminal/exited/restart"),
+        )
+        .child(
+            Button::new("Close")
+                .variant(ButtonVariant::Ghost)
+                .control_size(ControlSize::Small)
+                .on_press(move |s: &mut AppState| super::close::close_now(s, id))
+                .build(k)
+                .key("terminal/exited/close"),
         )
 }
 
@@ -412,7 +403,7 @@ pub fn cursor_rect(snap: &GridSnapshot, m: Metrics, composing: bool) -> [f32; 4]
     }
 }
 
-fn cursor(v: &super::TermView, m: Metrics) -> El {
+fn cursor(v: &TermView, m: Metrics) -> El {
     let hollow = !v.focused || v.snap.cursor.shape == CursorShape::HollowBlock;
     let c = brand::PRIMARY_300;
     let mut e = el()

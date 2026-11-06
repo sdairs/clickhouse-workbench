@@ -1,74 +1,289 @@
-//! `terminal` (WB-041-B): the terminal view, a memoized cell grid over a `wb_term` session.
+//! `terminal` (WB-041-B, WB-042): the dock's terminal tabs, each a memoized cell grid over a
+//! `wb_term` session.
 //!
-//! One dock item, **Terminal**, shows one [`TermView`]: a [`TermSession`] (the VT backend the
-//! PTY reader thread feeds) plus the UI's copy of its viewport ([`GridSnapshot`]). WB-042 turns
-//! this into the dock's terminal tabs, profiles and persistence.
+//! The dock has one item, **Terminal**, which holds its own tab strip (`tabs`): one tab per
+//! [`TerminalSession`], a `+` for the default profile and a menu of [`profiles`]. Each session
+//! owns a [`TermView`] once started: a [`TermSession`] (the VT backend the PTY reader thread
+//! feeds) plus the UI's copy of its viewport ([`GridSnapshot`]).
 //!
-//! - `poll` takes the session's lock once per frame while the view is on screen, copies only
-//!   damaged rows and returns true only when a row, the selection, the scroll position or the
-//!   exit changed; a cursor that only moved updates its `Live` rect without a commit.
+//! - `dock::poll` takes the on-screen session's lock once per frame, copies only damaged rows
+//!   and returns true only when a row, the selection, the scroll position or the exit changed;
+//!   a cursor that only moved updates its `Live` rect without a commit. Sessions off screen are
+//!   looked at no more than twice a second while they have new output (the tab's activity dot,
+//!   bell badge and exit marker).
 //! - `grid_view` draws each viewport row as one `rune::memo` keyed `terminal/row/<n>` on the
 //!   row's version; the scrollback is never built.
 //! - `input` converts Rune keys, pointer and wheel events into `wb_term::input` and owns
-//!   selection and the clipboard.
+//!   selection and the clipboard; `links` (⌘-hover and ⌘-click), `find` (⌘F) and `close`
+//!   (confirming before a running process is terminated) sit on top.
+//! - `persist` keeps the tab list in `workspace.json`; restored tabs come back dormant.
 //!
-//! Element keys: `terminal/view`, `terminal/grid`, `terminal/row/<n>`, `terminal/cursor`,
-//! `terminal/selection`, `terminal/preedit`, `terminal/exited`, `terminal/empty`,
-//! `terminal/start`.
+//! Element keys: `terminal/tabs`, `terminal/tab/<session-id>`, `terminal/tab/<session-id>/close`,
+//! `terminal/tab/<session-id>/rename`, `terminal/new`, `terminal/new-menu`,
+//! `terminal/profile/<profile-id>`, `terminal/find`, `terminal/find/input`, `terminal/find/count`,
+//! `terminal/find/next`, `terminal/find/prev`, `terminal/find/highlights`, `terminal/close-dialog`,
+//! `terminal/dormant/<session-id>/start`, `terminal/link-hover`, `terminal/view`,
+//! `terminal/grid`, `terminal/row/<n>`, `terminal/cursor`, `terminal/selection`,
+//! `terminal/preedit`, `terminal/exited`, `terminal/empty`, `terminal/start`.
 
+pub mod close;
+pub mod dock;
+pub mod find;
 mod grid_view;
 mod input;
+pub mod links;
 pub mod metrics;
+pub mod persist;
+pub mod profiles;
 pub mod scenes;
+pub mod session;
+mod tabs;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_dock;
 
 use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rune::{Ime, Live, Tx, Waker};
+use rune::{Ime, Live, TextEdit, Tx, Waker};
 use wb_term::{
     BackendConfig, ExitStatus, GridSnapshot, Pty, Selection, SpawnSpec, TermEvent, TermSession,
     TermSize, alacritty, spawn_session,
 };
 
-use crate::feature::{DockItem, DockSpec, Feature};
+use crate::action::Action;
+use crate::feature::{DockSpec, Feature};
 use crate::state::AppState;
+
+pub use dock::new_session;
+#[cfg(test)]
+pub use dock::spawn_in_dock;
+pub use profiles::{ProfileKind, ProfileRegistry};
+pub use session::{SessionId, SessionState, TerminalSession};
 
 pub static FEATURE: Feature = Feature {
     id: "terminal",
     dock: Some(DockSpec {
-        items,
-        view: grid_view::view,
+        items: dock::items,
+        view: dock::view,
     }),
-    poll: Some(poll),
+    overlays: Some(dock::overlays),
+    poll: Some(dock::poll),
     ..Feature::NONE
 };
 
 /// The dock item id.
 pub const DOCK_ID: &str = "terminal";
 
-/// The feature's state: at most one terminal (WB-042 makes it a list of sessions).
+/// `terminal.new` (⌃⇧\`): a session of the default profile.
+pub static NEW: Action = Action {
+    id: "terminal.new",
+    title: "New terminal",
+    section: "Terminal",
+    keywords: &["shell", "tab", "session", "dock"],
+    shortcut: Some("ctrl+shift+`"),
+    run: |s, _| {
+        let p = s.terminal.profiles.default_id();
+        new_session(s, p);
+    },
+    ..Action::BASE
+};
+
+fn has_session(s: &AppState) -> Result<(), &'static str> {
+    s.terminal
+        .active_session()
+        .map(|_| ())
+        .ok_or("no terminal is open")
+}
+
+fn has_view(s: &AppState) -> Result<(), &'static str> {
+    s.terminal
+        .view()
+        .map(|_| ())
+        .ok_or("no terminal is running")
+}
+
+/// `terminal.close`: the active terminal tab (⌘W while a terminal has focus), confirming first
+/// when a process runs in it.
+pub static CLOSE: Action = Action {
+    id: "terminal.close",
+    title: "Close terminal",
+    section: "Terminal",
+    keywords: &["tab", "session", "terminate", "kill"],
+    enabled: has_session,
+    run: |s, _| {
+        if let Some(id) = s.terminal.active {
+            close::request_close(s, id);
+        }
+    },
+    ..Action::BASE
+};
+
+/// `terminal.find`: the find bar over the active terminal (⌘F while a terminal has focus).
+pub static FIND: Action = Action {
+    id: "terminal.find",
+    title: "Find in terminal",
+    section: "Terminal",
+    keywords: &["search", "scrollback", "grep"],
+    enabled: has_view,
+    run: |s, _| {
+        open_dock(s);
+        find::open(s);
+    },
+    ..Action::BASE
+};
+
+/// `terminal.clear`: the screen (⌘K's usual terminal meaning; ⌘K is the palette here).
+pub static CLEAR: Action = Action {
+    id: "terminal.clear",
+    title: "Clear terminal",
+    section: "Terminal",
+    keywords: &["reset", "screen"],
+    enabled: has_view,
+    run: |s, _| input::clear(s, false),
+    ..Action::BASE
+};
+
+/// `terminal.clear-scrollback`: the history only.
+pub static CLEAR_SCROLLBACK: Action = Action {
+    id: "terminal.clear-scrollback",
+    title: "Clear terminal scrollback",
+    section: "Terminal",
+    keywords: &["history", "buffer"],
+    enabled: has_view,
+    run: |s, _| input::clear(s, true),
+    ..Action::BASE
+};
+
+/// `terminal.quit`: quits, listing running sessions in one confirmation first. Rune's
+/// `on_close` can't veto a close, so ⌘Q and the close button terminate sessions without asking.
+pub static QUIT: Action = Action {
+    id: "terminal.quit",
+    title: "Quit Workbench",
+    section: "Terminal",
+    keywords: &["exit", "close", "terminate"],
+    run: close::request_quit,
+    ..Action::BASE
+};
+
+/// The feature's state: the sessions in tab order and everything around them.
 pub struct State {
-    pub view: Option<TermView>,
+    pub sessions: Vec<TerminalSession>,
+    /// The tab on screen.
+    pub active: Option<SessionId>,
+    pub profiles: ProfileRegistry,
     /// Option sends `ESC` + the key's base character (default on).
     pub option_as_meta: bool,
     /// History lines for new sessions (`BackendConfig::scrollback`).
     pub scrollback: usize,
-    /// Why the last "Start shell" failed.
-    pub error: Option<String>,
+    pub find: find::FindState,
+    pub links: links::LinkState,
+    pub confirm: Option<close::Confirm>,
+    /// The profile menu under `terminal/new-menu` is open.
+    pub menu_open: bool,
+    /// A tab being renamed and its field.
+    pub rename: Option<(SessionId, TextEdit)>,
+    /// A tab being dragged and how far.
+    pub tab_drag: Option<(SessionId, f32)>,
+    /// Moves when the tab list `workspace.json` keeps changes.
+    pub generation: u64,
+    saved: u64,
+    /// Tests and scenes: sessions start as empty replays, with no process.
+    pub dry_spawn: bool,
+    /// Files and `file://` links handed to the system's opener (tests read it; nothing opens
+    /// in tests or headless runs).
+    pub system_opens: Vec<PathBuf>,
+    /// When sessions off screen were last looked at.
+    bg_polled_at: f64,
 }
 
 impl Default for State {
     fn default() -> Self {
         State {
-            view: None,
+            sessions: Vec::new(),
+            active: None,
+            profiles: ProfileRegistry::default(),
             option_as_meta: true,
             scrollback: BackendConfig::DEFAULT_SCROLLBACK,
-            error: None,
+            find: find::FindState::default(),
+            links: links::LinkState::default(),
+            confirm: None,
+            menu_open: false,
+            rename: None,
+            tab_drag: None,
+            generation: 0,
+            saved: 0,
+            dry_spawn: false,
+            system_opens: Vec::new(),
+            bg_polled_at: f64::NEG_INFINITY,
         }
+    }
+}
+
+impl State {
+    pub fn index_of(&self, id: SessionId) -> Option<usize> {
+        self.sessions.iter().position(|t| t.id == id)
+    }
+
+    pub fn session(&self, id: SessionId) -> Option<&TerminalSession> {
+        self.sessions.iter().find(|t| t.id == id)
+    }
+
+    pub fn session_mut(&mut self, id: SessionId) -> Option<&mut TerminalSession> {
+        self.sessions.iter_mut().find(|t| t.id == id)
+    }
+
+    pub fn active_session(&self) -> Option<&TerminalSession> {
+        self.active.and_then(|id| self.session(id))
+    }
+
+    pub fn active_session_mut(&mut self) -> Option<&mut TerminalSession> {
+        let id = self.active?;
+        self.session_mut(id)
+    }
+
+    /// The active session's view.
+    pub fn view(&self) -> Option<&TermView> {
+        self.active_session().and_then(|t| t.view.as_ref())
+    }
+
+    pub fn view_mut(&mut self) -> Option<&mut TermView> {
+        self.active_session_mut().and_then(|t| t.view.as_mut())
+    }
+
+    /// Adds a running session around `v` (a replay or a spawned process) under the login
+    /// profile and makes it the active tab: scenes, tests and [`spawn_in_dock`].
+    pub fn show_view(&mut self, v: TermView) -> SessionId {
+        let cwd = v.cwd.clone().unwrap_or_else(session::home);
+        let mut t = TerminalSession::new(self.profiles.default_id(), cwd);
+        t.state = match &v.exit {
+            Some(e) => SessionState::Exited {
+                code: Some(e.exit_code() as i32),
+                at: std::time::SystemTime::now(),
+            },
+            None => SessionState::Running,
+        };
+        t.view = Some(v);
+        let id = t.id;
+        self.sessions.push(t);
+        self.active = Some(id);
+        self.generation += 1;
+        id
+    }
+
+    /// Marks the tab list changed (saved to `workspace.json` on the next poll).
+    pub fn touch(&mut self) {
+        self.generation += 1;
+    }
+
+    /// Whether the tab list changed since it was last saved, marking it saved.
+    pub fn take_unsaved(&mut self) -> bool {
+        let dirty = self.generation != self.saved;
+        self.saved = self.generation;
+        dirty
     }
 }
 
@@ -183,6 +398,31 @@ impl TermView {
         matches!(self.out, Output::Pty(_)) && self.exit.is_none()
     }
 
+    /// Whether the PTY reader wakes the UI (no 16 ms poll needed).
+    pub fn woken(&self) -> bool {
+        self.woken
+    }
+
+    /// The PTY's foreground process group when it isn't the session's own process (the shell
+    /// is running a job); `None` at the prompt, after the exit, or for a replay.
+    pub fn foreground_job(&self) -> Option<i32> {
+        let Output::Pty(p) = &self.out else {
+            return None;
+        };
+        if self.exit.is_some() {
+            return None;
+        }
+        let fg = p.foreground_process_group()?;
+        (p.pid().map(|pid| pid as i32) != Some(fg)).then_some(fg)
+    }
+
+    /// SIGHUP to the process group, SIGKILL after 2 s (`Pty::hangup`); nothing for a replay.
+    pub fn hangup(&self) {
+        if let Output::Pty(p) = &self.out {
+            p.hangup();
+        }
+    }
+
     /// What a replayed view was asked to write.
     #[allow(
         dead_code,
@@ -271,9 +511,9 @@ impl TermView {
                 }
                 TermEvent::ResetTitle => changed |= self.title.take().is_some(),
                 TermEvent::Cwd(p) => self.cwd = Some(p),
-                TermEvent::Bell => self.bells += 1,
+                TermEvent::Bell | TermEvent::Notification { .. } => self.bells += 1,
                 TermEvent::ClipboardStore(text) => tx.copy(text),
-                TermEvent::PtyWrite(_) | TermEvent::Notification { .. } => {}
+                TermEvent::PtyWrite(_) => {}
             }
         }
         if self.exit.is_none()
@@ -318,33 +558,6 @@ impl TermView {
     }
 }
 
-/// The one dock item: "Terminal", or the session's title once it set one.
-fn items(s: &AppState) -> Vec<DockItem> {
-    let v = s.terminal.view.as_ref();
-    let title = v
-        .and_then(|v| v.title.clone())
-        .filter(|t| !t.trim().is_empty())
-        .map(|t| sanitise_title(&t))
-        .unwrap_or_else(|| "Terminal".to_owned());
-    let badge = v.and_then(|v| v.exit.as_ref()).map(|e| {
-        if e.success() {
-            "✓".to_owned()
-        } else {
-            format!("✕ {}", e.exit_code())
-        }
-    });
-    vec![DockItem {
-        id: DOCK_ID.to_owned(),
-        title,
-        badge,
-    }]
-}
-
-/// An OSC title as the tab shows it: control characters dropped, at most 80 characters.
-fn sanitise_title(t: &str) -> String {
-    t.chars().filter(|c| !c.is_control()).take(80).collect()
-}
-
 /// Whether the terminal is on screen: the dock open on its item.
 pub fn showing(s: &AppState) -> bool {
     s.shell.dock.open && s.shell.dock.active.as_deref() == Some(DOCK_ID)
@@ -357,72 +570,9 @@ pub fn open_dock(s: &mut AppState) {
     s.shell.sync();
 }
 
-fn poll(s: &mut AppState, _now: f64, tx: &mut Tx) -> bool {
-    let visible = showing(s);
-    let Some(v) = s.terminal.view.as_mut() else {
-        return false;
-    };
-    v.session.set_visible(visible);
-    if !visible {
-        return false;
-    }
-    let changed = v.poll(tx);
-    if v.is_live() && !v.woken {
-        tx.wake_after(Duration::from_millis(16));
-    }
-    changed
-}
-
-/// The shell to start: `$SHELL -l`, else `/bin/zsh -l`.
-pub fn login_shell(cwd: PathBuf) -> SpawnSpec {
-    let program = std::env::var_os("SHELL")
-        .filter(|s| !s.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/bin/zsh"));
-    SpawnSpec {
-        program,
-        args: vec!["-l".to_owned()],
-        cwd,
-        env: Vec::new(),
-        env_remove: Vec::new(),
-    }
-}
-
-/// "Start shell": a login shell in the active project (else the process cwd, else `$HOME`).
-pub fn start_shell(s: &mut AppState) {
-    let cwd = s
-        .projects
-        .active_path()
-        .map(std::path::Path::to_path_buf)
-        .or_else(|| std::env::current_dir().ok())
-        .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
-        .unwrap_or_else(|| PathBuf::from("/"));
-    let size = s
-        .terminal
-        .view
-        .as_ref()
-        .map_or(TermSize::default(), |v| v.size);
-    spawn_in_dock(s, login_shell(cwd), size);
-}
-
-/// Starts `spec` as the dock's terminal; its PTY reader wakes the UI through `Services::waker()`.
-pub fn spawn_in_dock(s: &mut AppState, spec: SpawnSpec, size: TermSize) {
-    let cfg = BackendConfig {
-        scrollback: s.terminal.scrollback,
-        ..BackendConfig::default()
-    };
-    match TermView::spawn(spec, size, cfg, s.services.waker()) {
-        Ok(v) => {
-            s.terminal.view = Some(v);
-            s.terminal.error = None;
-        }
-        Err(e) => s.terminal.error = Some(e.to_string()),
-    }
-}
-
 /// `App::on_ime`: a composition is drawn over the cursor and never sent; a commit is typed.
 pub fn on_ime(s: &mut AppState, ime: &Ime, _tx: &mut Tx) -> bool {
-    let Some(v) = s.terminal.view.as_mut().filter(|v| v.focused) else {
+    let Some(v) = s.terminal.view_mut().filter(|v| v.focused) else {
         return false;
     };
     match ime {

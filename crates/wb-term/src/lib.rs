@@ -12,10 +12,12 @@
 
 mod backend;
 pub mod input;
+pub mod links;
 mod pty;
 mod replay;
 mod selection;
 mod session;
+pub mod shell_env;
 mod snapshot;
 
 pub use backend::{BackendConfig, Palette, VtBackend, alacritty};
