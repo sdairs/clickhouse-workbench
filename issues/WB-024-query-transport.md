@@ -4,7 +4,7 @@
 | --- | --- | --- | --- | --- | --- |
 | WB-024-a — query core | M2 | wb-query | M | WB-001 | WB-024-b, WB-025, WB-026, WB-051 |
 | WB-024-b — `HttpDirect`, resolver, sessions, `FakeClickHouse` | M2 | wb-query | M | WB-024-a, WB-006, WB-048 | WB-021, WB-027, WB-029, WB-031, WB-032, WB-035, WB-037, WB-039, WB-046, WB-051, WB-052 |
-| WB-024-c — `ChctlQueryApi` | M2 | wb-query | S | WB-024-a, WB-004, WB-005 | WB-051 |
+| WB-024-c — `ChctlQueryApi`, `QueryError::Chctl`, `ResolveError` | M2 | wb-query | S | WB-024-a, WB-004, WB-005, WB-006 | WB-025, WB-051 |
 
 ## Summary
 
@@ -37,9 +37,11 @@ Every M2 screen reads `ResultSet`, `QueryError` and `Statement`; getting them ri
 Part A also owns the `transport` module's types (`QueryTransport`, `QueryRequest`, `QueryStream`, `QueryEvent`,
 `Caps`, `collect`), because Part C and WB-025/026 build on Part A alone, and a `ScriptedTransport` (feature `fake`)
 that replays a list of `QueryEvent`s with virtual delays, so UI issues can test before `FakeClickHouse` (Part B)
-lands. Part A also declares the resolution types (`Resolved`, `ResolveError` with `NotReady(Status)` and
-`Unsupported`), so WB-025 can render those states against `ScriptedTransport`; Part B implements
-`ConnectionResolver`.
+lands. Part A also declares `Route` and `Resolved` (in `transport`; Part B's `conn` re-exports them). Two
+declarations need types that do not exist when Part A is built (it depends on WB-001 alone), so they land with
+Part C (wave 3, after WB-004 and WB-006 have merged and before WB-025): the `QueryError::Chctl(wb_chctl::ChctlError)`
+variant and `ResolveError` (`NotReady(Status)`, `Unsupported`), so WB-025 can render those states against
+`ScriptedTransport`; Part B implements `ConnectionResolver`.
 
 **App marker.** Every query the app generates itself (`QueryRequest::internal`, and requests with `tag` set) starts
 with `/* chwb:<kind> */ ` (`<kind>` from `tag`, e.g. `schema`, `connections`, `compare`; `internal` when unset), on
@@ -90,12 +92,18 @@ name (the last `(NAME)` before `(version`), message, and position. Positions app
 `failed at position 13 (é) (line 2, col 3)` or `failed at position 21 ('2')`; ClickHouse counts **1-based
 bytes** of the query it received (checked on 24.10 and 26.9 with a multi-byte character), so
 `ErrorPosition.byte = n - 1` and line/col are kept as given. Mid-stream, after HTTP 200 has been sent, an
-exception reaches the client inside the body in one of three framings, all handled by `RowDecoder`:
-1. **Plain**: the text above appended after the last flushed row (possibly mid-line), then the connection ends.
-2. **Tagged**: when the response carries `X-ClickHouse-Exception-Tag: <tag>`, the body ends with a
-   `__exception__` block containing the tag and the message (newer servers; exact framing to be pinned by
-   the captured fixture, see Notes).
-3. **In-format**: `{"exception":"Code: …"}` in the `…WithProgress` format.
+exception reaches the client inside the body in one of four framings, all handled by `RowDecoder` (and by
+`error::parse_exception_body`, for pre-body error bodies, which use the same framings):
+1. **Plain**: the text above appended after the last flushed row (possibly mid-line), then the connection ends
+   (24.10 with `http_write_exception_in_output_format=0`).
+2. **Tagged**: when the response carries `X-ClickHouse-Exception-Tag: <tag>`, the body ends with
+   `\r\n__exception__\r\n<tag>\r\n<message>\n<len> <tag>\r\n__exception__\r\n` (26.9's default, in both
+   formats; captured).
+3. **In-band**: `{"exception":"Code: …"}` in the `…WithProgress` format (with
+   `http_write_exception_in_output_format=1`).
+4. **In-format row**: `["Code: …"]`, a one-string row, in `JSONCompactEachRowWithNamesAndTypes` when
+   `http_write_exception_in_output_format=1` (24.10's default; also its pre-body errors, after `[]\n[]\n`
+   header lines). In a one-`String`-column result it is only an exception when it is the last line.
 Rows already decoded are kept; the error is `ServerError { during: Phase::AfterRows(n), .. }`.
 
 **Statement splitter and lexer.** `lex::tokens(sql)` is a linear, allocation-free ClickHouse lexer shared with
@@ -107,7 +115,8 @@ input (token `Error`) and never panics. `split(sql)` cuts at top-level `;` only.
 inline data owns the rest of the buffer as its data, exactly as `clickhouse-client --multiquery` does (checked:
 a later `; SELECT` becomes data), and is marked `inline_data`. Each `Statement` carries its trimmed byte range
 (leading comments excluded, trailing `;` excluded), its `StatementKind` (first keyword, looking through
-leading `(` and `WITH … SELECT`), and an explicit trailing `FORMAT <name>` if any. `statement_at(stmts, caret)`
+leading `(` and `WITH … SELECT`), and an explicit trailing `FORMAT <name>` if any. `statement_at(sql, stmts, caret)`
+(it needs the text to find the caret's line)
 picks the statement containing the caret; else one ending on the caret's line; else the next one below; else
 the last one above.
 
@@ -223,7 +232,9 @@ pub mod result  {
         Decimal { mantissa: i128, scale: u8 }, BigDecimal(&'a str), Text(&'a str), Temporal(&'a str),
         Uuid(&'a str), Ip(&'a str), Enum(&'a str), Json(&'a str) }
 }
-pub mod decode  { pub struct RowDecoder; impl RowDecoder { pub fn new(wire: WireFormat, max_rows: usize) -> Self;
+pub mod decode  { pub enum WireFormat { CompactWithNamesAndTypes, CompactWithProgress }
+    pub struct RowDecoder; impl RowDecoder { pub fn new(wire: WireFormat, max_rows: usize) -> Self;
+    pub fn with_exception_tag(self, tag: Option<String>) -> Self;   // X-ClickHouse-Exception-Tag
     pub fn feed(&mut self, bytes: &[u8]) -> Vec<QueryEvent>; pub fn flush(&mut self) -> Option<QueryEvent>;
     pub fn finish(self) -> Vec<QueryEvent>; } }
 pub mod lex     { pub enum Tok { Keyword, Ident, QuotedIdent, String, Heredoc, Number, Param, Comment,
@@ -234,14 +245,17 @@ pub mod split   { pub struct Statement { pub range: Range<usize>, pub kind: Stat
     pub enum StatementKind { Select, Insert, Create, Alter, Drop, Truncate, Rename, Exchange, Attach, Detach,
         Optimize, Delete, Update, Set, Use, Show, Describe, Exists, Explain, System, Kill, Grant, Revoke, Check, Other }
     impl StatementKind { pub fn returns_rows(self) -> bool; pub fn changes_schema(self) -> bool; pub fn writes(self) -> bool; }
-    pub fn split(sql: &str) -> Vec<Statement>; pub fn statement_at(s: &[Statement], caret: usize) -> Option<usize>; }
+    pub fn split(sql: &str) -> Vec<Statement>; pub fn statement_at(sql: &str, s: &[Statement], caret: usize) -> Option<usize>; }
 pub mod error   { pub enum QueryError { Server(ServerError), Auth { message: String },
     Connect { message: String, hint: ConnectHint }, Timeout, Cancelled { may_complete: bool },
-    Truncated { rows: usize }, Decode { line: u64, message: String }, Chctl(wb_chctl::ChctlError) }
+    Truncated { rows: usize }, Decode { line: u64, message: String },
+    Chctl(wb_chctl::ChctlError) /* added by WB-024-c */ }
     pub struct ServerError { pub code: i32, pub name: Option<String>, pub message: String,
         pub position: Option<ErrorPosition>, pub during: Phase, pub raw: String }
     pub struct ErrorPosition { pub byte: usize, pub line: Option<u32>, pub col: Option<u32> }
-    pub enum Phase { BeforeRows, AfterRows(usize) }  pub fn parse_exception(text: &str) -> Option<ServerError>; }
+    pub enum Phase { BeforeRows, AfterRows(usize) }  pub fn parse_exception(text: &str) -> Option<ServerError>;
+    pub fn parse_exception_body(body: &str, tag: Option<&str>) -> Option<ServerError>;  // any of the four framings
+    impl ServerError { pub fn unshift(self, marker_len: usize) -> Self; } }
 pub mod transport {
     #[async_trait] pub trait QueryTransport: Send + Sync {
         async fn execute(&self, q: QueryRequest) -> Result<QueryStream, QueryError>;
@@ -255,15 +269,25 @@ pub mod transport {
     pub struct Caps { pub progress: ProgressSource, pub cancel: CancelKind, pub multi_statement: bool,
         pub settings: bool, pub sessions: bool, pub params: bool, pub binary_formats: bool }
     pub enum ProgressSource { InBand, ProcessesPoll, ElapsedOnly }  pub enum CancelKind { KillQuery, KillProcess }
+    pub struct SessionId(pub String);   // session_id; impl new() (UUIDv4)
+    pub struct ServerHeaders { pub query_id, format, timezone, display_name /* Debug-redacted */: Option<String>,
+        pub summary: Option<Progress>, pub exception_code: Option<i32>, pub exception_tag: Option<String> }
+    pub struct Finish { pub rows: usize, pub totals: Option<Arc<Chunk>>, pub summary: Option<Progress> }
     pub struct QueryStream { pub query_id: String, /* mpsc receiver */ }
-    impl QueryStream { pub async fn next(&mut self) -> Option<QueryEvent>; }
+    impl QueryStream { pub fn channel(query_id: String, cap: usize) -> (mpsc::Sender<QueryEvent>, Self);
+        pub async fn next(&mut self) -> Option<QueryEvent>; }
     pub enum QueryEvent { Started(ServerHeaders), Schema(Arc<Schema>), Rows(Arc<Chunk>), Bytes(bytes::Bytes),
         Progress(Progress), Capped { at: usize }, Finished(Finish), Failed(QueryError) }
     impl QueryRequest {
         /// The app's own metadata reads (catalog, stats, explain, polls): sessionless, `readonly`,
         /// `max_rows` 100 000, `kind` from `split`, fresh `query_id`, `tag` = "internal".
         pub fn internal(sql: impl Into<String>, params: BTreeMap<String, String>) -> Self;
-        pub fn tag(self, kind: &'static str) -> Self; }
+        pub fn tag(self, kind: &'static str) -> Self;
+        pub fn user(sql: impl Into<String>) -> Self;          // editor SQL: no marker, kind from `split`
+        pub fn wire_sql(&self) -> Cow<'_, str>;               // marker + sql, exactly as sent
+        pub fn unmark(&self, e: QueryError) -> QueryError; }  // transports map every error through this
+    pub enum Route { Http, QueryApi }
+    pub struct Resolved { pub transport: Arc<dyn QueryTransport>, pub route: Route, pub wakes: bool }
     /// Run a request to completion and collect its rows; past `max_rows`, `ResultSet::is_capped()` is true.
     pub async fn collect(t: &dyn QueryTransport, q: QueryRequest) -> Result<ResultSet, QueryError>; }
 pub mod conn    { pub trait SecretSource: Send + Sync { fn password(&self, t: &TargetId) -> Option<wb_chctl::Secret>; }
@@ -338,6 +362,7 @@ export file writing (WB-032); catalog queries (WB-029); `PsqlTransport`; native 
 ## Files
 
 - Part A: `workbench/crates/wb-query/src/{lib,types,result,decode,lex,split,error,transport,progress,scripted}.rs`,
+  `src/decode/cells.rs` (per-column builders, split out to keep `decode.rs` under 800 lines),
   `wb-query/Cargo.toml` (serde_json `raw_value`). Part B: `src/{conn,session}.rs`, `src/http/{mod,request,exception}.rs`,
   `src/fake/{mod,cassette}.rs` (adds reqwest with `stream`, `rustls-tls`, `gzip`, `zstd`; hyper + hyper-util for the
   fake). Part C: `src/chctl.rs`.
@@ -367,6 +392,13 @@ export file writing (WB-032); catalog queries (WB-029); `PsqlTransport`; native 
 - **Exception framing.** The tagged `__exception__` block (with `X-ClickHouse-Exception-Tag`) and the
   `http_write_exception_in_output_format` default (1 on 24.10, 0 on 25.12/26.9, checked via `system.settings`)
   vary by version: capture `midstream-*` on both 24.10 and 26.9 and pin the parser to what is recorded.
+- **Fixture shape** (WB-024-a captured the first set with a socket-level script against scratch local 24.10.4 and
+  26.9.1 servers; Part B's `cassette.rs` reads the same shape): `{ "server_version", "case", "note", "request":
+  { "sql", "params" }, "response": { "status", "headers": [[name, value]…], "chunks": [{ "delay_ms", "body" }
+  | { "delay_ms", "body_b64" }] } }`. `body_b64` holds a chunk that is not UTF-8 (24.10 cuts `é` in half in its
+  error text). Query ids are deterministic, the exception tag is replaced consistently in header and body,
+  `session_timezone=UTC` is set, and `Date`, `Connection`, `Keep-Alive` and `X-ClickHouse-Server-Display-Name`
+  are dropped. Midstream cases use `sleepEachRow` so rows are flushed before the error on every run.
 - **Fixtures.** Hand-write cassettes first (`"server_version": "handwritten"`), then a person runs
   `cargo run -p wb-query --example capture_http -- --url http://127.0.0.1:8123 --out fixtures/http/26.9`
   against their own local server (and again on 24.10). The capture keeps chunk boundaries and inter-chunk delays,
@@ -376,3 +408,14 @@ export file writing (WB-032); catalog queries (WB-029); `PsqlTransport`; native 
 - **chctl gap ([CHG-07](CHG-07-query-api-json-errors-settings.md)).** `cloud service query --json --format F`
   (format on stdout, the JSON error envelope on stderr) and `--setting K=V`. Until then `ChctlQueryApi` cannot
   branch on error codes ([03 rule 4](../design/03-chctl-contract.md#rules-the-app-follows)) or send `readonly`.
+
+## Log
+
+
+- 2026-11-06 — WB-024-a merged. Landed: `wb-query` pure core — `ChType` parser, columnar `ResultSet`, `RowDecoder` for
+  both JSONCompactEachRow wire formats with exact big numbers and four mid-stream exception framings, `parse_exception`,
+  allocation-free lexer and splitter (`statement_at(sql, stmts, caret)`), `Progress`, the `QueryTransport` types with
+  the `/* chwb:<kind> */` marker, and `ScriptedTransport` (feature `fake`). 16 HTTP fixtures captured from local 24.10
+  and 26.9 in a scratch project (servers removed). Decode bench: 1M rows × 10 columns at 2.38M rows/s, 1.22× wire size.
+  Drift: `QueryError::Chctl` and `ResolveError` move to WB-024-c (they need WB-004 and WB-006 types), so WB-024-c now
+  also depends on WB-006 (catalogue updated). Left: Parts B and C.

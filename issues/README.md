@@ -44,9 +44,9 @@ Size: **S** ≤ half a day of agent work, **M** ≤ a day, **L** more (split it 
 
 | ID | Title | Crate | Size | Depends on | Status |
 | --- | --- | --- | --- | --- | --- |
-| [WB-024-a](WB-024-query-transport.md) | Query core: types, decoder, exception parser, lexer/splitter, progress rows | wb-query | M | 001 | todo |
+| [WB-024-a](WB-024-query-transport.md) | Query core: types, decoder, exception parser, lexer/splitter, progress rows | wb-query | M | 001 | done |
 | [WB-024-b](WB-024-query-transport.md) | `HttpDirect`, connection resolver, sessions, `FakeClickHouse`, HTTP fixtures | wb-query | M | 024-a, 006, 048 | todo |
-| [WB-024-c](WB-024-query-transport.md) | `ChctlQueryApi` | wb-query | S | 024-a, 004, 005 | todo |
+| [WB-024-c](WB-024-query-transport.md) | `ChctlQueryApi` | wb-query | S | 024-a, 004, 005, 006 | todo |
 | [WB-025](WB-025-sql-editor.md) | SQL editor tabs: highlight, run under cursor / selection / all | wb-app | M | 003, 024-a, 024-c | todo |
 | [WB-026](WB-026-results-grid.md) | Results grid: typed cells, virtualized, copy, multiple result sets | wb-app | M | 024-a, 025 | todo |
 | [WB-027](WB-027-query-progress-cancel.md) | Live progress, stats line and cancel | wb-query, wb-app | M | 024-b, 026 | todo |
