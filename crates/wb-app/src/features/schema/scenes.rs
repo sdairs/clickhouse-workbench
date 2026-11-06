@@ -90,7 +90,7 @@ pub fn ddl_events() -> String {
 /// The `m0-demo` shell with a query tab on `default` (database `analytics`), its side pane on
 /// Schema. Returns the target.
 pub fn behind(s: &mut AppState) -> TargetId {
-    if let Err(e) = crate::services::prime(s, "m0-demo.toml", "/home/user/acme") {
+    if let Err(e) = crate::services::prime(s, "m0-demo.toml", "/fixture/acme") {
         s.services.error = Some(format!("m0-demo: {e}"));
     }
     let target = s

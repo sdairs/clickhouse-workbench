@@ -11,6 +11,7 @@ use wb_core::secrets::Redactor;
 use super::view::{outcome, place};
 use super::{DOCK_ID, selected_record};
 use crate::feature::{Inspector, Selection, ViewCtx};
+use crate::shell;
 use crate::state::AppState;
 
 pub fn inspector(s: &AppState, sel: &Selection, vcx: &mut ViewCtx<'_>) -> Option<Inspector> {
@@ -75,7 +76,14 @@ fn body(s: &AppState, r: &CommandRecord, vcx: &ViewCtx<'_>) -> El {
         .w_full()
         .gap(12.0)
         .child(field("Outcome", status))
-        .child(field("Command", mono(command_log::command_text(r))));
+        .child(field(
+            "Command",
+            shell::command_card(
+                k,
+                &red(command_log::command_text(r)),
+                "commandlog/inspector/copy-command",
+            ),
+        ));
     let cwd = r.cwd.as_ref().map_or_else(
         || "— (the app's working directory)".to_owned(),
         |d| d.display().to_string(),

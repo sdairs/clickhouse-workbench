@@ -15,7 +15,8 @@
 //! Keys: `env_tags/page`, `env_tags/row/<target key>` (`…/env`, `…/env-suggest`, `…/set-env`),
 //! `env_tags/menu`, `env_tags/menu/<none|dev|test|staging|prod|custom>`, `env_tags/custom-input`,
 //! `env_tags/picker`, `env_tags/suggest-menu` (`…/accept`, `…/dismiss`), `env_tags/confirm`,
-//! `env_tags/confirm/typed`, `env_tags/confirm/ok`, `env_tags/confirm/cancel`, `env_tags/error`.
+//! `env_tags/confirm/typed`, `env_tags/confirm/command/<i>`, `env_tags/confirm/ok`,
+//! `env_tags/confirm/cancel`, `env_tags/error`.
 
 pub mod badge;
 pub mod confirm;

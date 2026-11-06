@@ -200,11 +200,12 @@ fn a_rejected_key_shows_the_error_and_leaves_oauth_in_place() {
     click(&mut rt, "cloud_auth/key/submit");
     wait(&mut rt, 0.5);
     let err = shown(&rt, "cloud_auth/key/error");
+    assert!(err.contains("The API rejected this key."), "{err}");
+    // chctl's message already says nothing was saved: the dialog says it once.
     assert!(
-        err.contains("The API rejected this key. Nothing was saved."),
+        err.contains("not saved") && !err.contains("Nothing was saved"),
         "{err}"
     );
-    assert!(err.contains("not saved"), "{err}");
     // Unchanged: same state, no re-check, still read-only; the secret field is empty again.
     assert_eq!(rt.state.cloud_auth.check, before);
     assert_eq!(

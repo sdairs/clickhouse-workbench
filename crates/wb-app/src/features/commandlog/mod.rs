@@ -17,7 +17,7 @@
 //! `commandlog/table` (rows: `…/rows/<id>`; each row's command cell is
 //! `commandlog/row/<id>`), `commandlog/filter`, `commandlog/kind`, `commandlog/copy-script`,
 //! `commandlog/empty`, `commandlog/no-match`, `commandlog/previous-session`,
-//! `commandlog/this-session`, `commandlog/inspector`.
+//! `commandlog/this-session`, `commandlog/inspector`, `commandlog/inspector/copy-command`.
 //!
 //! Action (registered in `actions.rs`): `commandlog.copy-script` ([`COPY_SCRIPT`]).
 

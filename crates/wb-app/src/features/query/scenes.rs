@@ -36,7 +36,7 @@ pub const SYNTAX_ERROR: &str = "Code: 62. DB::Exception: Syntax error: failed at
 
 /// The shell over the `m0-demo` inventory, with one query tab on `target` (by display name).
 pub(super) fn behind(s: &mut AppState, target: &str, text: &str) -> TabId {
-    if let Err(e) = crate::services::prime(s, "m0-demo.toml", "/home/user/acme") {
+    if let Err(e) = crate::services::prime(s, "m0-demo.toml", "/fixture/acme") {
         s.services.error = Some(format!("m0-demo: {e}"));
     }
     let target = s
@@ -128,7 +128,7 @@ pub fn dirty(s: &mut AppState) {
     let id = behind(s, "default", "SELECT count() FROM analytics.events;\n");
     let t = s.query.tab_mut(id);
     t.file = Some(FileRef {
-        path: PathBuf::from("/home/user/acme/queries/report.sql"),
+        path: PathBuf::from("/fixture/acme/queries/report.sql"),
         mtime: SystemTime::UNIX_EPOCH,
     });
     t.saved_text_hash = text_hash(&t.edit.text);

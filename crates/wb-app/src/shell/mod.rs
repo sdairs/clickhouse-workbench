@@ -19,13 +19,14 @@ mod toolbar;
 
 use rune::{Align, Cx, El, TextCase, Tx, col, row, text};
 use rune_kit::shell::{PaneMotion, SplitView};
-use rune_kit::{Sidebar, SidebarSection};
+use rune_kit::{ControlSize, IconButton, IconButtonVariant, Sidebar, SidebarSection};
 
 use crate::feature::{Feature, ViewCtx};
 use crate::features::FEATURES;
 use crate::state::AppState;
 use crate::theme::{self, Theme, brand};
 
+pub use dock::ctrl_backtick_keybind;
 pub use keys::on_key;
 pub use state::{ShellState, TabId};
 
@@ -178,9 +179,9 @@ fn pane_header(k: &rune_kit::Kit, key: &'static str, title: &str) -> El {
 /// The shell's one empty state (sidebar, main pane, inspector): a strong title over a muted
 /// detail line, centred in the pane body below its header band, so every pane's empty state
 /// sits at the same height.
-pub fn empty_state(k: &rune_kit::Kit, key: &'static str, title: &str, detail: El) -> El {
+pub fn empty_state(k: &rune_kit::Kit, key: &str, title: &str, detail: El) -> El {
     col()
-        .key(key)
+        .key(key.to_owned())
         .w_full()
         .grow(1.0)
         .min_h(0.0)
@@ -202,6 +203,55 @@ pub fn empty_detail(k: &rune_kit::Kit, line: &str) -> El {
         .color(k.c.text_muted)
         .wrap()
         .align(Align::Center)
+}
+
+/// The shell's one command card (the inspector's Commands, popovers, confirm dialogs): `$ cmd`
+/// on one line in mono, cut with "…" at the end (the program and subcommand lead), the whole
+/// command in the tooltip, and a copy icon keyed `copy_key` that copies all of it.
+pub fn command_card(k: &rune_kit::Kit, cmd: &str, copy_key: impl Into<String>) -> El {
+    let copy = cmd.to_owned();
+    row()
+        .w_full()
+        .gap(6.0)
+        .center_y()
+        .padding(8.0)
+        .radius(6.0)
+        .fill(k.c.layer_01)
+        .border(1.0, k.c.border_muted)
+        .child(
+            text(format!("$ {cmd}"))
+                .font(k.ty.mono)
+                .color(k.c.text_base)
+                .selectable(true)
+                .selection_color(k.selection())
+                .truncate()
+                .help_when_truncated(cmd.to_owned())
+                .grow(1.0)
+                .shrink(),
+        )
+        .child(
+            IconButton::new(k.glyph.copy)
+                .variant(IconButtonVariant::GhostMuted)
+                .control_size(ControlSize::Small)
+                .label("Copy command")
+                .help("Copy command")
+                .on_press_tx(move |_: &mut AppState, tx| tx.copy(copy.clone()))
+                .build(k)
+                .key(copy_key.into()),
+        )
+}
+
+/// `s` with a word joiner (U+2060) after every `/` and `-`, so a path or a flag such as
+/// `--tcp-port` never breaks across lines inside itself.
+pub fn no_break(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 8);
+    for c in s.chars() {
+        out.push(c);
+        if c == '/' || c == '-' {
+            out.push('\u{2060}');
+        }
+    }
+    out
 }
 
 /// A built `SidebarRow` with the theme's selected-row look (the theme gallery's selection):

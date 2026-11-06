@@ -31,22 +31,15 @@ pub fn view(s: &AppState, _: &str, _: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) 
     let now = s.jobs.now;
     let mut jobs: Vec<&Job> = s.jobs.runner.jobs().collect();
     if jobs.is_empty() {
-        return col()
-            .key("jobs/empty")
-            .w_full()
-            .h_full()
-            .center()
-            .gap(4.0)
-            .child(
-                text("No jobs yet")
-                    .font(k.ty.ui_medium)
-                    .color(k.c.text_muted),
-            )
-            .child(
-                text("Starting, stopping and installing show here while they run.")
-                    .font(k.ty.small)
-                    .color(k.c.text_faint),
-            );
+        return crate::shell::empty_state(
+            k,
+            "jobs/empty",
+            "No jobs yet",
+            crate::shell::empty_detail(
+                k,
+                "Starting, stopping and installing show here while they run.",
+            ),
+        );
     }
     jobs.reverse();
     let selected = super::selected(s);

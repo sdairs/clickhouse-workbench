@@ -85,7 +85,7 @@ fn selecting_a_row_fills_the_inspector_and_cmd_c_copies_its_line() {
     let line = command_log::shell_line(&r);
     assert_eq!(
         line,
-        "cd /home/user/acme && clickhousectl local clickhouse start dev --json"
+        "cd /fixture/acme && clickhousectl local clickhouse start dev --json"
     );
     let shown = texts(&rt);
     assert!(
@@ -189,7 +189,7 @@ fn the_kind_filter_and_copy_as_script() {
     let script = copied(&rt).expect("script copied");
     assert!(script.starts_with("#!/usr/bin/env bash\n"), "{script}");
     assert!(script.contains("set -euo pipefail"));
-    assert!(script.contains("# cd /home/user/acme && clickhousectl local clickhouse start dev --json   # failed: startup_exit"), "{script}");
+    assert!(script.contains("# cd /fixture/acme && clickhousectl local clickhouse start dev --json   # failed: startup_exit"), "{script}");
     assert!(!script.contains("wb-sentinel-secret"));
 }
 

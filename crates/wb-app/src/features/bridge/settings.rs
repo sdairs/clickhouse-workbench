@@ -234,23 +234,19 @@ pub fn view(s: &AppState, _: TabId, _: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>)
     let sessions = b.sessions.list();
     let mut list = section(vcx, "bridge/sessions", "SESSIONS");
     if sessions.is_empty() {
+        // The shell's shared empty state, at a height of its own inside the scrolling page.
         list = list.child(
-            col()
-                .key("bridge/sessions-empty")
-                .w_full()
-                .py(24.0)
-                .gap(4.0)
-                .center()
-                .child(
-                    text("No agent sessions")
-                        .font(k.ty.ui_medium)
-                        .color(k.c.text_muted),
-                )
-                .child(
-                    text("Agents you start from the dock appear here with their calls.")
-                        .font(k.ty.small)
-                        .color(k.c.text_faint),
+            crate::shell::empty_state(
+                k,
+                "bridge/sessions-empty",
+                "No agent sessions",
+                crate::shell::empty_detail(
+                    k,
+                    "Agents you start from the dock appear here with their calls.",
                 ),
+            )
+            .grow(0.0)
+            .min_h(112.0),
         );
     } else {
         list = list.children(

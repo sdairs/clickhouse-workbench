@@ -307,3 +307,27 @@ fn a_bare_feature_changes_nothing() {
         "a bare feature polls and takes keys like none"
     );
 }
+
+#[test]
+fn an_inspector_taller_than_its_pane_scrolls() {
+    // The command log's failed record fills more than the inspector above a 340 pt dock.
+    let mut s = AppState::default();
+    crate::features::commandlog::scenes::populated(&mut s);
+    let mut rt = runtime(s);
+    settle(&mut rt);
+    let view = height(&rt, "shell/inspector/scroll");
+    let body = height(&rt, "shell/inspector/body");
+    assert!(body > view, "body {body} fits the {view} pt viewport");
+    let title_y = |rt: &Runtime<AppState>| {
+        rt.presented("shell/inspector/title")
+            .unwrap_or_else(|| panic!("no title"))
+            .0[1]
+    };
+    let before = title_y(&rt);
+    let (x, y) = rt
+        .find("shell/inspector/title")
+        .unwrap_or_else(|| panic!("no title"));
+    rt.wheel(x, y, -200.0);
+    settle(&mut rt);
+    assert!(title_y(&rt) < before, "the inspector did not scroll");
+}

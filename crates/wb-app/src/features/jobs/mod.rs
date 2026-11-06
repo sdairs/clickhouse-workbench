@@ -4,7 +4,7 @@
 //!
 //! Element keys: `jobs/table`, `jobs/row/<id>`, `jobs/row/<id>/cancel`, `jobs/row/<id>/recheck`,
 //! `jobs/row/<id>/commands`, `jobs/empty`, `jobs/indicator`, `jobs/inspector`,
-//! `jobs/inspector/details`, `toast/<key>`, `toast/<key>/close`, `toast/more`.
+//! `jobs/inspector/details`, `toast/<key>`, `toast/<key>/close`, `toast/more-card`, `toast/more`.
 //!
 //! Actions (registered in `actions.rs`): `jobs.demo` ([`DEMO`]) runs [`demo`] (enabled only on a
 //! fake chctl), `jobs.show` ([`SHOW`]) opens the dock on Jobs, `jobs.cancel-selected`

@@ -2,13 +2,26 @@
 //! (message, expandable details, guidance as text) and, as the shell's Commands section, every
 //! invocation it issued.
 
-use rune::{El, col, row, text};
+use rune::{El, Span, col, row, text};
 use rune_kit::Collapsible;
 use wb_core::{Job, JobState};
 
 use super::{elapsed, status_icon, status_line, target_name};
 use crate::feature::{Inspector, Selection, ViewCtx};
+use crate::shell;
 use crate::state::AppState;
+
+/// A step or job under way: 02-ux keeps "running" for the green ● of a running server, and
+/// the job's spinner is amber.
+const IN_PROGRESS: &str = "in progress";
+
+/// The status word beside the job's icon: [`IN_PROGRESS`] while it runs, else its state key.
+fn state_word(st: &JobState) -> &'static str {
+    match st {
+        JobState::Running { .. } => IN_PROGRESS,
+        _ => st.key(),
+    }
+}
 
 pub fn inspector(s: &AppState, sel: &Selection, vcx: &mut ViewCtx<'_>) -> Option<Inspector> {
     let Selection::Item { feature, id } = sel else {
@@ -39,7 +52,7 @@ fn body(s: &AppState, j: &Job, vcx: &ViewCtx<'_>) -> El {
         .child(
             text(format!(
                 "{} · {}",
-                j.state.key(),
+                state_word(&j.state),
                 elapsed(j.elapsed(s.jobs.now))
             ))
             .font(k.ty.ui)
@@ -109,8 +122,10 @@ fn body(s: &AppState, j: &Job, vcx: &ViewCtx<'_>) -> El {
             );
         }
         for g in &error.guidance {
+            let (line, spans) = hint(g);
             e = e.child(
-                text(format!("→ {g}"))
+                text(line)
+                    .spans(spans)
                     .font(k.ty.small)
                     .color(k.c.text_muted)
                     .wrap()
@@ -132,7 +147,7 @@ fn body(s: &AppState, j: &Job, vcx: &ViewCtx<'_>) -> El {
             0 | 1 => String::new(),
             n => format!(" · {n} reads"),
         };
-        let outcome = h.outcome.as_deref().unwrap_or("running");
+        let outcome = h.outcome.as_deref().unwrap_or(IN_PROGRESS);
         steps = steps.child(
             row()
                 .w_full()
@@ -153,4 +168,55 @@ fn body(s: &AppState, j: &Job, vcx: &ViewCtx<'_>) -> El {
         );
     }
     out.child(field("Steps", steps))
+}
+
+/// A guidance line as `→ text`, with its commands (from `clickhousectl` to the end) and flags
+/// (`--tcp-port`) in mono, neither breaking inside itself ([`shell::no_break`]).
+fn hint(g: &str) -> (String, Vec<Span>) {
+    let mut out = String::from("→ ");
+    let mut spans = Vec::new();
+    let mut in_command = false;
+    for (i, word) in g.split(' ').enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        in_command |= word == "clickhousectl";
+        let code = word.trim_end_matches(['.', ',', ':', ';', ')']);
+        if in_command || code.starts_with("--") {
+            let start = out.len();
+            out.push_str(&shell::no_break(code));
+            spans.push(Span::new(start, out.len()).mono());
+            out.push_str(&word[code.len()..]);
+        } else {
+            out.push_str(word);
+        }
+    }
+    (out, spans)
+}
+
+#[cfg(test)]
+mod hint_tests {
+    use super::hint;
+
+    #[test]
+    fn commands_and_flags_are_mono_and_unbroken() {
+        let (line, spans) = hint("Start it on free ports with --http-port and --tcp-port.");
+        let mono: Vec<&str> = spans
+            .iter()
+            .map(|s| &line[s.start as usize..s.end as usize])
+            .collect();
+        assert_eq!(
+            mono,
+            [
+                "-\u{2060}-\u{2060}http-\u{2060}port",
+                "-\u{2060}-\u{2060}tcp-\u{2060}port"
+            ]
+        );
+        assert!(line.ends_with("port."));
+        let (line, spans) =
+            hint("See which servers hold their ports: clickhousectl local clickhouse list");
+        assert_eq!(spans.len(), 4);
+        assert!(line.starts_with("→ See"));
+        assert!(spans.iter().all(|s| s.mono));
+    }
 }

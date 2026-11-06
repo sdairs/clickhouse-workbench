@@ -322,7 +322,10 @@ fn item_row(th: &theme::Theme, it: &PaletteItem, active: bool, i: usize, n: usiz
     if active {
         r = r.border(1.0, k.c.border_muted);
     }
-    if let Some(kb) = it.shortcut.and_then(|sc| keybind(k, sc, !active)) {
+    // ⌃` draws as the dock row's chip: rune-kit's 11 pt caps shrink the backtick to a speck.
+    if it.shortcut == Some("ctrl+`") {
+        r = r.child(crate::shell::ctrl_backtick_keybind(k, "keybind"));
+    } else if let Some(kb) = it.shortcut.and_then(|sc| keybind(k, sc, !active)) {
         r = r.child(kb);
     }
     if it.disabled.is_some() {

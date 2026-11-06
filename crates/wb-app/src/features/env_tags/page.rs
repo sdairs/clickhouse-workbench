@@ -233,15 +233,17 @@ pub fn view(s: &AppState, _: TabId, _: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>)
                 "Local servers, Cloud services and remotes appear here as they're found.",
             )
         };
+        // The shell's shared empty state; the page scrolls, so it takes a height of its own
+        // instead of growing.
         page = page.child(
-            col()
-                .key("env_tags/empty")
-                .w_full()
-                .py(40.0)
-                .gap(4.0)
-                .center()
-                .child(text(title).font(k.ty.ui_medium).color(k.c.text_muted))
-                .child(text(line).font(k.ty.small).color(k.c.text_faint)),
+            crate::shell::empty_state(
+                k,
+                "env_tags/empty",
+                title,
+                crate::shell::empty_detail(k, line),
+            )
+            .grow(0.0)
+            .min_h(160.0),
         );
     }
     targets.sort_by_key(|t| (group(t), t.display_name.to_lowercase()));

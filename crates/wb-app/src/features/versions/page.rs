@@ -15,7 +15,7 @@ use wb_chctl::models::local_versions::short_version;
 use super::reads::Read;
 use super::{UsePopover, in_use_by, jobs, no_default, remove, server_label, short_binary_path};
 use crate::feature::ViewCtx;
-use crate::shell::TabId;
+use crate::shell::{self, TabId};
 use crate::state::AppState;
 use crate::theme::{self, StatusHue};
 
@@ -280,8 +280,9 @@ fn installed_cell(s: &AppState, i: usize, column: &str) -> Cell {
             Cell::el(r)
         }
         "default" if v.default => Cell::el(
+            // Neutral: yellow is the primary action, focus and selection, never a status.
             Badge::new("default")
-                .variant(BadgeVariant::Accent)
+                .variant(BadgeVariant::Neutral)
                 .build(k)
                 .key(format!("{id}/default-badge")),
         ),
@@ -399,25 +400,10 @@ fn installed_panel(s: &AppState, vcx: &ViewCtx<'_>) -> El {
     p
 }
 
+/// The shell's shared empty state, inside the Installed panel.
 fn empty(vcx: &ViewCtx<'_>, key: &str, title: &str, hint: &str) -> El {
     let k = vcx.th.kit;
-    col()
-        .key(key)
-        .w_full()
-        .grow(1.0)
-        .center()
-        .gap(4.0)
-        .child(
-            text(title.to_owned())
-                .font(k.ty.ui_medium)
-                .color(k.c.text_muted),
-        )
-        .child(
-            text(hint.to_owned())
-                .font(k.ty.small)
-                .color(k.c.text_faint)
-                .wrap(),
-        )
+    shell::empty_state(k, key, title, shell::empty_detail(k, hint))
 }
 
 fn message(vcx: &ViewCtx<'_>, key: &str, msg: &str, danger: bool) -> El {
@@ -681,7 +667,8 @@ fn available_panel(s: &AppState, vcx: &ViewCtx<'_>) -> El {
             Some("minor versions on builds.clickhouse.com".into()),
         ))
         .child(body);
-    let p = panel("versions/available-panel", vcx).w_full().h(236.0);
+    // Tall enough for five whole Available rows under the header (the list scrolls by rows).
+    let p = panel("versions/available-panel", vcx).w_full().h(250.0);
     p.child(
         row()
             .w_full()

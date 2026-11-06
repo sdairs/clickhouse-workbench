@@ -104,7 +104,7 @@ Small fixes from the post-wave snapshot reviews, built in the next wave like any
 | [FU-01](FU-01-shell-theme-polish.md) | Shell and theme-gallery polish (review of waves 1–2) | wb-app | S | 002, 003 | done |
 | [FU-02](FU-02-wave3-integration-seams.md) | Wire the wave-3 seams together (jobs/env-tags persistence, palette actions, waker, cancel) | wb-core, wb-app, wb-chctl | S | 006, 007, 009, 010, 022 | done |
 | [FU-03](FU-03-wave4-integration-seams.md) | Wire the wave-4 seams together (real query transports, one runtime and waker, sessions) | wb-app, wb-query | S | 024-b, 024-c, 025, 041-B, FU-02 | done |
-| [FU-04](FU-04-waves3-4-visual-consistency.md) | Visual consistency after waves 3–4 (yellow badges, status words, empty states, command cards) | wb-app | S | FU-01, 008, 010, 011, 014, 016, 022, 025 | todo |
+| [FU-04](FU-04-waves3-4-visual-consistency.md) | Visual consistency after waves 3–4 (yellow badges, status words, empty states, command cards) | wb-app | S | FU-01, 008, 010, 011, 014, 016, 022, 025 | done |
 | [FU-05](FU-05-wave5-visual-consistency.md) | Layout and visual consistency after wave 5 (query column overflow, lineage headers/fit, shared rows) | wb-app | S | 012, 026, 029, 035, 042, 044, FU-04 | todo |
 | [FU-06](FU-06-wave5-integration-seams.md) | Wire the wave-5 seams together (Cloud collapse state, schema pane loading, bridge result/lineage tools) | wb-app | S | 007, 017, 026, 029, 035, 044 | todo |
 

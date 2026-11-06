@@ -59,3 +59,19 @@ section yet — that is WB-017.
 ## Files
 
 The owners named above; `shell/mod.rs` (shared empty state and command card, if they need a small public helper).
+
+## Log
+
+
+- 2026-11-06 — merged. Fixes 1–6: no yellow status badges (outline "active", neutral "default"); "in progress" with
+  the amber glyph for running statements and jobs, neutral Query API chip; the shared empty state in the command
+  log, jobs, env tags, versions and (wave 5) bridge; new `shell::command_card` / `no_break` used by the inspector,
+  Cloud auth popover, command-log inspector and typed confirm; the toast stack sits on one opaque tray with a
+  full-width "+N more" card (Runtime test with a mutation check); the inspector's cut edge fades (test that it
+  scrolls) and the versions Available list shows whole rows. Nits 7–12 all done; one fixture root, `/fixture/acme`,
+  for every scene (unit tests and captured chctl fixtures keep `/home/user/acme`). No key changed; new keys
+  `toast/more-card`, `commandlog/inspector/copy-command`, `env_tags/confirm/command/<i>`. Verifier round 1 (pane
+  text visible between toasts) fixed; passed round 2. Seen twice under parallel load: wb-chctl
+  `runner::concurrency_is_limited` timing flake (FU-06).
+  Merge-time fix (orchestrator): rebased over WB-027's `pub(super) fn behind` in `query/scenes.rs` (kept both changes),
+  and moved WB-030's new completion scene onto `/fixture/acme` too.

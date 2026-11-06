@@ -134,7 +134,19 @@ pub fn overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
     let k = vcx.th.kit;
     let names = servers(s, &d.version);
     let busy = d.running;
-    let mut body = col().key(KEY).w_full().px(16.0).pb(16.0).gap(12.0);
+    // The subtitle sits in the body, 12 pt under the title, as in the env and Cloud dialogs.
+    let mut body = col()
+        .key(KEY)
+        .w_full()
+        .px(16.0)
+        .pb(16.0)
+        .gap(12.0)
+        .child(para(
+            vcx,
+            "subtitle",
+            "The exact build may not be re-downloadable.",
+            false,
+        ));
     let mut buttons: Vec<El> = vec![
         Button::new(if d.error.is_some() { "Close" } else { "Cancel" })
             .variant(ButtonVariant::Outline)
@@ -166,8 +178,11 @@ pub fn overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
                 .child(para(
                     vcx,
                     "note",
-                    "Remove anyway clears the default version and the ~/.local/bin/clickhouse \
-                     symlink. New servers then need a version until you choose another default.",
+                    format!(
+                        "Remove anyway clears the default version and the {} symlink. New \
+                         servers then need a version until you choose another default.",
+                        crate::shell::no_break("~/.local/bin/clickhouse")
+                    ),
                     false,
                 ));
             buttons.push(
@@ -229,7 +244,6 @@ pub fn overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
     }
     body = body.child(row().w_full().gap(8.0).justify_end().children(buttons));
     KitDialog::new(KEY, format!("Remove {}?", d.version))
-        .description("The exact build may not be re-downloadable.")
         .open(true)
         .fit()
         .width(480.0)

@@ -97,7 +97,7 @@ fn a_key_login_never_shows_or_writes_the_secret() {
     let els = elements(&text);
     // The fake rejects the key: the error shows, the state stays OAuth.
     let err = shown(&els, "cloud_auth/key/error").unwrap_or_default();
-    assert!(err.contains("Nothing was saved"), "{err}");
+    assert!(err.contains("rejected this key"), "{err}");
     let chip = shown(&els, "cloud_auth/chip").unwrap_or_default();
     assert!(chip.contains("read-only"), "{chip}");
     assert!(!text.contains(SECRET), "the secret is in --tree");

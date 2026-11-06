@@ -145,22 +145,15 @@ pub fn overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
         );
     }
     if !p.commands.is_empty() {
-        let lines = p.commands.iter().map(|c| {
-            text(format!("$ {c}"))
-                .font(k.ty.mono)
-                .color(k.c.text_base)
-                .wrap()
+        let cards = p.commands.iter().enumerate().map(|(i, c)| {
+            crate::shell::command_card(k, c, format!("env_tags/confirm/command/{i}"))
         });
         body = body.child(
             col()
                 .key("env_tags/confirm/commands")
                 .w_full()
-                .gap(2.0)
-                .padding(10.0)
-                .radius(6.0)
-                .fill(k.c.bg_deep)
-                .border(1.0, k.c.border_muted)
-                .children(lines),
+                .gap(6.0)
+                .children(cards),
         );
     }
     let enabled = can_confirm(s);
@@ -168,7 +161,7 @@ pub fn overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
         let prompt = format!("Type {} to confirm", p.name);
         let input = TextInput::new(&s.env_tags.confirm.typed)
             .label(prompt.clone())
-            .placeholder(p.name.clone())
+            .placeholder("Type the name to confirm")
             .on_edit(|s: &mut AppState| &mut s.env_tags.confirm.typed)
             .on_submit(|s: &mut AppState, _: &mut Tx| resolve(s, true))
             .build(k)
