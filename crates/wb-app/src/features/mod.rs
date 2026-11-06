@@ -14,4 +14,5 @@ pub mod demo;
 #[rustfmt::skip]
 pub static FEATURES: &[&Feature] = &[
     &demo::FEATURE,
+    &crate::services::FEATURE,
 ];

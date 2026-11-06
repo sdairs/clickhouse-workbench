@@ -3952,6 +3952,7 @@ dependencies = [
  "rune-mac",
  "serde",
  "serde_json",
+ "tokio",
  "wb-bridge",
  "wb-chctl",
  "wb-core",
@@ -3988,6 +3989,10 @@ dependencies = [
 name = "wb-core"
 version = "0.0.1"
 dependencies = [
+ "serde",
+ "serde_json",
+ "tokio",
+ "uuid",
  "wb-chctl",
 ]
 

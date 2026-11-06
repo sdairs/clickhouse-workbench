@@ -4,6 +4,7 @@ mod actions;
 mod feature;
 mod features;
 mod scenes;
+mod services;
 mod shell;
 mod snap_all;
 mod state;
@@ -25,11 +26,16 @@ fn main() -> ExitCode {
         };
         return snap_all::run_snap_all(&dir, only.as_deref());
     }
+    if let Err(e) = services::preflight() {
+        eprintln!("chwb: {}: {e}", wb_chctl::fake::ENV);
+        return ExitCode::from(2);
+    }
     let spec = AppSpec {
         min_size: Some((900.0, 560.0)),
         scenes: scenes::SCENES,
         fonts: theme::FONTS,
         families: theme::FAMILIES,
+        setup: Some(services::setup),
         poll: Some(shell::poll),
         on_key: Some(shell::on_key),
         ..AppSpec::new(
@@ -39,6 +45,6 @@ fn main() -> ExitCode {
             view::view,
         )
     };
-    App::new(spec).run();
+    services::install(App::new(spec)).run();
     ExitCode::SUCCESS
 }
