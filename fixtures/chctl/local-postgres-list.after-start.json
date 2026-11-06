@@ -1,0 +1,19 @@
+{
+  "servers": [
+    {
+      "name": "app",
+      "running": true,
+      "version": "postgres:18",
+      "tcp_port": 5434,
+      "engine": "postgres",
+      "container_id": "00aa11bb22cc"
+    }
+  ],
+  "total_servers": 1,
+  "total_running_servers": 1,
+  "project_scope": {
+    "kind": "exact_current_project",
+    "path": "/fixture/acme",
+    "parent_projects_searched": false
+  }
+}

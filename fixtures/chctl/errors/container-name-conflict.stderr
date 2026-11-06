@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "container_name_conflict",
+    "message": "Docker error: container 'chctl-pg-app-18' already exists but is not managed by clickhousectl. Remove it manually or pick a different name.",
+    "command": "clickhousectl local postgres start --help"
+  }
+}

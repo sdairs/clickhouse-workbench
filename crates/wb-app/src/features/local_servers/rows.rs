@@ -33,6 +33,7 @@ pub struct RowCtx {
 #[rustfmt::skip]
 pub static BUILDERS: &[&RowBuilder] = &[
     &super::sections::CLICKHOUSE_ROWS,
+    &crate::features::local_postgres::rows::POSTGRES_ROWS,
 ];
 
 /// The builder for `engine`, if one is registered.

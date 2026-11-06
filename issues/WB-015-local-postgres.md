@@ -47,7 +47,7 @@ runs it in Docker per project; the app should show it in the same place as the C
   inspector shows the envelope `message` (it names the cause and the platform fix) and Retry. WB-006's Postgres
   source backs off 5 s → 30 s while Docker is down and returns to 5 s after a success. ClickHouse rows are
   unaffected because WB-006 lists ClickHouse with its own command and scope. A project with no Postgres instances never shows this state.
-- **Start dialog** (action `local_pg.start`, from the project section's "+" menu "Postgres instance…"):
+- **Start dialog** (action `local_pg.start`, "Start Postgres instance…", in section Target, so WB-012's row menu and the palette offer it; the project section has no "+" menu):
 
 | Field | Flag | Rules |
 | --- | --- | --- |
@@ -95,9 +95,10 @@ runs it in Docker per project; the app should show it in the same place as the C
 
 - Row builder for `Engine::Postgres` local targets; start dialog (`Dialog`, `Field`, `SegmentedControl`,
   `TextInput`, repeatable env rows); password reveal (shared component); `Toast`.
-- Keys: `local_postgres/row/<target-key>`, `local_postgres/docker/<project-id>`, `local_postgres/start`,
+- Keys: `local_postgres/row/<target-key>`, `local_postgres/docker/<project-id>`, `local_postgres/menu`, `local_postgres/start`,
   `local_postgres/start/{name,version,tag,port,user,database,env,wait,submit}`, `local_postgres/password`,
-  `local_postgres/password/keychain`, `local_postgres/remove`, `local_postgres/dotenv`.
+  `local_postgres/password/keychain`, `local_postgres/dotenv`, `local_postgres/inspector/{start,stop,remove,dotenv}`
+  (Remove and Stop all confirm through WB-022's `env_tags/confirm`).
 - Scenes: `local-pg-mixed`, `local-pg-docker-down`, `local-pg-start-dialog`, `local-pg-password-once`.
 
 ## Acceptance criteria
@@ -127,8 +128,7 @@ runs it in Docker per project; the app should show it in the same place as the C
   `actions.rs`, `scenes.rs`.
 - `workbench/crates/wb-chctl/src/models/local_postgres.rs` (new) + one line in `models/mod.rs`.
 - Fixtures (new, under `fixtures/chctl/`): `local-postgres-list.mixed.json`, `local-postgres-start.fresh.json`
-  (sentinel password `wb-sentinel-secret`), `local-postgres-stop.json`, `local-postgres-dotenv.json` (sentinel
-  password), `errors/docker-unavailable.stderr`, `errors/container-name-conflict.stderr`.
+  (password `<redacted>`; tests swap in WB-048's sentinel, which fixtures may not hold), `local-postgres-stop.json`, `local-postgres-dotenv.json` (`<redacted>`), `errors/docker-unavailable.stderr`, `errors/container-name-conflict.stderr`.
 - Scenarios (new): `local-pg-mixed`, `local-pg-docker-down`, `local-pg-start-fresh`.
 - Registration lines: `features/mod.rs`, `actions.rs`, `scenes.rs`.
 
@@ -136,5 +136,7 @@ runs it in Docker per project; the app should show it in the same place as the C
 
 - `local status --json` would list both engines but fails entirely when Docker is down; that is why ClickHouse
   and Postgres use separate list commands.
-- Fixture passwords use WB-048's sentinel `wb-sentinel-secret`, so its guard test proves masking.
-- The reveal dialog is WB-018's `secret_reveal` widget (same wave; see WB-018's Notes).
+- Fixture passwords are `<redacted>` (WB-048's guard forbids the sentinel in fixtures); tests and the
+  `local-pg-password-once` scene use the sentinel, so the tree guard proves masking.
+- The reveal dialog holds WB-018's `SecretReveal` state (redaction, masking, secret copy, keychain save) with a
+  local view: the widget's own wording is Cloud's ("ClickHouse Cloud shows this password once").

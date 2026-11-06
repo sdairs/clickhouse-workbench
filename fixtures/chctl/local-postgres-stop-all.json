@@ -1,0 +1,10 @@
+{
+  "servers": [
+    {
+      "name": "default",
+      "engine": "postgres",
+      "version": "postgres:18",
+      "stopped": true
+    }
+  ]
+}

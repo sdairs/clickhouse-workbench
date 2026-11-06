@@ -1,0 +1,9 @@
+{
+  "name": "app",
+  "container_id": "00aa11bb22cc33dd44ee55ff66778899aabbccddeeff00112233445566778899",
+  "image": "postgres:18",
+  "port": 5434,
+  "user": "postgres",
+  "password": "<redacted>",
+  "database": "postgres"
+}

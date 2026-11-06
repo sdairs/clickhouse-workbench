@@ -1,0 +1,41 @@
+# WB-015: `/fixture/acme`'s Postgres list answers once (`default` on 18 running, on 17 stopped),
+# then Docker Desktop closes: every later `local postgres list` exits 1 with `docker_unavailable`.
+# ClickHouse lists keep answering, so its rows stay Running.
+name = "local-pg-docker-down"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--global", "--json"]
+stdout = "chctl/local-clickhouse-list-global.projects.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+cwd = "/fixture/acme"
+stdout = "chctl/local-clickhouse-list.mixed.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+stdout = "chctl/local-clickhouse-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.signed-out.json"
+
+[[rule]]
+argv = ["cloud", "org", "list", "--json"]
+stdout_inline = "[]\n"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+cwd = "/fixture/acme"
+
+[[rule.sequence]]
+stdout = "chctl/local-postgres-list.mixed.json"
+
+[[rule.sequence]]
+exit = 1
+stderr = "chctl/errors/docker-unavailable.stderr"
