@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M0 | wb-app | M | WB-002 | WB-008, 009, 010, 012, 016, 025, 041 (view), 050 and every feature |
+| M0 | wb-app | M | WB-002 | WB-008, WB-009, WB-010, WB-012, WB-016, WB-025, WB-035, WB-041-B, WB-050 |
 
 ## Summary
 

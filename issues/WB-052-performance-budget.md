@@ -1,8 +1,8 @@
-# WB-052 — Performance budget: idle, polling, large results, startup
+# WB-052 — Performance budget: idle, polling, large results, startup, terminal
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M5 | wb-app | M | WB-026, WB-041 | — |
+| M5 | wb-app | M | WB-006, WB-024-b, WB-026, WB-041-B, WB-042 | — |
 
 ## Summary
 
@@ -104,4 +104,3 @@ GPU timing, battery measurement, Linux/Windows numbers, optimising Rune itself (
   (`Tx::input_time()` to the next `Drawn` frame's `FrameEncoded::at()`).
 - Minimized and occluded windows count as visible to Rune's `AppHandle::is_visible()`; if P3 needs "covered"
   to pause polling too, check Rune for an occlusion signal before adding heuristics.
-- Depends on 006 (scheduler), 024 (decoder) and 041/042 (terminal) in practice, beyond the README's 026, 041.

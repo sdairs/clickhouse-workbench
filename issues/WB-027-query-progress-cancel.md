@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M2 | wb-query, wb-app | M | WB-024, WB-026 | WB-031, WB-052 |
+| M2 | wb-query, wb-app | M | WB-024-b, WB-026 | WB-051 |
 
 ## Summary
 
@@ -114,8 +114,9 @@ Keys: `query/status`, `query/status/elapsed`, `query/status/rows`, `query/status
 - [ ] Unit: `fmt_rows`, `fmt_bytes`, `fmt_elapsed` golden cases (0, 999, 1 000, 1 234 567, 2^40, 0.041 s, 62.3 s).
 - [ ] Unit: `RunStats::apply` keeps maxima across cumulative in-band lines, `percent` is `None` without a total
       and never 100 before `Finished`.
-- [ ] Integration (`FakeClickHouse`, `withprogress-slow`): four `Progress` events arrive before the first row and
-      the final line uses the last one's `elapsed_ns`.
+- [ ] Integration (`FakeClickHouse`, `withprogress-slow`): four in-band `{"progress":…}` rows arrive before the
+      first data row and the final line uses the last one's `elapsed_ns`; no request carries
+      `send_progress_in_http_headers` and the cassettes carry no `X-ClickHouse-Progress` headers.
 - [ ] Integration (`slow-stream` + `processes-poll`): the poller issues the `system.processes` query with the
       run's `query_id`, at most every 500 ms, and stops when the stream ends.
 - [ ] Integration: `cancel_http` on a hung stream sends `KILL QUERY WHERE query_id = '<id>' ASYNC` sessionless
@@ -141,8 +142,6 @@ Keys: `query/status`, `query/status/elapsed`, `query/status/rows`, `query/status
 
 ## Notes
 
-- 01-architecture's transport table says `HttpDirect` progress comes from `X-ClickHouse-Progress` headers; this
-  issue replaces that with in-band progress or polling for the reason in WB-024's Notes.
 - `KILL QUERY` defaults to `ASYNC`; `SYNC` waits for the query to stop and can hang on queries slow to cancel, so
   it is offered only as an explicit retry.
 - `ON CLUSTER default` for Cloud and `clusterAllReplicas(default, …)` are live-checklist items: confirm against a

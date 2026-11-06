@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M4 | wb-app, wb-term | M | WB-041 | WB-045 |
+| M4 | wb-term, wb-app | M | WB-041-B | WB-045, WB-051, WB-052 |
 
 ## Summary
 
@@ -32,8 +32,9 @@ Tabs reorder by drag and rename by double-click (user names win over OSC titles)
 
 **New session.** A `+` button opens the profile menu; ⌃⇧\` starts the default profile. Shortcuts scope by focus:
 while a terminal has focus, ⌘T opens a new terminal tab, ⌘W closes the terminal tab, ⌘⇧[ / ⌘⇧] switch terminal
-tabs, ⌘F finds; elsewhere those keys keep their main-pane meanings (02-ux). ⌘K stays the palette everywhere;
-"Clear scrollback" is in the context menu and palette instead.
+tabs, ⌘F finds; elsewhere those keys keep their main-pane meanings (02-ux). ⌘K stays the palette everywhere (it is
+one of the app's reserved chords, with ⌘T, ⌘W, ⌘1…⌘9, ⇧⌘B, ⌥⌘I and ⌃\`; every other key goes to the focused
+terminal); "Clear" and "Clear scrollback" are in the context menu and palette instead.
 
 **cwd.** The selected target's project directory if it is local, else the active project, else `$HOME`. The
 session tracks OSC 7 updates from the shell for link resolution and for "New tab here".
@@ -143,5 +144,3 @@ windows; persisting scrollback or reattaching to processes after restart (would 
   the pinned version; fallback: `libc::tcgetpgrp` on the master fd.
 - `login_env` runs `$SHELL -l -i -c 'env -0'` (Zed does the same to recover a Finder-launched app's PATH). Some
   shells print banners on `-i`; parse only after a sentinel line. WB-050 may reuse it to locate chctl.
-- 02-ux maps ⌘T to "new query tab" globally; the focus scoping above is a refinement, not a change, but the
-  shortcut table in 02-ux should say so.

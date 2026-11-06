@@ -47,14 +47,14 @@ Size: **S** ≤ half a day of agent work, **M** ≤ a day, **L** more (split it 
 | [WB-024-a](WB-024-query-transport.md) | Query core: types, decoder, exception parser, lexer/splitter, progress rows | wb-query | M | 001 | todo |
 | [WB-024-b](WB-024-query-transport.md) | `HttpDirect`, connection resolver, sessions, `FakeClickHouse`, HTTP fixtures | wb-query | M | 024-a, 006, 048 | todo |
 | [WB-024-c](WB-024-query-transport.md) | `ChctlQueryApi` | wb-query | S | 024-a, 004, 005 | todo |
-| [WB-025](WB-025-sql-editor.md) | SQL editor tabs: highlight, run under cursor / selection / all | wb-app | M | 003, 024-a | todo |
+| [WB-025](WB-025-sql-editor.md) | SQL editor tabs: highlight, run under cursor / selection / all | wb-app | M | 003, 024-a, 024-c | todo |
 | [WB-026](WB-026-results-grid.md) | Results grid: typed cells, virtualized, copy, multiple result sets | wb-app | M | 024-a, 025 | todo |
 | [WB-027](WB-027-query-progress-cancel.md) | Live progress, stats line and cancel | wb-query, wb-app | M | 024-b, 026 | todo |
 | [WB-028](WB-028-query-history-saved.md) | Query history and Cloud saved queries | wb-core, wb-app | S | 007, 025 | todo |
 | [WB-029](WB-029-schema-browser.md) | Schema browser tree with sizes and DDL | wb-query, wb-app | M | 024-b | todo |
 | [WB-030](WB-030-autocomplete.md) | Completion from keywords, functions and live schema | wb-query, wb-app | M | 025, 029 | todo |
-| [WB-031](WB-031-explain-analysis.md) | EXPLAIN views and finished-query stats | wb-query, wb-app | M | 026 | todo |
-| [WB-032](WB-032-export-charts.md) | Export results and quick charts | wb-query, wb-app | M | 026 | todo |
+| [WB-031](WB-031-explain-analysis.md) | EXPLAIN views and finished-query stats | wb-query, wb-app | M | 024-b, 026 | todo |
+| [WB-032](WB-032-export-charts.md) | Export results and quick charts | wb-query, wb-app | M | 024-b, 026 | todo |
 | [WB-033](WB-033-table-viewer.md) | Table page: data, columns, parts, DDL | wb-app | M | 026, 029 | todo |
 
 ## M3 — Graphs and insight
@@ -63,10 +63,10 @@ Size: **S** ≤ half a day of agent work, **M** ≤ a day, **L** more (split it 
 | --- | --- | --- | --- | --- | --- |
 | [WB-034](WB-034-lineage-extraction.md) | Lineage extraction from `system.*` and ClickPipes (pure, on fixtures) | wb-lineage | L | 001 | todo |
 | [WB-035](WB-035-lineage-graph-view.md) | Lineage graph view: layout, pan/zoom, highlight paths | wb-lineage, wb-app | L | 003, 024-b, 034 | todo |
-| [WB-036](WB-036-infra-map.md) | Infrastructure map across Local / Cloud / Remote | wb-app | M | 023, 035 | todo |
-| [WB-037](WB-037-connections-view.md) | Connections: who connects to a service | wb-app | M | 017, 022, 024-b | todo |
+| [WB-036](WB-036-infra-map.md) | Infrastructure map across Local / Cloud / Remote | wb-lineage, wb-app | M | 023, 035 | todo |
+| [WB-037](WB-037-connections-view.md) | Connections: who connects to a service | wb-core, wb-app | M | 017, 022, 024-b | todo |
 | [WB-038](WB-038-ingest-metrics-overlay.md) | Throughput and errors on lineage edges | wb-lineage, wb-app | M | 035 | todo |
-| [WB-039](WB-039-environment-compare.md) | Compare two targets: schema diff, version, settings | wb-app | L | 006, 024-b, 029 | todo |
+| [WB-039](WB-039-environment-compare.md) | Compare two targets: schema diff, version, settings | wb-core, wb-app | L | 006, 024-b, 029 | todo |
 | [WB-040](WB-040-migration-script.md) | Migration script from a compare (left to match right, never auto-applied) | wb-app | M | 039 | todo |
 
 ## M4 — Terminal and agents
@@ -75,12 +75,12 @@ Size: **S** ≤ half a day of agent work, **M** ≤ a day, **L** more (split it 
 | --- | --- | --- | --- | --- | --- |
 | [WB-041-A](WB-041-terminal-core.md) | Terminal core crate: PTY, `VtBackend`, alacritty impl, input encoding | wb-term | M | 001 | todo |
 | [WB-041-B](WB-041-terminal-core.md) | Terminal view: memoized cell-grid renderer, selection, scrollback | wb-app | M | 003, 041-A | todo |
-| [WB-042](WB-042-terminal-dock.md) | Terminal dock: tabs, cwd, profiles, links | wb-app | M | 041-B | todo |
+| [WB-042](WB-042-terminal-dock.md) | Terminal dock: tabs, cwd, profiles, links | wb-term, wb-app | M | 041-B | todo |
 | [WB-043](WB-043-libghostty-spike.md) | Spike: libghostty-vt behind `VtBackend` (feature-gated) | wb-term | M | 041-A | todo |
-| [WB-044](WB-044-context-bridge.md) | Context bridge (MCP over unix socket, `chwb mcp` shim) | wb-bridge | L | 006, 025 | todo |
+| [WB-044](WB-044-context-bridge.md) | Context bridge (MCP over unix socket, `chwb mcp` shim) | wb-bridge, wb-app | L | 006, 025 | todo |
 | [WB-045](WB-045-agent-launcher.md) | Agent launcher profiles (ClickCode, Claude Code, Codex, OpenCode, shell) | wb-core, wb-app | M | 042, 044 | todo |
-| [WB-046](WB-046-activity-timeline.md) | Activity timeline across chctl, Cloud and DDL | wb-core, wb-app | L | 008, 017, 024-b, 045 | todo |
-| [WB-047](WB-047-live-refresh.md) | Live refresh from the journal and filesystem events | wb-core | M | 006, 046 | todo |
+| [WB-046](WB-046-activity-timeline.md) | Activity timeline across chctl, Cloud and DDL | wb-core, wb-app | L | 008, 017, 024-b, 028, 045 | todo |
+| [WB-047](WB-047-live-refresh.md) | Live refresh from the journal and filesystem events | wb-core, wb-app | M | 006, 046 | todo |
 
 WB-044's tools that need results, lineage, compare or activity (WB-026, 034, 039, 046) return `not_available` until
 those land, so they are not hard dependencies.

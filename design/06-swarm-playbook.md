@@ -21,7 +21,7 @@ lead agent) owns this file.
    `rune-kit --example shell`, `--example table`, `--example tree`, `--example diff`).
 3. For any chctl command, run `clickhousectl <command> --help` and read the JSON contract in
    `docs/reference/automation.md`. Use only read-only commands against your own machine to look at output shapes
-   (`local status --json`, `local clickhouse list --json`, `local list --json`, `cloud auth status --json`).
+   (`local clickhouse list --json`, `local postgres list --json`, `local list --json`, `cloud auth status --json`).
    **Never run mutating Cloud commands, and never use real Cloud credentials in tests or fixtures.**
 
 ## Ownership rules

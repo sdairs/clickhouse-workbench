@@ -99,7 +99,8 @@ pub fn summarize(r: &CommandRecord) -> String;
 ## UI
 
 - A main tab with a `Toolbar`-like filter row (`Select` ×2, `TextInput`), a wrapping grid of `Card`s with row
-  elements styled like `SidebarRow` (`Kit::interactive` for hover), `Badge`s, an attention strip of compact rows
+  elements styled like `SidebarRow` (`Kit::interactive` for hover), env badges from WB-022's `env_badge` (WB-002's
+  `theme::tag_badge`; `rune_kit::Badge` takes no custom colours), an attention strip of compact rows
   with severity glyphs (✕, ▲, •) and `IconButton` dismiss, and a list for recent activity.
 - Keys: `fleet/tab`, `fleet/filter/location`, `fleet/filter/env`, `fleet/search`, `fleet/refresh-all`,
   `fleet/card/<card-id>`, `fleet/card/<card-id>/row/<target-key>`, `fleet/card/<card-id>/empty`,
@@ -144,8 +145,8 @@ pub fn summarize(r: &CommandRecord) -> String;
 
 ## Notes
 
-- The 02-ux wireframe shows sizes per local server ("2.1 GiB"); no chctl output has sizes, so the card shows ports.
-  A size column can come from WB-029's schema queries later.
+- No chctl output has sizes, so the card shows ports (02-ux: sizes appear only where a query supplies them). A size
+  column can come from WB-029's schema queries later.
 - Source health comes from WB-006's `InventoryStore::health(&Scope)` (`ScopeHealth::Stale { since, code }`,
   `AuthRequired`); `SourceHealth` above is a thin view over it. Jobs come from WB-010's `JobRunner` (`JobState`).
 - Attention rules are deliberately few and exact so a verifier can check each one; add new rules as new rows.

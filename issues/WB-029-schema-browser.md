@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M2 | wb-app (+ `wb-query::catalog`) | M | WB-024 | WB-030, WB-033, WB-039 |
+| M2 | wb-query, wb-app | M | WB-024-b | WB-030, WB-033, WB-039, WB-051 |
 
 ## Summary
 
@@ -170,12 +170,12 @@ Table page (WB-033), lineage (WB-035), schema diff (WB-039), editing DDL, `INFOR
 - Owns `wb-query/src/catalog/{mod,queries,decode,engine}.rs`, `wb-query/tests/catalog.rs`,
   `wb-app/src/features/schema/{mod,tree,load,filter,inspector}.rs`, `wb-app/tests/schema.rs`,
   `fixtures/http/*/catalog-*.json` (new).
-- Registration points: `features/mod.rs`, `features/query/side_panes.rs`, `scenes.rs`, `actions.rs`
+- Registration points: `features/mod.rs`, `features/query/side_panes.rs` (one line, owned by WB-025), `scenes.rs`, `actions.rs`
   (`schema.toggle`, `schema.refresh`, `schema.insert_name`), `state.rs` (`pub schema: SchemaState`).
 
 ## Notes
 
-- The README table lists only `wb-app`; the catalog belongs in `wb-query` because WB-030/033/039 need it without UI.
+- The catalog belongs in `wb-query` because WB-030/033/039 need it without UI.
 - Rune's `Tree` (781e2b6d) has `on_select` and `on_open` but no expand callback and no per-row secondary press:
   lazy loading watches `TreeModel::is_expanded` in `poll`, and the context menu becomes inspector buttons plus
   keys. Check Rune for both hooks and prefer them if they exist.

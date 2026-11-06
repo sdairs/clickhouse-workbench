@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M4 | wb-core | M | WB-006, WB-046 | — (the M4 demo: "the timeline and schema tree update by themselves") |
+| M4 | wb-core, wb-app | M | WB-006, WB-046 | WB-051 |
 
 ## Summary
 
@@ -42,7 +42,10 @@ subtree churn to a non-recursive watch at a measurable CPU cost, use notify's kq
 
 **Journal tail.** On a journal event, call WB-046's `journal_tail(path, offset)` from the stored offset (start: end
 of file, so only new entries count; WB-046 reads history itself). A shrunk or replaced file (inode change) restarts
-at 0. Partial last lines wait for the next event. Entries feed both WB-046's store and the mapping below.
+at 0. Partial last lines wait for the next event. Entries feed both WB-046's store and the mapping below. The
+mapping reads CHG-02's fields (`command`, `targets`, `project`, `actor.id`, `session`): entries from every actor
+(`human`, `agent:<profile>`, `ci`, `unknown`) trigger refreshes, except `actor.id = "app:workbench"`, the app's own
+runs, which WB-010's jobs and the callers already refresh after.
 
 **Debounce and coalescing.** Each derived refresh key debounces 250 ms trailing with a 1 s max wait (an agent's
 burst of five commands is one refresh). Implemented with `AppTime` deadlines and the UI's `tx.wake_after` per the
@@ -124,7 +127,8 @@ a "Watch the journal" switch. Scenes: `live-indicator-events`, `live-indicator-p
 
 ## Acceptance criteria
 
-- [ ] `derive` table test: one case per mapping row, including unknown commands and a hidden window holding
+- [ ] `derive` table test: one case per mapping row, including unknown commands, an `app:workbench` entry (no
+      refresh) and an `agent:claude-code` entry (refresh), and a hidden window holding
       refreshes. Check: unit tests over fixture journal entries and a fixture inventory.
 - [ ] Debounce: five triggers 100 ms apart produce one refresh at ≤ 1 s after the first. Check: unit test, fake clock.
 - [ ] Watcher integration on a tempdir project: writing `.clickhouse/servers/test.json` yields
@@ -159,5 +163,5 @@ Writing the journal (CHG-02); watching Cloud (there is no push channel — polli
   to them.
 - `metadata_modification_time` may not move on every ALTER for Replicated/Shared databases in Cloud; that's why
   the column fingerprint exists. Check on a scratch Cloud service and note it.
-- CHG-02's journal path and rotation policy are not settled; this issue only assumes an append-only JSON-lines
-  file and reads its location from CHG-02 (a setting overrides it).
+- CHG-02 proposes `~/.clickhouse/journal/journal.jsonl`, rotated to `journal.1.jsonl` at 8 MiB; until it ships,
+  this issue assumes only an append-only JSON-lines file at that path (a setting overrides it).

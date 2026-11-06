@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M5 | wb-app | M | WB-023, WB-026 | the "prototype done" sign-off |
+| M5 | wb-app | M | all M1–M4 | — |
 
 ## Summary
 
@@ -76,7 +76,7 @@ whole story still works ([06-swarm-playbook.md](../design/06-swarm-playbook.md#t
 
 ## Data and commands
 
-Fixtures only. Scenario `prototype-done.toml` covers: `local status`/`list --global` (before and after
+Fixtures only. Scenario `prototype-done.toml` covers: `local clickhouse list`, `local postgres list`, `list --global` (before and after
 `server-started`), `local list --remote`, `local clickhouse start dev2 --version latest --json`, `cloud auth status`,
 `cloud org list`, `cloud service list/get`, `cloud clickpipe list`, and query fixtures for `system.tables`,
 `system.columns`, the user query, and `system.query_log` DDL rows (flagged `table-created`).
@@ -124,9 +124,6 @@ and its new fixtures, `wb-app/src/scenario_events.rs`, `wb-app/tests/{walkthroug
 
 ## Notes
 
-- The README's dependencies (WB-023, WB-026) cover only the first marks. The full story also needs WB-013,
-  WB-027, WB-035, WB-039, WB-045, WB-046 and WB-047; the roadmap's "051 last" in wave 8 is what makes it work.
-  Land the walkthrough with the marks whose features exist and add the rest as they merge.
 - Headless runs use `InlineDriver` (WB-006), so chctl answers land in the same frame; the `+0.3` after each mark
   leaves time for motion to settle (Rune lands nothing on the first frame and springs settle in ≤ 0.4 s).
 - The fake agent depends on a replayable PTY in wb-term (fixture bytes fed on the virtual clock). If WB-041/042

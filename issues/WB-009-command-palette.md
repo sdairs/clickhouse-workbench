@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M0 | wb-app | M | WB-003 | every feature that adds actions; WB-051 |
+| M0 | wb-app | M | WB-003 | — |
 
 ## Summary
 

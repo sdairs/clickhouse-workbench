@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M4 | wb-bridge, wb-app | L | WB-006, WB-025 | WB-045 |
+| M4 | wb-bridge, wb-app | L | WB-006, WB-025 | WB-045, WB-051 |
 
 ## Summary
 
@@ -108,7 +108,7 @@ Tools (input schemas; all `"additionalProperties": false`):
 | Tool | Input schema | Returns |
 | --- | --- | --- |
 | `get_context` | `{}` | project, active target, selection, tab list, caller's session, counts; ≤ 8 KiB |
-| `get_selected_target` | `{}` | `TargetSummary` + facts (tier, replicas, idle) or `null` |
+| `get_selected_target` | `{}` | `TargetSummary` + facts (replicas, memory, profile, idle) or `null` |
 | `list_targets` | `{"location":{"enum":["local","cloud","remote"]},"env":{"type":"string"},"status":{"type":"string"}}` | `TargetSummary[]` |
 | `get_schema` | `{"target":{"type":"string"},"database":{"type":"string"},"include_ddl":{"type":"boolean","default":false},"table_filter":{"type":"string"}}`, required `target` | databases → tables (engine, rows, bytes, columns[name,type], ddl?) |
 | `get_open_query` | `{"tab":{"type":"string"}}` (default: active query tab) | sql (redacted), target, cursor statement, selection, dirty, file path, other open query tabs |
@@ -165,8 +165,8 @@ pipes.
 
 ## Notes
 
-- Dependencies: the README lists 006 and 025, but four tools need 026, 034, 039 and 046 — they degrade to
-  `not_available`, so the dependency list stays; the orchestrator may prefer to schedule this after 026.
+- The four tools that need WB-026, 034, 039 and 046 return `not_available` until those land, so they are not hard
+  dependencies (README note).
 - The crate table says `wb-bridge` depends only on `wb-core`; the `ContextProvider` trait keeps it that way.
 - Socket path length: macOS `sun_path` is 104 bytes; `$HOME` paths are well under, but fail clearly if not.
 - MCP spec: modelcontextprotocol.io (stdio transport = newline-delimited JSON-RPC). Re-check the current protocol

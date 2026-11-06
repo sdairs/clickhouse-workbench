@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M0 | wb-core, wb-app | S | WB-003, WB-004 | WB-046 (activity), WB-051 |
+| M0 | wb-core, wb-app | S | WB-003, WB-004, WB-007 | WB-046 |
 
 ## Summary
 
@@ -13,8 +13,8 @@ filtered set as a runnable shell script with secrets redacted.
 ## Why
 
 Principle 2, "show the command" ([00-vision.md](../design/00-vision.md#principles)): anything done in the app
-can be scripted or handed to an agent. The log is also the app's own source of truth for "workbench" events in
-the activity timeline (WB-046).
+can be scripted or handed to an agent. The log is also the app's own source of truth for `app:workbench` events
+in the activity timeline (WB-046).
 
 ## User stories
 
@@ -28,7 +28,9 @@ the activity timeline (WB-046).
   ring; each finished record is appended to `commands.jsonl` through the persistence writer (WB-007) as
   `{"v":1, ...CommandRecord}`. On start, the last 500 lines are loaded so the log shows the previous session,
   marked with a "previous session" divider. Thread-safe (`Mutex` + generation counter); `snapshot_since(gen)`
-  lets `poll` check for changes without copying when nothing changed.
+  lets `poll` check for changes without copying when nothing changed. Every record's `actor` is `app:workbench`
+  (WB-004 sets `CLICKHOUSECTL_ACTOR=app:workbench`; CHG-02's vocabulary), so the log and a future chctl journal
+  line for the same run agree.
 - **Dock tab** `Command log` (feature `commandlog`, `DockSpec` item id `commandlog`): a `rune_kit::Table` with
   columns Time (`HH:MM:SS`), Command (mono, truncated, full text in tooltip), Where (project dir basename or org
   name), Duration, Outcome (✓, ✕ code, ⌛ queued/running, ⊘ cancelled, ⏱ timeout). Newest at the bottom; the
@@ -84,7 +86,7 @@ pub fn shell_quote(arg: &str) -> String;
 
 ```
 [Terminal] [Command log] [Jobs]                                   [Filter…      ] (All|Mutating|Failed) ⧉ Copy as script
- 12:04:01  clickhousectl local status --json                              acme       0.04 s   ✓
+ 12:04:01  clickhousectl local clickhouse list --json                     acme       0.04 s   ✓
  12:04:07  clickhousectl local clickhouse start default --json            acme       2.10 s   ✓
  12:05:12  clickhousectl cloud service start 4b1e… --org-id … --json      Acme Inc   0.31 s   ✕ auth_required
 ```
@@ -123,8 +125,5 @@ exists: `commandlog.copy-script`).
 
 - The app wires `CommandLog` as the `CommandSink` for both `ChctlRunner` and `FakeChctl` (in WB-006's
   `services.rs`; this issue changes that one line).
-- `commands.jsonl` needs WB-007's store, which runs in the same wave and is not a listed dependency; if it hasn't
-  merged, build with `CommandLog::new(None, ..)` and leave the previous-session criteria to a follow-up line in
-  `## Log`. The README's "Depends on" should arguably include WB-007.
 - `rune_kit::Table` needs `row_id`; use the record id. Check Rune for whether `Table` can stick to the bottom
   like `ScrollSpec { stick_bottom }`; if not, call `tx.scroll_into_view` on the newest row when following.

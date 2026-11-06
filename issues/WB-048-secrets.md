@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M5 (pulled into wave 3) | wb-core | S | WB-006 | WB-021, 024 (password-backed HTTP), 019 (reset password), 044 |
+| M5 | wb-core | S | WB-006 | WB-015, WB-018, WB-019, WB-020, WB-021, WB-024-b |
 
 ## Summary
 
@@ -48,8 +48,8 @@ the bridge never exposes prod passwords.
   (WB-008), `ChctlError` messages and `details` shown in the UI, `log`/`tracing` output (a `Write` wrapper for the
   app's logger), the context-bridge snapshot (WB-044), query error text (WB-024), and job error records (WB-010).
 - **Query transport hook**: `CachedSecrets` (an `Arc<dyn SecretStore>` plus the session cache) implements WB-024's
-  `wb_query::conn::SecretSource`; a cache miss reads the keychain, so WB-024 must call it off the UI thread. If
-  WB-024's `SecretString` and `wb_chctl::Secret` differ, convert at this adapter; don't add a second secret type.
+  `wb_query::conn::SecretSource`, which returns `wb_chctl::Secret` (the app's one secret type; no other exists); a
+  cache miss reads the keychain, so WB-024 must call it off the UI thread.
 - **Fixtures guard**: a test greps every file under `workbench/fixtures/` and every `--tree` JSON produced by the
   scene runner for `wb-sentinel-secret`, and fails if found. Scenes that show password fields use the sentinel
   so the guard proves the masking.
@@ -122,11 +122,9 @@ Postgres `.pgpass`, encrypting app files.
 ## Notes
 
 - WB-004 already owns `Secret` and flag-based argv redaction in `wb-chctl` (wb-chctl can't depend on wb-core);
-  this issue adds value-based redaction on top and re-exports. The README calls this "redaction everywhere",
-  which spans both crates.
-- WB-021 describes the keychain account as the remote's user name; this issue's account is
-  `password/<TargetId::key()>` (one entry per target, user name stored as `username/<key>`). The orchestrator
-  should settle one; this issue's form avoids collisions between two remotes with the same user.
+  this issue adds value-based redaction on top and re-exports.
+- Every feature (WB-015, WB-018, WB-019, WB-020, WB-021) stores passwords under `password/<TargetId::key()>`, one
+  entry per target, never keyed by user name, so two remotes with the same user never collide.
 - `keyring` on macOS uses the login keychain; ad hoc signed rebuilds (WB-050) are a new code identity each time,
   so each rebuild can re-prompt for access. Signing later fixes that.
 - Cloud API secrets for `cloud auth login` are never stored by the app; see WB-004's note on argv.

@@ -47,7 +47,10 @@ clickhousectl remote dotenv <NAME> [--local] [--json]
   `secret_unavailable` (keychain locked or env var unset).
 - `remote query` follows CHG-01's event-line contract exactly, so one parser serves local and remote.
 - The workbench switches WB-021 to these commands and imports `remotes.toml` once with `remote add`, keeping keychain
-  entries in place (same `service`/`account` naming, so nobody re-enters a password).
+  entries in place: the imported `secret` reference names the app's existing entry (`"service":
+  "com.clickhouse.workbench", "account": "password/remote:<uuid>"`, WB-048's `password/<TargetId key>` form), so
+  nobody re-enters a password. `remote add` therefore accepts an explicit keychain service and account (for example
+  `--keychain-ref SERVICE/ACCOUNT`) besides its own default naming.
 
 ## Tests
 

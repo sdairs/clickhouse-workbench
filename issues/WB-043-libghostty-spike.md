@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M4 | wb-term | M (timeboxed: 1 agent-day, stop and report at the box) | WB-041 | — (feeds the D-05 decision) |
+| M4 | wb-term | M | WB-041-A | WB-051 |
 
 ## Summary
 
@@ -135,4 +135,5 @@ WebAssembly; Linux/Windows builds; adding Zig to any CI.
 - Risks: the `-sys` crate tracks a pinned Ghostty commit, and its bindings are "not guaranteed to work with
   arbitrary installed C API revisions"; a Zig minor bump is a hard requirement change; SIMD deps are C++ (check
   whether the static archive pulls in libc++ when linked from Rust).
-- If the timebox ends before step 6, report what exists; an unfinished spike is a valid outcome.
+- Timeboxed at one agent-day: stop and report at the box. If the timebox ends before step 6, report what exists;
+  an unfinished spike is a valid outcome.

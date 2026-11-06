@@ -24,8 +24,10 @@ clickhousectl local clickhouse query [NAME] (-q <SQL> | --queries-file <PATH>)
   existing HTTP client, not by spawning `clickhouse-client`.
 - `--param` maps to ClickHouse query parameters (`param_<name>`), `--setting` to URL settings; both repeatable.
 - `--format` passes a ClickHouse format through and writes the server's bytes to stdout unchanged (as
-  `cloud service query --format` does); it conflicts with `--json`. Human mode without `--format` prints a table.
-- JSON mode (explicit or agent-detected) writes JSON lines to stdout, one event per line:
+  `cloud service query --format` does); with `--json` (explicit or agent-detected) errors are still the JSON
+  envelope on stderr, the shape [CHG-07](CHG-07-query-api-json-errors-settings.md) asks for on `cloud service
+  query`. Human mode without `--format` prints a table.
+- JSON mode (explicit or agent-detected) without `--format` writes JSON lines to stdout, one event per line:
 
 ```json
 {"type":"meta","statement":0,"query_id":"6d1f…","columns":[{"name":"h","type":"DateTime"},{"name":"c","type":"UInt64"}]}
@@ -36,8 +38,10 @@ clickhousectl local clickhouse query [NAME] (-q <SQL> | --queries-file <PATH>)
 
   Values use ClickHouse's JSONCompact encoding with 64-bit integers quoted (`output_format_json_quote_64bit_integers`
   stays at its default 1), documented as such. `rows` batches hold at most 1 000 rows or 64 KiB. `progress` lines
-  appear only with `--progress`, from `X-ClickHouse-Progress` headers (`send_progress_in_http_headers=1`), at most
-  10 a second. `--max-rows` stops reading after N rows, cancels the query and sets `truncated: true`.
+  appear only with `--progress`, at most 10 a second, from in-band progress rows (`JSONCompactEachRowWithProgress`,
+  servers ≥ 25.1) or, on older servers, from polling `system.processes` by `query_id` on a second connection. Not
+  from `X-ClickHouse-Progress` headers: they arrive only in the response head, and hyper rejects heads over 100
+  headers, which a long query passes in about ten seconds (D-03). `--max-rows` stops reading after N rows, cancels the query and sets `truncated: true`.
   `--queries-file` runs statements in order, one `meta`…`summary` group each; the first failure stops the run.
 - Errors: the standard envelope on stderr. New local codes: `query_failed` (the server rejected the statement;
   `message` is a summary, `details` carries ClickHouse's exception text, as `udf_query_failed` does) and
@@ -50,10 +54,10 @@ clickhousectl local clickhouse query [NAME] (-q <SQL> | --queries-file <PATH>)
 ## Tests
 
 - Clap: `Cli::try_parse_from` next to the definition in `src/local/cli.rs`: `-q` conflicts with `--queries-file`,
-  `--format` conflicts with `--json`, `--param` and `--setting` repeat and require `NAME=VALUE`, `--max-rows` parses
+  `--format` combines with `--json`, `--param` and `--setting` repeat and require `NAME=VALUE`, `--max-rows` parses
   as an integer, `NAME` defaults.
 - Pure logic: inline `mod tests` for the encoder (a recorded `JSONCompactEachRowWithNamesAndTypes` body plus
-  progress headers → the exact event lines), batching limits, `--param` URL encoding.
+  in-band progress rows → the exact event lines), batching limits, `--param` URL encoding.
 - Local subprocess: new `tests/local_clickhouse_query_test.rs` spawning the real binary against a mock HTTP server
   registered as a project server: JSON lines on stdout, `query_failed` envelope and exit 1, `--format` passthrough
   bytes, SIGINT → a KILL request and exit 3, `--max-rows` truncation. Classifier entries for the new test and any
@@ -67,7 +71,7 @@ the event-line contract, `query_failed` and `server_unreachable` in "Local error
 
 ## Open questions
 
-- Native protocol instead of HTTP, for parity with `local client`? HTTP gives progress headers and simpler
+- Native protocol instead of HTTP, for parity with `local client`? HTTP gives in-band progress rows and simpler
   cancellation; recommend HTTP.
 - Should `local client --json` route here instead of adding a command? It would change a documented contract
   ("native output stays native"); recommend the new command.

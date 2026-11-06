@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M3 | wb-lineage, wb-app | M | WB-023, WB-035 | — |
+| M3 | wb-lineage, wb-app | M | WB-023, WB-035 | WB-051 |
 
 ## Summary
 
@@ -120,7 +120,8 @@ pub fn to_mermaid(g: &InfraGraph) -> String;
                          │ ● ch-shard-a prod 24.12 │──Distributed▶ ░ ch-shard-c:9000 (unregistered)
 ```
 
-Components: the WB-035 canvas module (re-exported as `features::lineage::canvas`), `rune_kit` `Badge`, `IconButton`,
+Components: the WB-035 canvas module (re-exported as `features::lineage::canvas`), env badges via WB-002's
+`theme::tag_badge` (`rune_kit::Badge` takes no custom colours), `IconButton`,
 `Select` (env filter), toggle buttons for lanes. Element keys: `map/canvas`, `map/lane/{local,cloud,remote}`,
 `map/node/<NodeId>`, `map/edge/<EdgeId>`, `map/filter/lane/<lane>`, `map/copy-mermaid`. Scenes (light and dark):
 `map-empty`, `map-local-only`, `map-fleet` (local + Cloud with two pipes + remotes with a Distributed link + one
@@ -159,4 +160,4 @@ client discovery itself (WB-037).
   issue. Read them through their stores when merged; until then `consumers` and `pairs` are empty and the tests feed
   them directly into `infra::extract`. That is why neither is a hard dependency.
 - Postgres targets have no lineage; they appear as nodes and as ends of edges only.
-- 01-architecture's persistence table has no entry for `map.renderer`; it belongs in `settings.toml` (WB-007).
+- `map.renderer` lives in `settings.toml` (WB-007), as 01-architecture's persistence table says.

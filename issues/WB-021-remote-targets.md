@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M1 | wb-core, wb-app | M | WB-006, WB-048 | WB-023 |
+| M1 | wb-core, wb-app | M | WB-006, WB-024-b, WB-048 | WB-023, WB-051 |
 
 ## Summary
 
@@ -43,8 +43,9 @@ Cloud. chctl has no remote targets yet (D-08), so the app keeps a temporary regi
 | Default database | `database` | optional |
 
   Buttons: Test connection, Save, Cancel; in edit mode also Delete (confirm: "Removes it from Workbench and its
-  saved password. The server is not touched."). Save writes `remotes.toml` and the keychain entry
-  (WB-048, `TargetId::Remote { id }`, account = user) and inserts the target; a successful test is not required.
+  saved password. The server is not touched."). Save writes `remotes.toml` and the keychain entry (WB-048,
+  account `password/<TargetId::key()>` for `TargetId::Remote { id }`, never keyed by user name; the user stays in
+  `remotes.toml`) and inserts the target; a successful test is not required.
 - **Test connection**: builds an `HttpDirect` from the form (not yet saved) and runs
   `collect(&t, QueryRequest::internal("SELECT version(), uptime()", ..))` (WB-024: sessionless, read-only) with a
   5 s timeout. Success: "Connected · ClickHouse <version> · up <uptime> · <ms> ms". Failure classes come from WB-024's
@@ -162,8 +163,7 @@ pub fn next_probe_delay(h: &HealthState) -> Duration;          // 30 s, backoff 
 
 ## Notes
 
-- Uses `HttpDirect` from WB-024 (wave 3, before this issue's wave 5) but WB-024 is not in the dependency column;
-  the orchestrator should add it. If the transport's connection type cannot take an unsaved form, add a
+- Uses `HttpDirect` from WB-024-b. If the transport's connection type cannot take an unsaved form, add a
   constructor there in one line rather than duplicating HTTP code here.
 - CHG-03 will move remote targets into clickhousectl. The fields above are chosen to map one-to-one (name, group,
   host, ports, TLS, CA, user, secret reference), so migration is a copy plus a keychain re-key.

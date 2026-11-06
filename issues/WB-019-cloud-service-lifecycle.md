@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M1 | wb-app | M | WB-017, WB-010 | — |
+| M1 | wb-app | M | WB-010, WB-017, WB-018, WB-022, WB-048 | WB-051 |
 
 ## Summary
 
@@ -152,8 +152,7 @@ the app must follow the state itself.
 
 ## Notes
 
-- The typed confirmation comes from WB-022 (wave 3), since WB-049 lands after this issue; WB-022 is not in the
-  dependency column but merges earlier. The password reveal is WB-018's widget (same wave; see WB-018's Notes).
-  Keychain writes use WB-048.
+- The typed confirmation comes from WB-022, since WB-049 lands after this issue. The password reveal is WB-018's
+  widget. Keychain writes use WB-048.
 - chctl's own `delete --force` treats `stopped` or `idle` as stopped before deleting; this issue mirrors that.
 - An idle service also wakes on its own when queried; Wake is the explicit path.

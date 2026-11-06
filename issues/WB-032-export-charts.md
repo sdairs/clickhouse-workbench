@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M2 | wb-app (+ `wb-query::export`) | M | WB-026 | — |
+| M2 | wb-query, wb-app | M | WB-024-b, WB-026 | WB-051 |
 
 ## Summary
 
@@ -177,13 +177,14 @@ stacked bars, saving charts as images, dashboards.
 - Owns `wb-query/src/export.rs`, `wb-query/tests/export.rs`, `wb-app/src/features/export/{mod,menu,job}.rs`,
   `wb-app/src/features/chart/{mod,detect,prepare,downsample,ticks,draw,hover,palette}.rs`,
   `wb-app/tests/{export,chart}.rs`, `fixtures/http/*/export-*.json` (new).
-- Registration points: `features/mod.rs` (two features), `features/results/panes.rs` (one line), `scenes.rs`,
+- Registration points: `features/mod.rs` (two features), `features/results/panes.rs` (one line: `chart`; owned by
+  WB-026), `state.rs` (one field per feature, only if it keeps state outside the query tab), `scenes.rs`,
   `actions.rs` (`export.results`, `chart.kind_line`, `chart.kind_bar`, `chart.kind_area`).
 
 ## Notes
 
-- 01-architecture says export uses "`INTO OUTFILE` locally". `INTO OUTFILE` is a feature of `clickhouse-client`
-  and `clickhouse-local`, not the HTTP interface, so it is not used here; the streamed `FORMAT` works locally too.
+- Export streams a server-side format to a file on every route ([01-architecture.md](../design/01-architecture.md#query-transport)),
+  never `INTO OUTFILE`: that is a feature of `clickhouse-client` and `clickhouse-local`, not the HTTP interface.
 - Check Rune for whether `canvas(shape)` sizes to its container or needs an explicit size; `Shape::view_box`
   can map data coordinates directly if that is simpler.
 - Long exports through the Query API are limited by its ~30 s gateway timeout

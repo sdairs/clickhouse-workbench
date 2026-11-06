@@ -25,14 +25,16 @@ it ends; mutating commands also append a `start` line with the same `id`, so lon
  "failure":{"stage":null,"kind":"http_4xx","http_status":"403"},"pid":4242,"ppid":4100}
 ```
 
-- **Actor**: `CLICKHOUSECTL_ACTOR` first (value `[a-z0-9][a-z0-9-]{0,31}`; `workbench` → kind `app`; other values kind
-  `app` with that name; invalid values are ignored with `source: "invalid"`), then `is_ai_agent::detect()` (kind
-  `agent`, the agent id), then CI detection (kind `ci`), else kind `human` with a TTY or `unknown` without.
-- **Actor id** is the compact form consumers branch on: `agent:<id>`, `app:<name>` (`app:workbench`), `ci`, `human`,
-  `unknown` (WB-046's attribution reads it).
+- **Actor vocabulary** (`actor.id`, the compact form consumers branch on; WB-046's attribution reads it): `human`,
+  `agent:<profile>`, `app:workbench` (any `app:<name>`), `ci`, `unknown`. `<profile>`/`<name>` match
+  `[a-z0-9][a-z0-9-]{0,31}`. `kind` is the part before `:` and `name` the part after it.
+- **Precedence**: `CLICKHOUSECTL_ACTOR` first, when it holds a valid vocabulary value (`source: "env"`; the
+  workbench sets `app:workbench` on its own runs and `agent:<profile>` in agent terminals, WB-004/WB-045; CI
+  systems set `ci`); then `is_ai_agent::detect()` (`agent:<id>`, `source: "detected"`); else `human`
+  (`source: "default"`). An invalid value is ignored (`source: "invalid"`) and resolution continues.
 - **Correlation**: `invocation_id` is `CLICKHOUSECTL_INVOCATION_ID` when it is a UUID (the workbench sets one per
   command, so its command log and the journal line merge exactly), else `id`; `session` is `CLICKHOUSECTL_SESSION`
-  when it matches `[A-Za-z0-9._-]{1,64}` (set by the workbench for agent terminals, WB-045), else absent.
+  when it matches `[A-Za-z0-9._-]{1,64}` (set by the workbench for every dock terminal session, WB-045), else absent.
 - **Command shape** reuses telemetry's closed vocabulary (`telemetry::capture`): command path, flag names and
   positional slot names only. The journal must keep working in `--no-default-features` builds, so that capture code
   moves out of the telemetry feature gate (or into a shared module both use).
@@ -54,7 +56,8 @@ it ends; mutating commands also append a `start` line with the same `id`, so lon
 ## Tests
 
 - Clap: `try_parse_from` for `journal list|status|enable|disable` flags, `--since` parsing, `--actor` value enum.
-- Pure logic: inline tests for actor precedence (truth table over env, detection, CI, TTY), line serialization and
+- Pure logic: inline tests for actor precedence (truth table over a valid, invalid or absent `CLICKHOUSECTL_ACTOR`
+  and agent detection, including `app:workbench` winning over an inherited `CLAUDECODE`), line serialization and
   the 4 KiB cap, rotation with a temp dir, and a proptest that no argv value reaches the line unless a handler
   registered it as a target.
 - Local subprocess: new `tests/journal_test.rs` with a temp `HOME`: `local list --json` writes one `end` line;
@@ -72,6 +75,8 @@ New `docs/reference/journal.md` (format, fields, privacy, controls) linked from 
 
 ## Open questions
 
+- Should chctl detect CI itself (→ `ci`) or a missing TTY (→ `unknown`) before defaulting to `human`? Recommend not
+  in v1: precedence stays explicit variable → agent detection → `human`, and CI sets `CLICKHOUSECTL_ACTOR=ci`.
 - Default on or off? Recommend on: it is local, like shell history, and holds no secrets; the first-run telemetry
   notice can mention it. `DO_NOT_TRACK` should not disable it (it is not tracking); state that explicitly.
 - Should `targets` include the project path for local targets (it can reveal directory names)? Recommend yes, local only.

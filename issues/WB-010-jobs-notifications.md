@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M0 | wb-core, wb-app | M | WB-003, WB-006 | WB-013, 014, 018, 019, 020 |
+| M0 | wb-core, wb-app | M | WB-003, WB-006 | WB-013, WB-014, WB-018, WB-019, WB-020 |
 
 ## Summary
 
@@ -71,7 +71,7 @@ how it ended, across tab switches and restarts ([01-architecture.md](../design/0
 
 ## Data and commands
 
-Getters used by checks: `cloud service get ID --org-id O --json` (`/state`), `local status --json` (by name),
+Getters used by checks: `cloud service get ID --org-id O --json` (`/state`), `local clickhouse list --json` / `local postgres list --json` (by name),
 `cloud postgres get` (later). Each job's commands come from the issue that defines the job.
 
 ```rust

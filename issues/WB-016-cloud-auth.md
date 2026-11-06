@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M1 | wb-app | M | WB-004, WB-003 | WB-017 |
+| M1 | wb-app | M | WB-003, WB-004, WB-041-A | WB-017, WB-051 |
 
 ## Summary
 
@@ -25,7 +25,8 @@ chctl's. The Operator needs to know before clicking "Stop" that their session is
 
 ## Behaviour
 
-- **Cloud cwd** (`cloud_cwd()`, used by WB-017–WB-020): every Cloud invocation runs with cwd = the active project
+- **Cloud cwd** (`cloud_cwd()`, defined here and used by every Cloud caller: WB-004's runner callers, WB-017–WB-020,
+  WB-024-c, WB-028, WB-046): every Cloud invocation runs with cwd = the active project
   (WB-011), because chctl saves API keys to `<cwd>/.clickhouse/credentials.json` and reads
   `CLICKHOUSE_CLOUD_API_KEY`/`_SECRET` from `<cwd>/.env`. With no project open, cwd =
   `~/.clickhouse/workbench/home/` (created on demand). OAuth tokens are global (`~/.clickhouse/tokens.json`).
@@ -66,7 +67,9 @@ chctl's. The Operator needs to know before clicking "Stop" that their session is
   seen within 10 s or total 30 s → kill, "Login did not respond", show the last output line. The PTY transcript is
   never logged; the command log gets a hand-made `CommandRecord` (argv `cloud auth login --interactive --json`,
   exit, duration) through WB-008's `CommandSink::record`. WB-004's `Invocation::stdin_secret` does not work here:
-  chctl reads the secret from `/dev/tty`, not stdin.
+  chctl reads the secret from `/dev/tty`, not stdin. When chctl has [CHG-08](CHG-08-login-secret-stdin.md)
+  (`cloud auth login --api-key K --api-secret-stdin`), the driver switches to that through the normal runner with
+  the secret as `stdin_secret`; the PTY path stays as the fallback for older chctl.
 - **Sign out** menu: "Sign out everywhere" → `cloud auth logout --json`; "Remove OAuth login" → `--oauth`;
   "Remove this project's API key" → `--api-keys`. A confirm states the scope (OAuth is global; API keys are this
   project's). chctl prints text, not JSON, for logout: success = exit 0. Re-run status after.
@@ -152,8 +155,5 @@ chctl's. The Operator needs to know before clicking "Stop" that their session is
   `/dev/tty`. Injecting `CLICKHOUSE_CLOUD_API_*` into every invocation was rejected: a saved credentials file
   outranks env vars, and agents in the terminal would not share the login. Writing `credentials.json` directly
   was rejected: chctl owns that format.
-- The PTY comes from `wb-term` (WB-041, crate part in wave 1). It is not in this issue's dependency column; the
-  orchestrator should add it. If it is not merged, implement the driver with `portable-pty` directly behind
-  `LoginDriver` and switch later.
 - Mapping `auth status` depends on display strings (`"OAuth"`, `"read-only"`, `"yes"`). Candidate chctl gap:
   machine fields (`source`, `can_write`, `api_url`) in `auth status --json`, and a JSON event for the device code.

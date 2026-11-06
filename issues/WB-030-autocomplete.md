@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M2 | wb-query, wb-app | M | WB-025, WB-029 | — |
+| M2 | wb-query, wb-app | M | WB-025, WB-029 | WB-051 |
 
 ## Summary
 

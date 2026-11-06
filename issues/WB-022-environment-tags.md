@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M1 | wb-core, wb-app | S | WB-006 | WB-049 |
+| M1 | wb-core, wb-app | S | WB-006 | WB-013, WB-015, WB-019, WB-020, WB-037, WB-049, WB-051 |
 
 ## Summary
 
@@ -27,10 +27,10 @@ one place that decides "does this action need the name typed?".
 
 - **Tag values**: `EnvTag::{Dev, Test, Staging, Prod, Custom(String)}`; untagged is the absence of a tag
   (`Option<EnvTag>`). Custom labels are 1–24 chars of `[a-z0-9-]`, lowercased.
-- **Badges** (`env_badge(Option<&EnvTag>, &Kit) -> Option<El>`): `dev` neutral, `test` blue, `staging` purple,
-  `prod` red, custom neutral outline; untagged draws nothing. Used by every row builder (WB-012, WB-015, WB-017,
-  WB-020, WB-021), the inspector, the Fleet (WB-023) and the toolbar target picker. Hues come from the theme
-  (WB-002); add the four tokens there if missing.
+- **Badges** (`env_badge(Option<&EnvTag>, &Theme) -> Option<El>`): a thin wrapper over WB-002's
+  `theme::tag_badge(th, TagHue, label)` — `dev` neutral, `test` blue, `staging` purple, `prod` red, custom
+  `TagHue::Custom`; untagged draws nothing. Not `rune_kit::Badge`, which has no custom colours. Used by every row
+  builder (WB-012, WB-015, WB-017, WB-020, WB-021), the inspector, the Fleet (WB-023) and the toolbar target picker.
 - **Picker**: "Set environment…" in every target's context menu (registered once for all target kinds through
   WB-009's registry) opens a submenu with radio items None, dev, test, staging, prod, and "Custom…" (a small
   `TextInput`); also `env_picker(..)` as a `Select` for the inspector and WB-021's dialog. Setting prod needs no
@@ -112,7 +112,7 @@ impl SafetyPolicy<'_> {
 
 ## UI
 
-- `Badge` (four hues + outline), `Menu` submenu with radio items, `Select`, `TextInput`, `Dialog`.
+- WB-002's `theme::tag_badge` (four hues + custom), `Menu` submenu with radio items, `Select`, `TextInput`, `Dialog`.
 - Keys: a badge is keyed `<row key>/env`; a suggestion `<row key>/env-suggest`; `env_tags/menu`,
   `env_tags/menu/<none|dev|test|staging|prod|custom>`, `env_tags/custom-input`, `env_tags/picker`,
   `env_tags/suggest-menu`, `env_tags/confirm`, `env_tags/confirm/typed`, `env_tags/confirm/ok`,
@@ -149,12 +149,11 @@ impl SafetyPolicy<'_> {
   `suggest_ui.rs`, `confirm.rs`, `scenes.rs`.
 - `workbench/fixtures/env-tags/env-tags.toml` (new).
 - Scenario (new): `env-tags-basic`.
-- Registration lines: `features/mod.rs`, `actions.rs`, `scenes.rs`; badge hue tokens in WB-002's theme (one line each).
+- Registration lines: `features/mod.rs`, `actions.rs`, `scenes.rs`. Badge hues are WB-002's `TagHue` tokens.
 
 ## Notes
 
-- 01-architecture.md gives `Target.env: EnvTag` with no untagged state; WB-006 already uses `Option<EnvTag>`,
-  which this issue relies on. `env_tags.toml` contains project paths (inside `TargetId::key()`); it is a local
+- `Target.env` is `Option<EnvTag>` (WB-006), which this issue relies on. `env_tags.toml` contains project paths (inside `TargetId::key()`); it is a local
   config file, not a fixture or snapshot, so that is acceptable. Fixtures use `/fixture/...` paths.
 - The confirmation table is stricter than D-12 for Cloud deletes of non-prod services (always typed). That follows
   D-12's "Cloud deletes also show what will be lost" and costs one field.

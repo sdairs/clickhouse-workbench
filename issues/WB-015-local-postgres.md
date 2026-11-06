@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M1 | wb-app | S | WB-012, WB-013 | — |
+| M1 | wb-app | S | WB-012, WB-013, WB-022, WB-048 | WB-051 |
 
 ## Summary
 
@@ -23,14 +23,13 @@ runs it in Docker per project; the app should show it in the same place as the C
 
 ## Behaviour
 
-- **Identity**: chctl keys an instance on (name, major version). Rows use
-  `TargetId::LocalPostgres { project, name: "<name>-pg<major>" }` (chctl's own on-disk key), display name
-  `<name>`, detail `pg<major>`. This changes WB-006's `map::local` for Postgres entries (it uses the bare name,
-  which collides when one name has two majors): one function, `pg_key`, owned here. Every command that takes a name also gets `--version <major>`, so two majors under
-  one name never hit chctl's "pass --version" error.
-- **Refresh source** per open project: `local postgres list --json` with cwd = project, on the LocalProject
-  cadence (WB-006), as a second command of that kind or its own kind (`RefreshKind::LocalPostgres(path)` if WB-006
-  prefers one invocation per kind), merged into `Scope::LocalProject(path)` by id. Entries have `engine: "postgres"`, `version: "postgres:<tag>"`,
+- **Identity**: chctl keys an instance on (name, major version). Rows use WB-006's
+  `TargetId::LocalPostgres { project, key: "<name>-pg<major>" }` (chctl's own on-disk key, built by WB-006's
+  `map::pg_key`), display name `<name>`, detail `pg<major>`. Every command that takes a name also gets
+  `--version <major>`, so two majors under one name never hit chctl's "pass --version" error.
+- **Refresh source** per open project: WB-006's LocalProject kind runs `local postgres list --json` (cwd = project)
+  as its own source, separately from `local clickhouse list --json`, and merges into
+  `Scope::LocalProject { project, engine: Postgres }` by id. Entries have `engine: "postgres"`, `version: "postgres:<tag>"`,
   `tcp_port` (host port), `container_id`, no `pid` or `http_port`.
 - **Rows** render in WB-012's project section after the ClickHouse rows (WB-012 renders every Local target of the
   project; this issue registers the Postgres row builder and menu actions).
@@ -45,9 +44,9 @@ runs it in Docker per project; the app should show it in the same place as the C
 - **Docker not running**: chctl checks liveness through Docker, so with Postgres instances on disk and Docker
   down, `local postgres list` exits 1 with `docker_unavailable`. The project section then shows the last-known
   Postgres rows as Unknown plus one row "Docker isn't running" (key `local_postgres/docker/<project-id>`); the
-  inspector shows the envelope `message` (it names the cause and the platform fix) and Retry. The source backs off
-  5 s → 30 s while Docker is down and returns to 5 s after a success. ClickHouse rows are unaffected because
-  WB-012 lists ClickHouse with its own command. A project with no Postgres instances never shows this state.
+  inspector shows the envelope `message` (it names the cause and the platform fix) and Retry. WB-006's Postgres
+  source backs off 5 s → 30 s while Docker is down and returns to 5 s after a success. ClickHouse rows are
+  unaffected because WB-006 lists ClickHouse with its own command and scope. A project with no Postgres instances never shows this state.
 - **Start dialog** (action `local_pg.start`, from the project section's "+" menu "Postgres instance…"):
 
 | Field | Flag | Rules |
@@ -90,7 +89,7 @@ runs it in Docker per project; the app should show it in the same place as the C
   (outputs as WB-013's models).
 - Models: `wb-chctl/src/models/local_postgres.rs` — `PostgresStart` (with `password: Secret`, WB-004's zeroizing
   type, registered with WB-048's `Redactor` while shown), `PostgresDotenv`. The list uses WB-006's `ServerList`.
-- `pub fn pg_key(name: &str, version: &str) -> String` — `("default", "postgres:17-alpine")` → `default-pg17`.
+- Keys come from WB-006's `map::pg_key` — `("default", "postgres:17-alpine")` → `default-pg17`.
 
 ## UI
 
@@ -103,7 +102,6 @@ runs it in Docker per project; the app should show it in the same place as the C
 
 ## Acceptance criteria
 
-- [ ] `pg_key` handles `postgres:17`, `postgres:17-alpine`, `postgres:18.1` — unit test.
 - [ ] Fixture `local-postgres-list.mixed.json` (one running 18, one stopped 17 under the same name) yields two rows with
       distinct keys and details `pg18 · :5433` and `pg17` — unit test + `--tree` assertion in scene `local-pg-mixed`.
 - [ ] Scenario `local-pg-docker-down` (`list` exits 1 with `docker_unavailable`): Postgres rows turn Unknown,
@@ -125,7 +123,7 @@ runs it in Docker per project; the app should show it in the same place as the C
 
 ## Files
 
-- `workbench/crates/wb-app/src/features/local_postgres/` (new): `mod.rs`, `source.rs`, `rows.rs`, `start.rs`,
+- `workbench/crates/wb-app/src/features/local_postgres/` (new): `mod.rs`, `rows.rs`, `start.rs`,
   `actions.rs`, `scenes.rs`.
 - `workbench/crates/wb-chctl/src/models/local_postgres.rs` (new) + one line in `models/mod.rs`.
 - Fixtures (new, under `fixtures/chctl/`): `local-postgres-list.mixed.json`, `local-postgres-start.fresh.json`
@@ -136,9 +134,6 @@ runs it in Docker per project; the app should show it in the same place as the C
 
 ## Notes
 
-- 01-architecture.md's `TargetId::LocalPostgres { project, name }` has no major version; this issue puts the
-  major in `name` (`default-pg17`). If WB-006 prefers a separate field, change `pg_key` only.
-- Uses the keychain from WB-048 (wave 3), which is not in this issue's dependency column; it lands earlier.
 - `local status --json` would list both engines but fails entirely when Docker is down; that is why ClickHouse
   and Postgres use separate list commands.
 - Fixture passwords use WB-048's sentinel `wb-sentinel-secret`, so its guard test proves masking.

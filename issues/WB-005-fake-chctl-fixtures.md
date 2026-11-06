@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M0 | wb-chctl | M | WB-004 | every scene, UI test and walkthrough (WB-051) |
+| M0 | wb-chctl | M | WB-004 | — |
 
 ## Summary
 
@@ -74,9 +74,8 @@ Build agents never touch real infrastructure or Cloud credentials
   | File | Source |
   | --- | --- |
   | `chctl/version.txt` | captured |
-  | `chctl/local-status.empty.json`, `.populated.json` | captured / populated by script |
-  | `chctl/local-clickhouse-list.populated.json`, `local-clickhouse-list-global.populated.json` | captured |
-  | `chctl/local-postgres-list.empty.json` | captured |
+  | `chctl/local-clickhouse-list.empty.json`, `.populated.json`, `local-clickhouse-list-global.populated.json` | captured / populated by script |
+  | `chctl/local-postgres-list.empty.json` (captured), `local-postgres-list.populated.json` (hand-written) | captured / hand-written |
   | `chctl/local-list.json`, `chctl/local-which.json` | captured |
   | `chctl/cloud-auth-status.signed-out.json` | captured |
   | `chctl/cloud-auth-status.api-key.json`, `cloud-org-list.json`, `cloud-service-list.json` | hand-written |
@@ -91,7 +90,7 @@ Build agents never touch real infrastructure or Cloud credentials
   `--scratch` (creates a temp project, runs `clickhousectl local clickhouse start wb-fixture --json` there with the
   installed default version, and on exit runs `local clickhouse stop wb-fixture --json` and
   `local clickhouse remove wb-fixture --json` in that project via `trap`). It then runs only the read-only commands in the table above
-  (`--version`, `local status`, `local clickhouse list [--global]`, `local postgres list`, `local list`,
+  (`--version`, `local clickhouse list [--global]`, `local postgres list`, `local list`,
   `local which`, `cloud auth status`), all `--json`, writes each file, and runs the scrubber. It never runs any
   other Cloud command and never Postgres/Docker lifecycle.
 - **Scrubbing** (`scripts/scrub-fixture.py`, also run as a test over every fixture): home dir → `/home/user`,
@@ -156,7 +155,8 @@ real Cloud output (never automated).
 
 - `local clickhouse list --global` lists running servers only; a stopped server in another project never
   appears there. Keep a fixture that shows this.
-- `local status --json` returns Postgres in the same `servers[]` with `engine: "postgres"`; entries carry
-  `name`, `running`, and optional `pid`, `version`, `http_port`, `tcp_port`, `project`, `container_id`.
+- `local clickhouse list --json` and `local postgres list --json` share one entry shape (`engine` tells them
+  apart): `name`, `running`, and optional `pid`, `version`, `http_port`, `tcp_port`, `project`, `container_id`.
+  The app refreshes with these two, not `local status --json` (it fails whole with `docker_unavailable`).
 - WB-006 owns the models that decode these files; if it merges first it may add fixture files with these exact
   names, and this issue adopts them.

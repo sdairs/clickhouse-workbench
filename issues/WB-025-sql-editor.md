@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M2 | wb-app | M | WB-003, WB-024 | WB-026, WB-028, WB-030, WB-044, WB-049 |
+| M2 | wb-app | M | WB-003, WB-024-a, WB-024-c | WB-026, WB-028, WB-030, WB-044, WB-049, WB-051 |
 
 ## Summary
 
@@ -141,10 +141,11 @@ local target). Actions registered with WB-009 ids `query.new_tab`, `query.run`, 
       with a selection spanning two statements, and for Run All; byte ranges are absolute.
 - [ ] Unit: the lexer-to-`Syntax` mapping colours `PREWHERE`, `FINAL`, `# comment`, `$$x$$`, `{id:UInt64}` and
       `::DateTime64(3)` (golden ranges).
-- [ ] `rune::Runtime` test: type two statements, put the caret in the second, press ⌘↩ on a `FakeClickHouse`
-      target; the fake receives exactly the second statement's bytes, with `session_id` set.
-- [ ] `rune::Runtime` test: ⇧⌘↩ over three statements where the second fails stops after it (the fake saw
-      exactly two requests, in order) and the tab holds two result entries, the second an error.
+- [ ] `rune::Runtime` test: type two statements, put the caret in the second, press ⌘↩ on a target backed by
+      WB-024-a's `ScriptedTransport`; it records exactly one request whose `sql` is the second statement's bytes,
+      with `session` set.
+- [ ] `rune::Runtime` test: ⇧⌘↩ over three statements where the second fails stops after it (the scripted
+      transport saw exactly two requests, in order) and the tab holds two result entries, the second an error.
 - [ ] `rune::Runtime` test: a syntax-error fixture at byte 20 of statement 2 places `query/error-mark` over the
       right token and the caret at that absolute byte.
 - [ ] `rune::Runtime` test: open via scripted file dialog (`Runtime::resolve_file_dialog`), edit, title shows
@@ -162,7 +163,8 @@ prod read-only policy and write detection (WB-049; this issue only calls its pol
 ## Files
 
 - Owns `wb-app/src/features/query/{mod,state,editor,highlight,run,files,target_chip,side_pane}.rs` and
-  `wb-app/tests/query_editor.rs`; creates the registration point `features/query/side_panes.rs` (empty list).
+  `wb-app/tests/query_editor.rs`; creates and owns the registration point `features/query/side_panes.rs` (empty
+  `SIDE_PANES` list; WB-028 and WB-029 register).
   `highlight.rs` exposes `pub fn spans(text: &str, k: &Kit) -> Vec<Span>` for read-only SQL elsewhere (DDL views).
 - Registration points: `features/mod.rs` (`mod query;` + `&query::FEATURE`), `actions.rs` (the action ids
   above), `scenes.rs` (the scenes above), `state.rs` (`pub query: QueryFeatureState`).
@@ -174,8 +176,8 @@ prod read-only policy and write detection (WB-049; this issue only calls its pol
   (status bar shows Ln/Col) and leave long lines wrapping. Large files (> 5 MiB) are out of scope per D-01.
 - Check Rune for caret geometry (needed by WB-030's popup and for scrolling the error mark into view);
   `TextEdit::line_of_byte` / `line_range` exist, a caret rect may not.
-- ⌘O / ⌘S / ⇧⌘S / ⌘/ are not in [02-ux.md](../design/02-ux.md#navigation-and-keys); they are the platform
-  defaults and should be added there. ⌘E (open table data viewer) belongs to WB-033.
+- ⌘O / ⌘S / ⇧⌘S / ⌘/ follow [02-ux.md](../design/02-ux.md#navigation-and-keys). ⌘E (open table data viewer)
+  belongs to WB-033.
 - Rune's `TextArea` handles ⌘Z/⇧⌘Z; programmatic edits (toggle comment, indent) should use `TextEdit` methods
   (`set_selection`, `insert`) inside one undo group so they undo as one step.
 - Persisting buffer text in `workspace.json` is a choice; if WB-007 prefers, buffers can live in

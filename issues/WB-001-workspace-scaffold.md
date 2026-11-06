@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M0 | all | S | — | every other WB issue |
+| M0 | all | S | — | WB-002, WB-004, WB-024-a, WB-034, WB-041-A |
 
 ## Summary
 
@@ -113,8 +113,8 @@ Theme (WB-002), shell (WB-003), the `Feature` registry type (WB-003), action typ
 
 - Scenes in Rune are `fn(&mut S)` applied to the initial state before `setup`; they cannot await. Later issues
   that need chctl data in a scene must prime state synchronously (WB-005's `FakeChctl::respond_now`).
-- [06-swarm-playbook.md](../design/06-swarm-playbook.md) lists registration points but not where `AppState`
-  fields go; this issue makes `wb-app/src/state.rs` that point (one field line plus its `Default`).
+- This issue creates `wb-app/src/state.rs`, the registration point for `AppState` fields listed in
+  [06-swarm-playbook.md](../design/06-swarm-playbook.md) (one field line plus its `Default` per feature).
 - The root `Cargo.toml` change makes the install-integration classifier select its suite (root manifest is an
   install path); harmless, since this branch is never opened as a PR without a person deciding to.
 - Rune at this rev builds on stable Rust with edition 2024; no `rust-toolchain` file is needed. If the pinned

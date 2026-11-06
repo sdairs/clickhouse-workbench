@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M3 | wb-lineage, wb-app | L | WB-034 | WB-036, WB-038 |
+| M3 | wb-lineage, wb-app | L | WB-003, WB-024-b, WB-034 | WB-036, WB-038, WB-051 |
 
 ## Summary
 
@@ -183,9 +183,7 @@ persisting the cache across restarts.
 
 ## Notes
 
-- The README lists only WB-034 as a dependency. Building the canvas on `FixtureLineageSource` needs nothing else
-  (wave 4 says "035 (on fixtures)"), but the tab also needs WB-003 (tabs, inspector) and the real source needs
-  WB-024 and WB-004; wire `QueryLineageSource` once they merge. Kept as listed.
+- Build the canvas on `FixtureLineageSource` first; `QueryLineageSource` runs over WB-024-b.
 - Rune `rune-mermaid` has a Sugiyama layout in `src/layered.rs`, but the module is private (`mod layered;`) and caps
   diagrams at 400 items; read it as a reference, don't depend on it.
 - Check Rune for a cheaper hit test on large `Shape`s and for dashed strokes before hand-rolling more; neither exists

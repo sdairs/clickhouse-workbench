@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M1 | wb-core, wb-app | S | WB-006, WB-007 | WB-012 (and through it WB-013, WB-015, WB-023) |
+| M1 | wb-core, wb-app | S | WB-006, WB-007 | WB-012, WB-051 |
 
 ## Summary
 
@@ -30,8 +30,8 @@ where `.env` files go, or which saved Cloud API key is active (API keys are save
   `ProjectId` is the first 12 hex chars of SHA-256 of the canonical path: a short, stable id for the picker's and
   sections' element keys. Target rows keep using WB-006's `TargetId::key()`. Canonicalise with
   `std::fs::canonicalize`; after the first chctl call, prefer `project_scope.path` from its JSON (chctl's own
-  canonical form) and re-key if it differs (symlinked folders). Inventory scopes are `Scope::LocalProject(path)`
-  and refresh kinds `RefreshKind::LocalProject(path)` (WB-006): opening a project `watch`es its kind, closing
+  canonical form) and re-key if it differs (symlinked folders). Inventory scopes are `Scope::LocalProject { project,
+  engine }` and refresh kinds `RefreshKind::LocalProject(path)` (WB-006): opening a project `watch`es its kind, closing
   `unwatch`es it.
 - **Open**: toolbar project picker → "Open folder…" (⌘O) calls `tx.open_folder(FileDialogOptions { title:
   "Open project".into(), .. }, cb)`. Cancel does nothing. A path that is not a directory or not readable shows

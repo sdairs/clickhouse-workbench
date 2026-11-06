@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M3 | wb-app | M | WB-039 | — |
+| M3 | wb-app | M | WB-039 | WB-051 |
 
 ## Summary
 
@@ -148,8 +148,7 @@ rather than adding one here.
 
 ## Notes
 
-- 02-ux.md says the script opens "against the *left* target" and the example pair is `local default ↔ prod-eu`; read
-  literally, that migrates local to match prod. This issue keeps "left is changed" and relies on Swap for the
-  local → prod direction. If a person decides the reverse, only the header text and the target of the opened tab change.
+- Direction is [D-14](../design/04-decisions.md#d-14--migration-direction): the script changes the LEFT target to
+  match the RIGHT and opens on the left target only; to promote local schema to prod, Swap so prod is on the left.
 - The safe list is conservative on purpose; ClickHouse accepts many more `MODIFY COLUMN` conversions, but some rewrite
   every part or fail midway on bad values. Extend it from real cases, one test each.

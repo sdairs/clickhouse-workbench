@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M4 | wb-core, wb-chctl, wb-app | L | WB-008, WB-017, WB-024 | WB-047 |
+| M4 | wb-core, wb-app | L | WB-008, WB-017, WB-024-b, WB-028, WB-045 | WB-047, WB-051 |
 
 ## Summary
 
@@ -75,15 +75,19 @@ auth changes — it never starts the auth flow from a background poll.
 **Attribution** (`attribution.rs`; first rule that matches wins; each event carries `Confidence::{Exact, Inferred}`
 or the actor `Unknown`):
 
-1. Command log record (`CommandRecord.mutating`, `actor = "workbench"`) → **You via the workbench**: app
+1. Command log record (`CommandRecord.mutating`, `actor = "app:workbench"`) → **You via the workbench**: app
    mutations are clicked by a person. Shown as **Workbench** only if WB-004 later marks automatic runs (it has no
    such field today); Exact.
-2. Journal entry → the entry's actor (`agent:<id>` → Agent; `human` → You; `workbench` → dropped as a duplicate of 1);
-   if the entry carries a session id that matches an `AgentSessionInfo` (WB-045), link the session; Exact.
+2. Journal entry → the entry's `actor.id` in CHG-02's vocabulary (`agent:<profile>` → Agent; `human` → You;
+   `app:workbench` → dropped as a duplicate of 1; `ci` → Unknown with hint "CI"; `unknown` → Unknown);
+   if the entry's `session` matches an `AgentSessionInfo` (WB-045, set as `CLICKHOUSECTL_SESSION`), link the
+   session; Exact.
 3. query_log row whose `query_id` is in this app's query history (WB-024/WB-028) → You (SQL editor); Exact.
-   `HttpDirect` only: `ChctlQueryApi` sends no `query_id` (WB-024), so those statements fall to later rules.
-4. query_log `log_comment` that parses as `{"actor": "...", "session": "..."}` (what CHG-02-aware chctl would set,
-   see Notes) → that actor; Exact.
+   `HttpDirect` only: `ChctlQueryApi` sends no `query_id` (WB-024), so those statements fall to later rules. A row
+   whose query starts with `/* chwb:` is the app's own internal query (WB-024's marker, every transport) and is
+   never an event (DDL never carries it).
+4. query_log `log_comment` that parses as `{"chctl": "<invocation_id>", "actor": "...", "session": "..."}` (CHG-02's
+   opt-in correlation, see Notes) → that actor, linked to the journal entry with that `invocation_id`; Exact.
 5. `http_user_agent` or Cloud `userAgent` containing `(agent=<id>)` (chctl's User-Agent under a detected agent) →
    Agent(id); Inferred session if exactly one app session of that profile was running then.
 6. Cloud `actorType`: `system` → Cloud (system); `support` → ClickHouse support; `user` with a browser user agent →
@@ -96,7 +100,8 @@ or the actor `Unknown`):
 
 **Dedup and linking.** Event identity is `(source, source_key)`: command log record id, journal entry id, Cloud
 activity `id`, `(target, query_id)`. Then: (a) a command log record and a journal entry for the same invocation
-(same invocation id if CHG-02 records one, else same argv + start within 1 s) merge, command log wins; (b) a chctl
+(same `invocation_id`: WB-004 sets `CLICKHOUSECTL_INVOCATION_ID` and CHG-02 records it; else same argv + start
+within 1 s) merge, command log wins; (b) a chctl
 mutation on a Cloud service and a Cloud activity of the matching type for the same `serviceId` within 120 s merge
 into one event with both records (chctl actor kept, Cloud adds the server-side time); (c) DDL rows linked to a journal
 `local client` / `cloud service query` entry show as children of that entry's event. Merged events list every
@@ -188,12 +193,12 @@ events (INSERT volumes) beyond the `Data` kind placeholder; persisting the timel
 
 ## Notes
 
-- Gaps to propose to CHG-02 (not built here): record `CLICKHOUSECTL_SESSION` and a per-invocation id the app passes
-  as `CLICKHOUSECTL_INVOCATION_ID`; have `local client` and `cloud service query` pass a JSON `log_comment` with
-  actor and session so rule 4 makes agent DDL exact; add the actor to chctl's User-Agent next to `agent=`.
+- CHG-02 records `actor.id`, `session` (`CLICKHOUSECTL_SESSION`) and `invocation_id` (`CLICKHOUSECTL_INVOCATION_ID`);
+  its JSON `log_comment` from `local client` and `cloud service query` (which makes rule 4 exact for agent DDL) and
+  the actor in chctl's User-Agent are opt-in open questions there, not built here.
 - Without CHG-02, agent DDL through `clickhousectl local client` is mostly Unknown or Inferred: `query_log` has no
   process or env information. That is the honest result and the UI must show it as such.
-- Dependency note: rule 2 and 7 use WB-045's session registry, which isn't a listed dependency; without it, those
-  rules link no sessions. Rule 3 needs WB-028's history store.
+- Rule 3 needs WB-028's history store, which is not a dependency; without it rule 3 matches only `query_id`s the
+  running session recorded.
 - Cloud `query_log` on SharedMergeTree services: confirm `clusterAllReplicas('default', …)` is the right cluster
   name for the service and that `is_initial_query = 1` removes replicated DDL copies (check on a scratch service).

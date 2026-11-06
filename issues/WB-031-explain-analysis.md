@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M2 | wb-app (+ `wb-query::explain`) | M | WB-026 | — |
+| M2 | wb-query, wb-app | M | WB-024-b, WB-026 | WB-051 |
 
 ## Summary
 
@@ -153,13 +153,14 @@ from `system.trace_log`, historical query analysis across many queries (WB-037's
 - Owns `wb-query/src/{explain,query_log}.rs`, `wb-query/tests/{explain,query_log}.rs`,
   `wb-app/src/features/explain/{mod,plan,pipeline,indexes,estimate,stats}.rs`, `wb-app/tests/explain.rs`,
   `fixtures/http/*/explain-*.json`, `fixtures/http/*/query-log-*.json` (new).
-- Registration points: `features/mod.rs`, `features/results/panes.rs` (two lines), `scenes.rs`, `actions.rs`
-  (`explain.open`, `explain.rerun`).
+- Registration points: `features/mod.rs`, `features/results/panes.rs` (two lines: `explain`, `stats`; owned by
+  WB-026), `scenes.rs`, `actions.rs` (`explain.open`, `explain.rerun`), `state.rs` (one field, only if the feature
+  keeps state outside the query tab).
 
 ## Notes
 
-- The README table lists `wb-app` only; the parsers live in `wb-query` so they are unit-testable without UI.
-  Depends on WB-024 transitively through WB-026; it also reads WB-029's `Tree` usage patterns but not its code.
+- The parsers live in `wb-query` so they are unit-testable without UI. Depends on WB-024 transitively through
+  WB-026; it also reads WB-029's `Tree` usage patterns but not its code.
 - `description = 1` is the default for `EXPLAIN PLAN`; it is spelled out so a server default change cannot drop it.
 - `SYSTEM FLUSH LOGS` on a local server is safe (single-user, ours); the prohibition elsewhere follows D-12's
   "nothing writes to prod as a side effect".

@@ -61,7 +61,7 @@ pub struct ChctlRunner { bin: PathBuf, version: semver::Version, limit: Semaphor
 
 pub struct Invocation { args: Vec<String>, cwd: Option<PathBuf>, env: Vec<(String, String)>,
                         timeout: Duration, mutating: bool, secret_args: Vec<usize> /* redacted in the log */,
-                        stdin: Option<Secret> /* SQL or a secret, never argv */ }
+                        stdin_secret: Option<Secret> /* SQL or a secret, never argv */ }
 
 pub enum ChctlError {
     Usage { stderr: String },                       // exit 2
@@ -93,10 +93,11 @@ impl ChctlRunner {
 - **Project refresh** uses `local clickhouse list --json` and `local postgres list --json` separately, not
   `local status`: `local status` fails whole with `docker_unavailable` when Docker is down, hiding ClickHouse rows.
 - **Mark the actor**: the app sets `CLICKHOUSECTL_ACTOR=app:workbench` on its own invocations; agent sessions started
-  from the dock get `CLICKHOUSECTL_ACTOR=agent:<profile>` and `CLICKHOUSECTL_SESSION=<id>` (WB-045). Values follow
+  from the dock get `CLICKHOUSECTL_ACTOR=agent:<profile>`; every dock session (agent or shell) gets
+  `CLICKHOUSECTL_SESSION=<id>`, and each invocation `CLICKHOUSECTL_INVOCATION_ID` (WB-004, WB-045). Values follow
   CHG-02's vocabulary (`human`, `agent:<id>`, `app:workbench`, `ci`, `unknown`); precedence is the explicit variable,
   then chctl's agent detection, then `human`.
-- **Secrets never in argv**: SQL and secrets go on stdin (`Invocation::stdin`). Where chctl only takes a secret as a
+- **Secrets never in argv**: SQL and secrets go on stdin (`Invocation::stdin_secret`). Where chctl only takes a secret as a
   flag (`cloud auth login --api-secret`), the app drives the command's `--interactive` mode over a PTY (WB-016) and
   CHG-08 asks chctl for a stdin path.
 - **Every invocation is a `CommandRecord`** (args with secrets redacted, cwd, start, duration, exit, error code)
@@ -170,7 +171,7 @@ pub trait QueryTransport: Send + Sync {
     fn capabilities(&self) -> Caps; // progress? cancel? multi-statement? settings?
 }
 
-pub struct QueryRequest { sql: String, kind: QueryKind /* user | internal */, database: Option<String>,
+pub struct QueryRequest { sql: String, kind: StatementKind, tag: Option<&'static str> /* app queries get a chwb marker */, database: Option<String>,
                           query_id: String /* uuid */, session: Option<SessionId> /* SET persists per tab */,
                           settings: BTreeMap<String, String>, params: BTreeMap<String, String> /* {name:Type} */,
                           format: Format /* JSONCompactEachRowWithNamesAndTypes or …WithProgress */,

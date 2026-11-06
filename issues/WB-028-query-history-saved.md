@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M2 | wb-core, wb-app | S | WB-007, WB-025 | — (feeds WB-009's recent-queries source and WB-030's optional usage ranking) |
+| M2 | wb-core, wb-app | S | WB-007, WB-025 | WB-046, WB-051 |
 
 ## Summary
 
@@ -81,7 +81,8 @@ Cloud console's SQL console shares; reading and writing them through chctl keeps
     disabled there with "Parameters need a direct connection (add the service password)".
   - Save: "Save to Cloud…" opens a `Dialog` (name, database, SQL = selection or whole buffer, parameters from
     the bar) and runs `cloud saved-query create <service-id> --org-id <org> --name <N> --database <D>
-    --sql-file - [--param k=v]… --json`, SQL on stdin (`Invocation::stdin_secret`), `mutating()`.
+    --sql-file - [--param k=v]… --json`, SQL on stdin (`Invocation::stdin_secret`), `mutating()`, cwd = WB-016's
+    `cloud_cwd()` (as for every saved-query command).
   - Update (tab has `saved`): `cloud saved-query update <service-id> <id> --org-id <org> --new-name <N>
     --database <D> --sql-file - [--param k=v]… --json`. Update replaces the whole definition, so every field
     and every parameter is always passed.
@@ -157,15 +158,13 @@ query snippets/templates.
 - Owns `wb-core/src/history.rs`, `wb-core/tests/history.rs`, `wb-chctl/src/models/saved_query.rs` (+ decode
   tests), `wb-app/src/features/history/{mod,pane,saved,params}.rs`, `wb-app/tests/history.rs`, the fixtures above.
 - Registration points: `wb-chctl/src/models/mod.rs`, `features/mod.rs`, `features/query/side_panes.rs` (two
-  lines), `actions.rs` (`history.toggle`,
+  lines, owned by WB-025), `actions.rs` (`history.toggle`,
   `history.save_to_cloud`), `scenes.rs`, `state.rs` (`pub history: HistoryState`).
 
 ## Notes
 
-- ⌘Y and the side pane are additions to [02-ux.md](../design/02-ux.md), which names History as an Analyst screen
-  but gives it no place; the side pane keeps it next to the editor.
-- `update`/`delete` are not in [03-chctl-contract.md](../design/03-chctl-contract.md) (it lists list/get/create);
-  add them there with this issue.
+- ⌘Y and the History side pane follow [02-ux.md](../design/02-ux.md#query); saved-query commands follow
+  [03-chctl-contract.md](../design/03-chctl-contract.md#cloud).
 - `--param k=v` values go in argv (chctl has no file or stdin form for them); parameters are defaults, not
   secrets, but the dialog says so.
 - If WB-048 ships no SQL redactor, add `redact_sql` there (orchestrator note) rather than here.

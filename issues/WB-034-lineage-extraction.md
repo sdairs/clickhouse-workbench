@@ -2,12 +2,12 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M3 | wb-lineage | L | WB-001 | WB-035, WB-036, WB-038, WB-040 |
+| M3 | wb-lineage | L | WB-001 | WB-035, WB-051 |
 
 ## Summary
 
 A pure function that turns rows already fetched from `system.tables`, `system.databases`,
-`system.dictionaries`, `system.view_refreshes` and `clickhousectl cloud clickpipe list --json` into a typed
+`system.dictionaries`, `system.view_refreshes` and `clickhousectl cloud clickpipe list <SERVICE_ID> --json` into a typed
 `Graph` of sources, tables, views, MVs, dictionaries and pipes joined by typed edges. No IO, no UI, no SQL
 execution: WB-035 fetches the rows (through WB-024) and draws the graph. Ships with recorded fixtures and the
 seed script that produces them.

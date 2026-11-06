@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M1 | wb-app | M | WB-017 | — |
+| M1 | wb-app | M | WB-010, WB-017, WB-018, WB-022, WB-048 | WB-051 |
 
 ## Summary
 
@@ -91,6 +91,7 @@ Vision item 1 (Cloud organizations with their ClickHouse and Postgres services).
 
 ## Data and commands
 
+- Every command runs with cwd = WB-016's `cloud_cwd()`.
 - `cloud postgres list --org-id O --json` → `[PostgresListItem]`.
 - `cloud postgres get ID --org-id O --json` → `PostgresService` (`id`, `name`, `state`, `hostname`, `username`,
   `postgresVersion`, `size`, `storageSize`, `haType`, `isPrimary`, `provider`, `region`, `ipAccessList`,
@@ -155,6 +156,4 @@ Vision item 1 (Cloud organizations with their ClickHouse and Postgres services).
 - There is no start or stop for Cloud Postgres in chctl; `restart` is the only state action.
 - Replica → primary linkage is missing from the API (`PostgresService` and `PostgresServiceListItem` have only
   `isPrimary`). Candidate gap for the Cloud API and chctl: a `primaryId`/`sourceId` field.
-- This issue also needs WB-010 (jobs), WB-018's reveal widget, WB-022's confirm and WB-048's keychain, none in its
-  dependency column; all land before or with it.
 - No command lists valid Postgres sizes or regions; both are free text validated by the server.

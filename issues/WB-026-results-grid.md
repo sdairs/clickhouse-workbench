@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M2 | wb-app | M | WB-024, WB-025 | WB-027, WB-031, WB-032, WB-033, WB-051, WB-052 |
+| M2 | wb-app | M | WB-024-a, WB-025 | WB-027, WB-031, WB-032, WB-033, WB-051, WB-052 |
 
 ## Summary
 
@@ -150,8 +150,9 @@ progress line (WB-027), editing cells.
 - Owns `wb-app/src/features/results/{mod,grid,cell,expand,copy,sort,entries,panes}.rs`,
   `wb-app/tests/results_grid.rs`.
 - Registration points: `features/mod.rs`, `scenes.rs`, `actions.rs` (`results.copy`, `results.copy_with_header`,
-  `results.expand`, `results.next_entry`, `results.prev_entry`); `features/results/panes.rs` is a new
-  registration point (one line per pane) used by WB-031 and WB-032.
+  `results.expand`, `results.next_entry`, `results.prev_entry`). Creates and owns the registration point
+  `features/results/panes.rs` (empty `PANES` list, one line per pane; WB-031 and WB-032 register). No `state.rs`
+  field: `ResultsState` lives in each query tab's state (WB-025).
 
 ## Notes
 
@@ -162,5 +163,5 @@ progress line (WB-027), editing cells.
   under the name) and cell-level selection; neither is in the API today.
 - Digit grouping defaults off: grouping ids and years looks wrong; the 02-ux wireframe's `51 204` is a toggle
   turned on, not a default.
-- The new `results::PANES` list is a registration point not in [06-swarm-playbook.md](../design/06-swarm-playbook.md);
-  the orchestrator should add it there.
+- `features/results/panes.rs` is a registration point owned by this issue ([06-swarm-playbook.md](../design/06-swarm-playbook.md));
+  WB-031 and WB-032 add one line each.

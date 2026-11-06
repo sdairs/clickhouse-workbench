@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M3 | wb-app (+ `ConsumerStore` in wb-core) | M | WB-024 | WB-036 (soft) |
+| M3 | wb-core, wb-app | M | WB-017, WB-022, WB-024-b | WB-051 |
 
 ## Summary
 
@@ -27,8 +27,9 @@ means hand-written `query_log` SQL in a terminal.
 
 **Live** (refresh every 2 s while visible over `HttpDirect`; every 10 s over `ChctlQueryApi`; paused when hidden).
 Rows: user, client (classified), interface, address, elapsed, read rows/bytes, memory, query (first line,
-mono, expandable), replica (Cloud). The app's own queries start with the comment `/* chwb:connections */` and, where the transport takes settings
-(`Caps.settings`; `ChctlQueryApi` does not), also carry `log_comment = 'chwb:connections'`; both are hidden unless
+mono, expandable), replica (Cloud). The app's own queries start with the comment `/* chwb:connections */` (WB-024's
+`tag`, on every transport) and, where the transport takes settings (`Caps.settings`; `ChctlQueryApi` does not until
+CHG-07's `--setting`), also carry `log_comment = 'chwb:connections'`; both are hidden unless
 "Show workbench queries" is on.
 
 **Kill**: a row's ✕ opens a `Dialog` with user, elapsed, replica and the first 300 characters of the query. On
@@ -205,10 +206,10 @@ chctl fixtures `fixtures/chctl/cloud-clickpipe-list.json`, `cloud-service-query-
 
 ## Notes
 
-- Depends on WB-024 as listed; it also uses the Service page (WB-017), prod policy (WB-022/WB-049), the wake action
-  (WB-019) and persistence (WB-007). All are earlier waves than this one (wave 6), so none blocks.
-- `ConsumerStore` lives in wb-core so WB-036 can read it without importing a wb-app feature;
-  `consumers.toml` needs a row in 01-architecture's persistence table.
+- Beyond its listed dependencies it uses WB-049's prod policy, the wake action (WB-019) and persistence (WB-007),
+  all earlier waves, so none blocks.
+- `ConsumerStore` lives in wb-core so WB-036 can read it without importing a wb-app feature; it persists to
+  `consumers.toml` (01-architecture's persistence table).
 - Verify on the live checklist: the exact `client_name` clickhouse-client sends, what ClickPipes and the Cloud SQL
   console look like in `query_log` (add rules from captured rows), and whether `KILL QUERY ON CLUSTER 'default'`
   is accepted on Cloud; if not, a plain `KILL QUERY` only reaches the replica the request lands on, and the dialog

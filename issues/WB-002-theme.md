@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M0 | wb-app | S | WB-001 | WB-003 and every screen |
+| M0 | wb-app | S | WB-001 | WB-003 |
 
 ## Summary
 

@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M1 | wb-app | M | WB-017, WB-010 | — |
+| M1 | wb-app | M | WB-010, WB-017, WB-048 | WB-019, WB-020, WB-051 |
 
 ## Summary
 
@@ -148,15 +148,13 @@ still teaches the CLI.
 
 ## Notes
 
-- There is no tier option: `cloud service create` has no `--tier`, and `--profile` is enterprise/BYOC only.
-  03-chctl-contract.md says `cloud service profile` gives "providers, regions, tiers"; it gives instance
-  profiles for one region only.
+- There is no tier option: `cloud service create` has no `--tier`, and `--profile` is enterprise/BYOC only;
+  `cloud service profile list --region R` gives instance profiles for one region only.
 - No clickhousectl command lists providers or regions. `regions.rs` copies the values accepted by the Cloud API
   library at 0.5.0 — aws: ap-northeast-1, ap-northeast-2, ap-south-1, ap-southeast-1, ap-southeast-2,
   ca-central-1, eu-central-1, eu-west-1, eu-west-2, il-central-1, us-east-1, us-east-2, us-west-2; gcp: us-east1,
   us-central1, europe-west2, europe-west4, asia-southeast1, asia-northeast1; azure: eastus, eastus2, westus3,
   germanywestcentral, centralus. Free text stays allowed. Candidate chctl gap: a region/provider listing.
-- Uses WB-048 (keychain, wave 3), not in the dependency column. The shared `secret_reveal` widget is wanted by
-  WB-015, WB-019 and WB-020 in the same wave: schedule this issue first in wave 6, or let the first to land create
-  it and the others adopt it.
+- The shared `secret_reveal` widget is wanted by WB-015, WB-019 and WB-020. WB-019 and WB-020 depend on this
+  issue; WB-015 does not, so whichever of WB-015 and this issue lands first creates it and the other adopts it.
 - Check Rune for a clipboard write from a handler (the README documents `tx.read_clipboard`).

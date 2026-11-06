@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M4 | wb-app | M | WB-042, WB-044 | — (WB-046 uses its session registry when present) |
+| M4 | wb-core, wb-app | M | WB-042, WB-044 | WB-046, WB-051 |
 
 ## Summary
 
@@ -49,20 +49,21 @@ session isn't live). The token is minted by WB-044's `SessionTokens` and revoked
 | Variable | Value | Why |
 | --- | --- | --- |
 | `WB_SESSION_ID` | session uuid | lets CHG-02's journal (and anything else) tie a chctl run to this tab |
-| `CLICKHOUSECTL_SESSION` | same uuid | proposed CHG-02 field; harmless if chctl ignores it |
-| `CLICKHOUSECTL_ACTOR` | `agent:<id>` for agent profiles (`agent:claude-code`, `agent:codex`, `agent:opencode`, `agent:clickcode`); **unset** for Shell | below |
+| `CLICKHOUSECTL_SESSION` | same uuid | CHG-02 records it as the journal line's `session`; harmless if chctl ignores it |
+| `CLICKHOUSECTL_ACTOR` | `agent:<profile>` for agent profiles (`agent:claude-code`, `agent:codex`, `agent:opencode`, `agent:clickcode`); **unset** for Shell | below |
 | `WB_BRIDGE_SOCKET`, `WB_BRIDGE_SESSION`, `WB_BRIDGE_TOKEN`, `WB_BRIDGE_STDIO` | socket path, ids, token, shim path | generic contract |
 | `WB_MCP_CONFIG` | path to a Claude-style `mcpServers` JSON | generic contract (ClickCode, hand-run harnesses) |
 | `WB_CONTEXT_FILE` | `.clickhouse/workbench/context.md` path when enabled | non-MCP harnesses |
 
 **Who is the actor?** For an agent profile the actor is the agent: commands come from its tool calls, even though a
 person started it. chctl invoked by the agent inherits the harness's env through its shell tool, so it sees
-`CLICKHOUSECTL_ACTOR=agent:<id>` and CHG-02 records it. The Shell profile leaves it unset on purpose: a person
+`CLICKHOUSECTL_ACTOR=agent:<profile>` and CHG-02 records it as `actor.id`. The Shell profile leaves it unset on purpose: a person
 typing there is a human, and an agent the person starts by hand from that shell is still recognised by chctl's own
 `is_ai_agent::detect()` (Claude Code sets `CLAUDECODE`, Codex `CODEX_*`, OpenCode `OPENCODE*`), which already
-labels chctl's User-Agent `clickhousectl/<v> (agent=claude-code)`. Precedence proposed to CHG-02: explicit
-`CLICKHOUSECTL_ACTOR` → `is_ai_agent` → `human`. The app's own runs keep `CLICKHOUSECTL_ACTOR=workbench` (WB-004),
-and WB-041 strips any inherited value. Caveat recorded for the UI: in an agent session, commands a person runs
+labels chctl's User-Agent `clickhousectl/<v> (agent=claude-code)`. CHG-02's precedence: explicit
+`CLICKHOUSECTL_ACTOR` → `is_ai_agent` → `human`, over the vocabulary `human`, `agent:<profile>`, `app:workbench`,
+`ci`, `unknown`. The app's own runs keep `CLICKHOUSECTL_ACTOR=app:workbench` (WB-004), and WB-041 strips any
+inherited value. Caveat recorded for the UI: in an agent session, commands a person runs
 through the harness's own shell escape (e.g. `!` in Claude Code) are labelled agent.
 
 **Detection.** On first open of the menu and on Settings refresh: resolve each binary on the login-shell PATH
@@ -127,7 +128,7 @@ Element keys: `agents/new` (dock and toolbar button), `agents/menu`, `agents/pro
 ## Acceptance criteria
 
 - [ ] `launch_spec` golden tests for each profile: argv, env (incl. `CLICKHOUSECTL_ACTOR` set for agents, absent for
-      Shell, `CLICKHOUSECTL_ACTOR=workbench` never leaking), and the written config files parse as JSON/TOML and
+      Shell, `CLICKHOUSECTL_ACTOR=app:workbench` never leaking), and the written config files parse as JSON/TOML and
       name the shim. Check: unit tests.
 - [ ] Live check (a person, once, noted in the Log; never automated): Claude Code, Codex and OpenCode each start
       with the generated wiring and list the 12 `clickhouse_workbench` tools; their own configured servers still load.
@@ -163,9 +164,8 @@ harness; agent-to-app chat UI; starting agents outside the dock; remote/SSH sess
   OpenCode reads `OPENCODE_CONFIG` (also `OPENCODE_CONFIG_CONTENT`) and merges it with the user's config, and
   `--standalone` is needed so a shared background server doesn't ignore the per-session config; Claude's
   `--allowedTools mcp__<server>` pre-approves a whole server.
-- The README lists only `wb-app`; the ~40-line `wb-core/src/agents.rs` registry is here because WB-046 (wb-core)
-  must read sessions without depending on `wb-app`.
-- The README title omits OpenCode, and 02-ux's profile list omits it too; D-06 and this issue include it.
+- The ~40-line `wb-core/src/agents.rs` registry is here because WB-046 (wb-core) must read sessions without
+  depending on `wb-app`.
 - Codex's `shell_environment_policy` can filter env for commands the agent runs; `CLICKHOUSECTL_ACTOR` doesn't
   match its default `*KEY*/*SECRET*/*TOKEN*` excludes, but `WB_BRIDGE_TOKEN` does — fine, only the shim needs it,
   and the shim gets it from the MCP config's `env`.

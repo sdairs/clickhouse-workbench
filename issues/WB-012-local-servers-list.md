@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M1 | wb-app | M | WB-003, WB-006, WB-011 | WB-013, WB-015, WB-023 |
+| M1 | wb-app | M | WB-003, WB-006, WB-011 | WB-013, WB-015, WB-023, WB-051 |
 
 ## Summary
 
@@ -23,12 +23,11 @@ started, including in other repositories, without running `local clickhouse list
 
 ## Behaviour
 
-- **Project source**: WB-006's `RefreshKind::LocalProject(path)` (watched per open project by WB-011). This issue
-  changes the command that kind runs from `local status --json` to **`local clickhouse list --json`** (cwd = the
-  project). Reason: `local status` lists both engines and fails as a whole with `docker_unavailable` when the project
-  has a Postgres instance and Docker is down, which would hide the ClickHouse rows; WB-015 lists Postgres with its
-  own command. Mapping stays WB-006's `map::local`; cadence stays WB-006's (5 s focused, 15 s unfocused, paused
-  hidden, boosted under a job).
+- **Project source**: WB-006's `RefreshKind::LocalProject(path)` (watched per open project by WB-011), whose
+  ClickHouse source runs **`local clickhouse list --json`** (cwd = the project), never `local status` (it fails
+  whole with `docker_unavailable` when Docker is down); Postgres is a separate source (WB-006, rendered by WB-015).
+  Mapping stays WB-006's `map::local`; cadence stays WB-006's (5 s focused, 15 s unfocused, paused hidden, boosted
+  under a job).
 - **Global source**: `RefreshKind::LocalGlobal` runs `local clickhouse list --global --json` (cwd = active project
   or the app home). This issue `watch`es it only while "all projects" is expanded and `unwatch`es it when collapsed,
   and sets its cadence to 15 s focused / 60 s unfocused (process discovery can take seconds) with a 20 s timeout.
@@ -53,7 +52,8 @@ started, including in other repositories, without running `local clickhouse list
   chctl 0.5.0 omits `version`, `pid`, `http_port` and `tcp_port` for a stopped ClickHouse server (it resolves them
   on each start); newer builds report the last-run `version`. Show what is present, never invent.
 - **Ordering**: `default` first, then names ascending. Never reorder by status (rows would jump on refresh).
-- **Errors**: when `InventoryStore::health(&Scope::LocalProject(p))` is `Stale { since, code }`, rows stay, dimmed,
+- **Errors**: when `InventoryStore::health(&Scope::LocalProject { project: p, engine: ClickHouse })` is
+  `Stale { since, code }`, rows stay, dimmed,
   with a footer row "Couldn't refresh · <age>" (Retry → `Scheduler::refresh_now`, "Copy command"); the inspector
   shows the envelope `message` (and for `server_metadata_invalid`, its `guidance[].message` lines). Never branch on
   message text. A section that never refreshed shows only the error row.
@@ -86,7 +86,8 @@ started, including in other repositories, without running `local clickhouse list
 
 - WB-003 `SidebarSpec { order: 100, .. }` returning a `rune_kit::shell::SidebarSection` per open project (title
   "Local · ~/acme", `.count(n)`) and one for "Local · all projects" (collapsed by default, state persisted via
-  WB-007). Rows are `SidebarRow` with `.detail(version)` and `.trailing(env badge)` (WB-022); a status-coloured dot
+  WB-007). Rows are `SidebarRow` with `.detail(version)` and `.trailing(env badge)` (WB-022's `env_badge`, drawn with
+  WB-002's `theme::tag_badge`, not `rune_kit::Badge`); a status-coloured dot
   in the leading slot; transitional states use `RowStatus::Busy`.
 - Context menu: `rune_kit::context_menu("local_servers/menu", trigger, s.menu_point)`.
 - Keys: `local_servers/section/<project-id>`, `local_servers/row/<target-key>`, `local_servers/empty/<project-id>`,
@@ -123,8 +124,7 @@ started, including in other repositories, without running `local clickhouse list
 
 - `workbench/crates/wb-app/src/features/local_servers/` (new): `mod.rs`, `sections.rs`, `rows.rs` (row builder
   registry by `Engine`), `inspector.rs`, `actions.rs`, `scenes.rs`.
-- One-line change to WB-006's LocalProject source command (`local status` → `local clickhouse list`) and the
-  LocalGlobal cadence; tell the orchestrator.
+- One-line change to WB-006's LocalGlobal cadence; tell the orchestrator.
 - Fixtures (new): `chctl/local-clickhouse-list.mixed.json`, `chctl/local-clickhouse-list.empty.json`,
   `chctl/local-clickhouse-list.running-test.json`; reuses WB-005's `local-clickhouse-list.populated.json`,
   `local-clickhouse-list-global.populated.json` and `errors/` envelopes (adds `errors/io-error.stderr`).

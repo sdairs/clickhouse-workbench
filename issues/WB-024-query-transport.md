@@ -1,8 +1,10 @@
 # WB-024 — Query transports, connection resolution, streaming decoder
 
-| Milestone | Crate(s) | Size | Depends on | Blocks |
-| --- | --- | --- | --- | --- |
-| M2 | wb-query | L | WB-006 | WB-025, WB-026, WB-027, WB-029, WB-037, WB-046 (and through them all of M2) |
+| Part | Milestone | Crate(s) | Size | Depends on | Blocks |
+| --- | --- | --- | --- | --- | --- |
+| WB-024-a — query core | M2 | wb-query | M | WB-001 | WB-024-b, WB-025, WB-026, WB-051 |
+| WB-024-b — `HttpDirect`, resolver, sessions, `FakeClickHouse` | M2 | wb-query | M | WB-024-a, WB-006, WB-048 | WB-021, WB-027, WB-029, WB-031, WB-032, WB-035, WB-037, WB-039, WB-046, WB-051, WB-052 |
+| WB-024-c — `ChctlQueryApi` | M2 | wb-query | S | WB-024-a, WB-004, WB-005 | WB-051 |
 
 ## Summary
 
@@ -11,7 +13,8 @@ ClickHouse's HTTP interface, `ChctlQueryApi` over `clickhousectl cloud service q
 `TargetId` to one of them, a streaming decoder into a column-typed `ResultSet`, a ClickHouse-aware statement
 splitter and lexer, per-tab HTTP sessions, error mapping (including exceptions that arrive mid-stream), and
 `FakeClickHouse`, a local HTTP server that replays recorded responses so nothing downstream needs a real server.
-No UI. This is the long pole of M2; see Notes for the recommended three-way split.
+No UI. This is the long pole of M2, so it is built in three parts, one branch each, matching the README rows:
+**WB-024-a** (Part A below), **WB-024-b** (Part B) and **WB-024-c** (Part C).
 
 ## Why
 
@@ -29,7 +32,20 @@ Every M2 screen reads `ResultSet`, `QueryError` and `Statement`; getting them ri
 
 ## Behaviour
 
-### Part A — pure core (no IO)
+### Part A (WB-024-a) — pure core (no IO)
+
+Part A also owns the `transport` module's types (`QueryTransport`, `QueryRequest`, `QueryStream`, `QueryEvent`,
+`Caps`, `collect`), because Part C and WB-025/026 build on Part A alone, and a `ScriptedTransport` (feature `fake`)
+that replays a list of `QueryEvent`s with virtual delays, so UI issues can test before `FakeClickHouse` (Part B)
+lands. Part A also declares the resolution types (`Resolved`, `ResolveError` with `NotReady(Status)` and
+`Unsupported`), so WB-025 can render those states against `ScriptedTransport`; Part B implements
+`ConnectionResolver`.
+
+**App marker.** Every query the app generates itself (`QueryRequest::internal`, and requests with `tag` set) starts
+with `/* chwb:<kind> */ ` (`<kind>` from `tag`, e.g. `schema`, `connections`, `compare`; `internal` when unset), on
+every transport, so Connections (WB-037) and Activity (WB-046) can tell them apart even where no `log_comment` or
+`query_id` reaches the server. User SQL from the editor is sent byte-identical (no marker). Error positions in a
+marked query are shifted back by the marker's length before they reach the caller.
 
 **Type parser.** `parse_type(&str) -> ChType` for every type name ClickHouse prints in the second header line:
 `Nullable(T)`, `LowCardinality(T)`, `Bool`, `(U)Int8…256`, `Float32/64`, `BFloat16`, `Decimal(P, S)` (and
@@ -95,12 +111,13 @@ leading `(` and `WITH … SELECT`), and an explicit trailing `FORMAT <name>` if 
 picks the statement containing the caret; else one ending on the caret's line; else the next one below; else
 the last one above.
 
-**Progress.** `Progress` parses the JSON object ClickHouse uses in `X-ClickHouse-Progress`,
-`X-ClickHouse-Summary` and in-band `{"progress":…}` lines: string-encoded `read_rows`, `read_bytes`,
+**Progress.** `Progress` parses the JSON object ClickHouse uses in in-band `{"progress":…}` rows of
+`JSONCompactEachRowWithProgress` and in the final `X-ClickHouse-Summary` header (never live
+`X-ClickHouse-Progress` headers; see Notes): string-encoded `read_rows`, `read_bytes`,
 `written_rows`, `written_bytes`, `total_rows_to_read`, `result_rows`, `result_bytes`, `elapsed_ns`,
 `memory_usage` (absent keys = 0; unknown keys kept in `extra`).
 
-### Part B — `HttpDirect`, connection resolution, sessions, `FakeClickHouse`
+### Part B (WB-024-b) — `HttpDirect`, connection resolution, sessions, `FakeClickHouse`
 
 **Resolution.** `ConnectionResolver::resolve(&TargetId)` reads WB-006's `InventoryStore` snapshot and a
 `SecretSource` (WB-048 implements it; tests use a map). It never runs chctl at query time.
@@ -163,18 +180,19 @@ query_id = '…'` request arrives (then it writes a `QUERY_WAS_CANCELLED` (394) 
 every request (params, headers minus `X-ClickHouse-Key`, body) for assertions, and synthesises large results
 (`"generate": {"rows": 100000, "columns": [["n","UInt64"],["s","String"]]}`) so fixtures stay small.
 
-### Part C — `ChctlQueryApi`
+### Part C (WB-024-c) — `ChctlQueryApi`
 
-Runs `clickhousectl cloud service query <service-id> --org-id <org> --queries-file - --format
-<wire-format> [--database <db>] --no-auto-enable` through WB-004's `Chctl::stream_lines`, with the SQL
+Runs `clickhousectl cloud service query <service-id> --org-id <org> --queries-file - --no-auto-enable --format
+<wire-format> [--database <db>]` (cwd = WB-016's `cloud_cwd()`) through WB-004's `Chctl::stream_lines`, with the SQL
 on **stdin** via `Invocation::stdin_secret` (argv is visible in `ps` and the command log; SQL can hold secrets,
 and a `Secret` is never recorded) and `.timeout(120 s)` (the gateway itself gives up after about 30 s).
-`--json` cannot be combined with `--format` (clap rejects it), so errors arrive as human text on stderr and WB-004
+`--json` cannot be combined with `--format` until CHG-07 (clap rejects it), so errors arrive as human text on stderr and WB-004
 maps exit 1 to `Runtime { code: "unparsed", message: <last stderr line> }`; mapping here uses the exit status:
 4 → `QueryError::Auth`; 3 → `Cancelled`; 1 → `QueryError::Chctl`, plus `parse_exception` over stderr and the
 stdout tail for a ClickHouse code. One statement per call (the Query API rejects multi-statement);
 no settings, sessions, params or `query_id` (`Caps` says so; WB-049 must classify statements client-side
-because `readonly` cannot be sent). The row cap kills the child. Cancel kills the child and returns
+because `readonly` cannot be sent until CHG-07's `--setting`). The `/* chwb:<kind> */` marker is the only way
+the server side can tell these queries are the app's. The row cap kills the child. Cancel kills the child and returns
 `Cancelled { may_complete: true }`. `--no-auto-enable` stops a query from silently binding the user's API key
 to the service's Query API endpoint (a Cloud write); when chctl refuses for that reason, the error offers an
 explicit "Enable Query API for this service" action (WB-025) that re-runs once without the flag after a
@@ -183,8 +201,8 @@ passes `…WithProgress` through is a live-checklist item).
 
 ## Data and commands
 
-- `clickhousectl cloud service query <id> --org-id O --queries-file - --format JSONCompactEachRowWithNamesAndTypes
-  [--database D] [--no-auto-enable]` (checked against 0.5.0 `--help`; stdout streams chunk by chunk).
+- `clickhousectl cloud service query <id> --org-id O --queries-file - --no-auto-enable --format
+  JSONCompactEachRowWithNamesAndTypes [--database D]` (checked against 0.5.0 `--help`; stdout streams chunk by chunk).
 - SQL: the probe above; cancel `KILL QUERY WHERE query_id = {qid:String} ASYNC` (Cloud targets add
   `ON CLUSTER default`); cap/poll `SELECT read_rows, read_bytes, total_rows_approx, memory_usage,
   peak_memory_usage, elapsed FROM system.processes WHERE query_id = {qid:String}` (Cloud: from
@@ -231,7 +249,8 @@ pub mod transport {
         fn capabilities(&self) -> Caps; }
     pub struct QueryRequest { pub sql: String, pub database: Option<String>, pub query_id: String,
         pub settings: BTreeMap<String, String>, pub format: Format, pub max_rows: usize, pub readonly: bool,
-        pub kind: StatementKind, pub session: Option<SessionId>, pub params: BTreeMap<String, String> }
+        pub kind: StatementKind, pub session: Option<SessionId>, pub params: BTreeMap<String, String>,
+        pub tag: Option<&'static str> /* Some → leading `/* chwb:<tag> */`; None → user SQL, unmodified */ }
     pub enum Format { Rows, Raw(String) }   // Rows = JSONCompactEachRow{WithNamesAndTypes|WithProgress}
     pub struct Caps { pub progress: ProgressSource, pub cancel: CancelKind, pub multi_statement: bool,
         pub settings: bool, pub sessions: bool, pub params: bool, pub binary_formats: bool }
@@ -242,11 +261,12 @@ pub mod transport {
         Progress(Progress), Capped { at: usize }, Finished(Finish), Failed(QueryError) }
     impl QueryRequest {
         /// The app's own metadata reads (catalog, stats, explain, polls): sessionless, `readonly`,
-        /// `max_rows` 100 000, `kind` from `split`, fresh `query_id`.
-        pub fn internal(sql: impl Into<String>, params: BTreeMap<String, String>) -> Self; }
+        /// `max_rows` 100 000, `kind` from `split`, fresh `query_id`, `tag` = "internal".
+        pub fn internal(sql: impl Into<String>, params: BTreeMap<String, String>) -> Self;
+        pub fn tag(self, kind: &'static str) -> Self; }
     /// Run a request to completion and collect its rows; past `max_rows`, `ResultSet::is_capped()` is true.
     pub async fn collect(t: &dyn QueryTransport, q: QueryRequest) -> Result<ResultSet, QueryError>; }
-pub mod conn    { pub trait SecretSource: Send + Sync { fn password(&self, t: &TargetId) -> Option<SecretString>; }
+pub mod conn    { pub trait SecretSource: Send + Sync { fn password(&self, t: &TargetId) -> Option<wb_chctl::Secret>; }
     pub struct ConnectionResolver; impl ConnectionResolver {
         pub fn resolve(&self, t: &TargetId) -> Result<Resolved, ResolveError>; }
     pub struct Resolved { pub transport: Arc<dyn QueryTransport>, pub route: Route /* Http | QueryApi */, pub wakes: bool } }
@@ -256,7 +276,9 @@ pub mod session { pub struct Session; impl Session { pub fn new() -> Self; pub f
 pub mod progress { pub struct Progress { pub read_rows: u64, pub read_bytes: u64, pub written_rows: u64,
     pub written_bytes: u64, pub total_rows_to_read: u64, pub result_rows: u64, pub elapsed_ns: u64,
     pub memory_usage: u64 } pub fn parse_progress(json: &str) -> Option<Progress>; }
-#[cfg(feature = "fake")] pub mod fake { pub struct FakeClickHouse; impl FakeClickHouse {
+#[cfg(feature = "fake")] pub mod scripted { pub struct ScriptedTransport; impl ScriptedTransport {   // Part A
+    pub fn new(script: Vec<(Duration, QueryEvent)>, caps: Caps) -> Self; pub fn requests(&self) -> Vec<QueryRequest>; } }
+#[cfg(feature = "fake")] pub mod fake { pub struct FakeClickHouse; impl FakeClickHouse {                // Part B
     pub async fn start(cassettes: &Path) -> Self; pub fn url(&self) -> String; pub fn requests(&self) -> Vec<RecordedRequest>; } }
 ```
 
@@ -265,6 +287,8 @@ pub mod progress { pub struct Progress { pub read_rows: u64, pub read_bytes: u64
 None. wb-app glue (WB-025) forwards `QueryStream` events to the UI thread over a channel plus the Rune waker.
 
 ## Acceptance criteria
+
+**WB-024-a (Part A)**
 
 - [ ] Unit: `parse_type` round-trips every type string in `fixtures/http/*/select-types.json` and the table
       above; unknown names become `Other` (no panics: property test over random type strings).
@@ -278,6 +302,15 @@ None. wb-app glue (WB-025) forwards `QueryStream` events to the UI thread over a
 - [ ] Property: `split` never panics, ranges are in order and non-overlapping, and joining statement texts with
       `;` re-splits to the same statements; unit cases for `#`, nested comments, heredocs, `\'`, backticks,
       `{p:String}`, `INSERT … FORMAT CSV` inline data, unterminated strings.
+- [ ] Unit: `QueryRequest::internal(..)` and `.tag("schema")` produce SQL starting `/* chwb:internal */` and
+      `/* chwb:schema */`; a request with `tag: None` is sent byte-identical; a server error position in a marked
+      query maps back to the caller's SQL.
+- [ ] Unit: `ScriptedTransport` replays its events in order with virtual delays and records requests.
+- [ ] Bench (`--profile perf`, ignored test): decoding 1M rows × 10 mixed columns ≥ 1M rows/s on one core and
+      `ResultSet` memory ≤ 2× the wire size.
+
+**WB-024-b (Part B)**
+
 - [ ] Integration on `FakeClickHouse`: request has `query_id`, `default_format`, the pinned settings, `readonly=2`
       when asked, no credentials in the URL, SQL body byte-identical to the input.
 - [ ] Integration: 100 000 generated rows stream with the first `Rows` event before the body ends; with
@@ -288,10 +321,14 @@ None. wb-app glue (WB-025) forwards `QueryStream` events to the UI thread over a
       `truncated-chunked` → `Truncated`; `explicit-format-csv` → `Bytes` events, no `Schema`.
 - [ ] Unit: `ConnectionResolver` over a fixture inventory picks the transport in each row of the table, and
       `NotReady` / `Unsupported` for stopped and Postgres targets.
+- [ ] Unit: `SecretSource` returns `wb_chctl::Secret`; no password appears in a recorded request's params, URL or
+      `Debug` output (sentinel `wb-sentinel-secret`).
+
+**WB-024-c (Part C)**
+
 - [ ] `ChctlQueryApi` on WB-005's `FakeChctl`: argv is exactly as above with SQL only on stdin; exit 4 → `Auth`;
       killed child → `Cancelled { may_complete: true }`; stdout lines decode to the same `ResultSet` as HTTP.
-- [ ] Bench (`--profile perf`, ignored test): decoding 1M rows × 10 mixed columns ≥ 1M rows/s on one core and
-      `ResultSet` memory ≤ 2× the wire size.
+- [ ] `ChctlQueryApi` runs with cwd = `cloud_cwd()`, and an internal request's stdin starts `/* chwb:`.
 
 ## Out of scope
 
@@ -300,9 +337,10 @@ export file writing (WB-032); catalog queries (WB-029); `PsqlTransport`; native 
 
 ## Files
 
-- Owns `workbench/crates/wb-query/src/{lib,types,result,decode,lex,split,error,transport,conn,session,progress}.rs`,
-  `src/http/{mod,request,exception}.rs`, `src/chctl.rs`, `src/fake/{mod,cassette}.rs`, `wb-query/Cargo.toml`
-  (reqwest with `stream`, `rustls-tls`, `gzip`, `zstd`; hyper + hyper-util for the fake; serde_json `raw_value`).
+- Part A: `workbench/crates/wb-query/src/{lib,types,result,decode,lex,split,error,transport,progress,scripted}.rs`,
+  `wb-query/Cargo.toml` (serde_json `raw_value`). Part B: `src/{conn,session}.rs`, `src/http/{mod,request,exception}.rs`,
+  `src/fake/{mod,cassette}.rs` (adds reqwest with `stream`, `rustls-tls`, `gzip`, `zstd`; hyper + hyper-util for the
+  fake). Part C: `src/chctl.rs`.
 - `impl conn::SecretSource for wb_core::secrets::CachedSecrets` in `conn.rs` (WB-048's type; the orphan rule puts
   the impl here), called off the UI thread because a cache miss reads the keychain.
 - `wb-query/tests/{decode,split,http,session,chctl}.rs`; `wb-query/examples/capture_http.rs` (fixture capture).
@@ -310,14 +348,11 @@ export file writing (WB-032); catalog queries (WB-029); `PsqlTransport`; native 
 
 ## Notes
 
-- **Split recommendation.** Do this as three branches, each its own commit and verifier: **WB-024a** Part A (pure
-  core: types, decoder, exceptions, lexer/splitter, progress; S–M, no deps beyond WB-001, startable in wave 2),
-  **WB-024b** Part B (HttpDirect, resolver, sessions, fake server, fixtures; M; needs 024a + WB-006), **WB-024c**
-  Part C (ChctlQueryApi; S; needs 024a + WB-004/005). 025/026/029 can start on 024a + the fake. The README table
-  keeps one row; the orchestrator decides.
-- **Dependencies the table omits**: WB-004 (`Chctl::stream_lines`, `Invocation::stdin_secret`), WB-005 (fakes), WB-048 (passwords: this issue defines `SecretSource` so 048 plugs
-  in), WB-021 (remote endpoints; resolution works once remotes land in the inventory). WB-006's `Endpoint.username` supplies the
-  user (local `default` when absent).
+- **Parts.** Three branches, each its own commit and verifier, as the README rows say: WB-024-a (pure core, plus
+  the transport types and `ScriptedTransport`), WB-024-b (HttpDirect, resolver, sessions, fake server, fixtures),
+  WB-024-c (ChctlQueryApi). WB-025/026 start on WB-024-a and `ScriptedTransport`.
+- Part B defines `SecretSource` so WB-048 plugs in; remote endpoints resolve once WB-021 puts remotes in the
+  inventory. WB-006's `Endpoint.username` supplies the user (local `default` when absent).
 - **Progress headers.** `send_progress_in_http_headers=1` makes ClickHouse emit `X-ClickHouse-Progress` lines
   *inside the response head* until the first body byte. reqwest/hyper only return the head when it is complete,
   so live header progress is invisible to them, and hyper rejects heads over 100 headers (≈10 s of progress at the
@@ -328,8 +363,7 @@ export file writing (WB-032); catalog queries (WB-029); `PsqlTransport`; native 
   subqueries and on remote shards; `break` there could silently truncate an inner result. Verify on a captured
   server before ever enabling it; until then the cap is client-side plus cancel.
 - **`readonly=2`, not 1.** With `readonly=1` the server refuses every other setting in the same request (code 164),
-  including the pinned output settings. `readonly=2` still forbids writes and DDL. D-12 and 01-architecture say
-  `readonly = 1`; WB-049 should adopt 2.
+  including the pinned output settings. `readonly=2` still forbids writes and DDL (D-12, WB-049).
 - **Exception framing.** The tagged `__exception__` block (with `X-ClickHouse-Exception-Tag`) and the
   `http_write_exception_in_output_format` default (1 on 24.10, 0 on 25.12/26.9, checked via `system.settings`)
   vary by version: capture `midstream-*` on both 24.10 and 26.9 and pin the parser to what is recorded.
@@ -339,7 +373,6 @@ export file writing (WB-032); catalog queries (WB-029); `PsqlTransport`; native 
   replaces query ids with deterministic ones, and drops `X-ClickHouse-Server-Display-Name`.
 - A running Query API query holds one of WB-004's four chctl permits for up to two minutes; if inventory refresh
   starves in practice, give queries their own permit (orchestrator decision, WB-004 owns the semaphore).
-- **chctl gap (proposed CHG-07).** Allow `cloud service query --json --format F`: format on stdout, the JSON error
-  envelope on stderr (chctl already does this when it detects an agent). Without it `ChctlQueryApi` cannot branch
-  on error codes, against [03 rule 4](../design/03-chctl-contract.md#rules-the-app-follows). Also `--setting K=V`
-  so prod tabs can send `readonly` through the Query API.
+- **chctl gap ([CHG-07](CHG-07-query-api-json-errors-settings.md)).** `cloud service query --json --format F`
+  (format on stdout, the JSON error envelope on stderr) and `--setting K=V`. Until then `ChctlQueryApi` cannot
+  branch on error codes ([03 rule 4](../design/03-chctl-contract.md#rules-the-app-follows)) or send `readonly`.

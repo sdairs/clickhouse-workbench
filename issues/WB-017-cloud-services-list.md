@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M1 | wb-app | M | WB-016, WB-006 | WB-018, WB-019, WB-020, WB-023, WB-046 |
+| M1 | wb-app | M | WB-006, WB-016 | WB-018, WB-019, WB-020, WB-023, WB-037, WB-046, WB-051 |
 
 ## Summary
 
@@ -50,7 +50,8 @@ local test next to Cloud prod in one sidebar, and to know at a glance whether a 
 | missing | Unknown | — |
 | any other string | Unknown, raw string kept in `facts.raw_state` | the raw string |
 
-- **Rows**: status dot, name, env badge (WB-022), detail per the table. Services with the same `dataWarehouseId`
+- **Rows**: status dot, name, env badge (WB-022's `env_badge`, drawn with WB-002's `theme::tag_badge`), detail
+  per the table. Services with the same `dataWarehouseId`
   group: the `isPrimary: true` one at depth 0, the others under it at `.depth(1)` with detail suffix `read-only`
   when `isReadonly`. Otherwise order by name. Rows keep their keys across refreshes (merge by
   `TargetId::CloudService { org, id }`).
@@ -99,7 +100,7 @@ local test next to Cloud prod in one sidebar, and to know at a glance whether a 
   `isPrimary`, `isReadonly`, `releaseChannel`, `createdAt`, `byocId`, `hasTransparentDataEncryption`,
   `complianceType`, `tags[]{ key, value }`. All optional.
 - Models: WB-006's `cloud_orgs::Org` and `cloud_services::Service`. This issue adds the optional fields WB-006 does
-  not declare (`autoscalingMode`, `minReplicas`, `maxReplicas`, `replicaMemoryGb`, `profile`, `currentScaling`,
+  not declare (`autoscalingMode`, `currentScaling`,
   `scalingSchedule` (raw), `ipAccessList`, `privateEndpointIds`, `dataWarehouseId`, `isPrimary`, `releaseChannel`,
   `createdAt`, `byocId`, `hasTransparentDataEncryption`, `complianceType`, `tags`) plus `IpAccessEntry`,
   `CurrentScaling`, `Tag` structs — additive edits to `cloud_services.rs`, coordinated with the orchestrator.
@@ -110,7 +111,8 @@ local test next to Cloud prod in one sidebar, and to know at a glance whether a 
 
 - `SidebarSection` per org, `SidebarRow` with `.depth`, `RowStatus::Busy` for transitional states; Service page as
   a main tab with a `SegmentedControl` for page tabs, `Card`s per Overview section, a `Table` for endpoints and IP
-  list, `Collapsible` for All fields, `Badge`s, `IconButton` copy buttons.
+  list, `Collapsible` for All fields, env badges via WB-002's `theme::tag_badge` (not `rune_kit::Badge`, which
+  takes no custom colours), `IconButton` copy buttons.
 - Keys: `cloud_services/section/<org-id>`, `cloud_services/row/<target-key>`,
   `cloud_services/empty/<org-id>`, `cloud_services/stale/<org-id>`, `cloud_services/inspector`,
   `cloud_services/page/<target-key>`, `cloud_services/page/status`, `cloud_services/page/endpoints`,
@@ -163,8 +165,8 @@ local test next to Cloud prod in one sidebar, and to know at a glance whether a 
 ## Notes
 
 - `tier` is not in clickhousectl's JSON: the CLI builds the Cloud API library without `deprecated-fields`, so
-  `Service.tier` (and `minTotalMemoryGb`/`maxTotalMemoryGb`) are never emitted. The Overview shows scaling fields
-  instead. WB-006's `Service` model and `TargetFacts.tier`, 01's `TargetFacts` comment and 03's "tier" should drop it.
+  `Service.tier` (and `minTotalMemoryGb`/`maxTotalMemoryGb`) are never emitted. The Overview shows replicas,
+  memory and profile instead, as WB-006's `TargetFacts` does.
 - Unknown states keep the raw string in `facts.raw_state` (WB-006), so 03's rule 5 ("shown verbatim") holds.
 - `cloud service stop` can end in `stopped` or `idle` (per its help), so "Stopped" in the sidebar may follow a stop
   as either.

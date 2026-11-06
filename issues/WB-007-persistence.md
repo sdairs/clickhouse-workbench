@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M0 | wb-core | S | WB-006 | WB-008, 010, 011, 021, 022, 028 |
+| M0 | wb-core, wb-app | S | WB-006 | WB-008, WB-011, WB-028, WB-050 |
 
 ## Summary
 
@@ -133,5 +133,4 @@ Registration point: `state.rs` (+1: `pub store`).
 ## Notes
 
 - `jobs.json` is not in the architecture's table; it is added here for WB-010's "survive restarts".
-- The README table lists this issue as wb-core only; the small `wb-app/src/persist.rs` wiring is included here
-  because nobody else owns it.
+- The small `wb-app/src/persist.rs` wiring is included here because nobody else owns it.

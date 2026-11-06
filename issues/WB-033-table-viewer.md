@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M2 | wb-app | M | WB-026, WB-029 | WB-051 (its Lineage sub-tab lights up when WB-035 lands) |
+| M2 | wb-app | M | WB-026, WB-029 | WB-051 |
 
 ## Summary
 

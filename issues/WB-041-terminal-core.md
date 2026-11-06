@@ -1,14 +1,16 @@
 # WB-041 — Terminal core: PTY, VT backend, cell-grid renderer
 
-| Milestone | Crate(s) | Size | Depends on | Blocks |
-| --- | --- | --- | --- | --- |
-| M4 | wb-term, wb-app | L | WB-001 (crate, part A), WB-003 (view, part B) | WB-042, WB-043, WB-052 |
+| Part | Milestone | Crate(s) | Size | Depends on | Blocks |
+| --- | --- | --- | --- | --- | --- |
+| WB-041-A — terminal core crate | M4 | wb-term | M | WB-001 | WB-016, WB-041-B, WB-043, WB-051 |
+| WB-041-B — terminal view | M4 | wb-app | M | WB-003, WB-041-A | WB-042, WB-051, WB-052 |
 
 ## Summary
 
 A real terminal: a PTY, a VT emulator behind a `VtBackend` trait (implemented with `alacritty_terminal`), and a
-monospace cell-grid view drawn with Rune text runs. Part A is the `wb-term` crate (no UI, wave 1); part B is
-the `terminal` feature's grid view in `wb-app` (wave 4). WB-042 adds the dock tabs around it.
+monospace cell-grid view drawn with Rune text runs. Built in two parts, one branch each, matching the README rows:
+**WB-041-A** is the `wb-term` crate (no UI, wave 1; WB-016 drives its `Pty`); **WB-041-B** is the `terminal`
+feature's grid view in `wb-app` (wave 4). WB-042 adds the dock tabs around it.
 
 ## Why
 
@@ -159,14 +161,16 @@ Element keys: `terminal/view` (focusable, `on_key`, `on_physical_input`, `on_dra
 `on_pointer_move_local`, `on_secondary_press_local`), `terminal/row/<n>`, `terminal/cursor`,
 `terminal/selection`, `terminal/preedit`. Keys Rune's routing would otherwise take — Tab, Shift-Tab, Escape,
 Return, arrows, Page Up/Down, Home/End — are claimed in `on_physical_input` while the view is focused; text and
-Ctrl/Option chords come through `on_key`; ⌘ chords not listed above go on to the app. Context menu (`Menu` at the
-pointer): Copy, Paste, Select All, Clear Scrollback. Scenes (from `Replay` fixtures, light and dark):
+Ctrl/Option chords come through `on_key`. Shortcuts are scoped by focus ([02-ux.md](../design/02-ux.md#navigation-and-keys)):
+a focused terminal receives every key except the chords the app reserves (⌘K, ⌘T, ⌘W, ⌘1…⌘9, ⇧⌘B, ⌥⌘I, ⌃\`),
+which go on to the app; ⌘C, ⌘V and ⌘A are the terminal's (below). Context menu (`Menu` at the pointer): Copy,
+Paste, Select All, Clear (⌘K's usual terminal meaning), Clear Scrollback. Scenes (from `Replay` fixtures, light and dark):
 `terminal-shell-prompt`, `terminal-colors` (16/256/truecolor and attributes), `terminal-tui-altscreen`,
 `terminal-wide-chars`, `terminal-selection`, `terminal-exited`.
 
 ## Acceptance criteria
 
-Part A (`wb-term`):
+**WB-041-A** (`wb-term` crate):
 - [ ] ≥ 25 recorded VT fixtures under `workbench/fixtures/vt/<name>.bin`, each with a `<name>.grid.txt` (rows as
       text) and `<name>.style.json` (style runs, cursor, modes) snapshot; a fixture test replays each and diffs
       the snapshot. Cover every sequence family in Behaviour plus a real Claude Code startup and a `vim` session
@@ -179,10 +183,11 @@ Part A (`wb-term`):
       Apple silicon, printed by `cargo bench -p wb-term --bench feed`. Check: bench output in the Log.
 - [ ] A real `Pty` running `/bin/sh -c 'printf …; exit 3'` delivers output and exit status 3; a child that never
       reads stdin does not block `Pty::write`. Check: unit tests (unix).
-Part B (`wb-app` terminal view):
+**WB-041-B** (`wb-app` terminal view):
 - [ ] Every scene renders and matches the fixture's grid text in `--tree`; `--snap` light and dark reviewed.
 - [ ] `rune::Runtime` tests: typed text, Ctrl-C (`0x03`), Tab and Escape (not stolen by focus or modals), ⌥B with
-      Option-as-Meta, arrows in DECCKM, paste in bracketed mode, drag-select + ⌘C copy text, wheel scrolls history.
+      Option-as-Meta, arrows in DECCKM, paste in bracketed mode, drag-select + ⌘C copy text, wheel scrolls history;
+      with the terminal focused ⌘K still opens the palette and writes nothing to the PTY.
 - [ ] Damage: after a one-character echo, the next commit rebuilds exactly one row memo. Check: `rune::Runtime`
       test counting row builds.
 - [ ] Flood: `cat` of a 50 MB file in a 200×60 terminal finishes in ≤ 3 s, no UI commit exceeds 8 ms p95 / 16 ms
@@ -197,11 +202,11 @@ shell integration scripts injected into user shells.
 
 ## Files
 
-- `workbench/crates/wb-term/` — `src/lib.rs`, `pty.rs`, `session.rs` (reader/writer threads), `snapshot.rs`,
+- WB-041-A: `workbench/crates/wb-term/` — `src/lib.rs`, `pty.rs`, `session.rs` (reader/writer threads), `snapshot.rs`,
   `backend/mod.rs`, `backend/alacritty.rs`, `input/{keys,mouse,paste}.rs`, `selection.rs`, `replay.rs`,
   `benches/feed.rs`, `tests/fixtures.rs`.
-- `workbench/fixtures/vt/` — new files only.
-- `workbench/crates/wb-app/src/features/terminal/` — `mod.rs`, `grid_view.rs`, `metrics.rs`, `input.rs`.
+- WB-041-A: `workbench/fixtures/vt/` — new files only.
+- WB-041-B: `workbench/crates/wb-app/src/features/terminal/` — `mod.rs`, `grid_view.rs`, `metrics.rs`, `input.rs`.
 - Registration points: `features/mod.rs` (one line), `scenes.rs` (scene lines), and the `App::on_ime` hook through
   WB-003's Feature API (if WB-003 has no IME hook, add one line there and say so in the Log).
 

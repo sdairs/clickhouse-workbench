@@ -1,8 +1,8 @@
-# WB-049 — Prod safety: read-only queries, typed confirmations, write detection
+# WB-049 — Prod safety: `readonly=2`, unlock per tab, write detection
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M5 | wb-core, wb-app | M | WB-022, WB-025 | WB-040 (migration script against prod), WB-051 |
+| M5 | wb-core, wb-query, wb-app | M | WB-022, WB-025 | — |
 
 ## Summary
 
@@ -33,7 +33,8 @@ queries next to prod all day; the agent supervisor rolls back what an agent did 
   this tab"), relocking is immediate. Unlock never persists: it is not saved in `workspace.json` (WB-003's
   `TabSpec::save` for query tabs omits it), and it ends when the tab closes, its target changes, or the app quits.
 - **Read-only enforcement**: while locked, `QueryRequest.readonly = true`, which WB-024's `HttpDirect` sends as
-  `readonly=2` (see Notes). For `ChctlQueryApi` targets (no settings flag exists on `cloud service query`),
+  `readonly=2`, never `readonly=1` (see Notes). For `ChctlQueryApi` targets (no settings flag exists on `cloud
+  service query` until [CHG-07](CHG-07-query-api-json-errors-settings.md)'s `--setting readonly=2`),
   statements classified as anything but `Read` are blocked client-side while locked, with "Unlock this tab to
   run writes on prod-eu"; OAuth-only sessions are read-only server-side anyway.
 - **Classifier** (`wb_query::sql_class::classify`, using WB-024's lexer so strings, quoted identifiers and comments
@@ -112,8 +113,11 @@ typed-name dialog open).
 - [ ] Unit test (harness): every action in `ACTIONS` flagged destructive opens the confirm dialog on a prod
       target and submits nothing to the driver.
 - [ ] `--snap` reviewed: four scenes, light and dark; the frame and chip read clearly in both.
+- [ ] Integration (`FakeClickHouse`): a locked prod tab's request carries `readonly=2` (never `readonly=1`) next to
+      WB-024's pinned output settings.
 - [ ] Live check by a person (recorded in `## Log`): on a local server tagged prod, `INSERT` and `CREATE` fail
-      with ClickHouse's readonly error, and progress headers still arrive.
+      with ClickHouse's readonly error, while a `SELECT` with `readonly=2` and the pinned output settings still
+      runs and, on a server ≥ 25.1, still streams `JSONCompactEachRowWithProgress` progress rows.
 
 ## Out of scope
 
@@ -131,9 +135,6 @@ bridge redaction (WB-044/WB-048), server-side users or roles.
 
 - Split with WB-022: it owns tags, badges, `SafetyPolicy`, the per-action confirmation table and the dialog;
   this issue owns unlock, `readonly` wiring, the classifier, banner, frame and the never-automatic guard test.
-  The README title "typed confirmations" for this issue is therefore mostly WB-022's work.
-- D-12 and [01-architecture.md](../design/01-architecture.md) say `readonly = 1`, but with 1 the server rejects
-  every other setting in the same request (code 164), including the transport's pinned progress and output
-  settings. WB-024 sends `readonly=2` (still no writes or DDL); this issue follows it, and D-12 should be updated.
-- The classifier lives in `wb-query` (it needs the lexer) and its result type in `wb-core`, so the README's crate
-  column for this issue should include `wb-query`.
+- `readonly=2`, never `readonly=1` (D-12): with 1 the server rejects every other setting in the same request (code
+  164), including the transport's pinned output settings. `readonly=2` still forbids writes and DDL.
+- The classifier lives in `wb-query` (it needs the lexer) and its result type in `wb-core`.

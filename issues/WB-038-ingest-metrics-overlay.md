@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M3 | wb-lineage, wb-app | M | WB-035 | — |
+| M3 | wb-lineage, wb-app | M | WB-035 | WB-051 |
 
 ## Summary
 
@@ -28,7 +28,8 @@ rows/s"). An MV that silently stopped writing is the most common pipeline failur
 **When it runs.** Off by default per tab; the toggle (`M`) state persists per tab (WB-007 workspace state). While on
 and the tab is visible: a probe once per target per session, then the metric queries every 15 s (window ≥ 15 min)
 or 5 s (5 min window); paused when hidden; an idle Cloud service is not queried (the legend says "idle"). Queries
-go through WB-024 with `readonly = true` and, where `Caps.settings`, `log_comment = 'chwb:lineage-metrics'`. On Cloud each `system.<log>`
+go through WB-024 with `readonly = true`, tagged `lineage-metrics` (the leading `/* chwb:lineage-metrics */`
+marker) and, where `Caps.settings`, `log_comment = 'chwb:lineage-metrics'`. On Cloud each `system.<log>`
 below is read as `clusterAllReplicas('default', system.<log>)`.
 
 **What each edge shows** (pure function `wb_lineage::overlay`, inputs: the `Graph`, the latest `MetricRows`, the
@@ -168,8 +169,8 @@ Historical charts per edge (WB-032 could draw one later), alerting, Cloud ClickP
   queries above as `FORMAT JSONEachRow` into `seed-traffic.json`. The failing-MV fixture comes from an MV whose
   select divides by a zero column (`intDiv(1, user_id - user_id)`), inserted into with
   `materialized_views_ignore_errors = 1` so the insert still lands.
-- Dependency: listed as WB-035 only. The real source also needs WB-024 (through WB-035's `QueryLineageSource`); the
-  overlay function and scenes work on fixtures without it.
+- The real source reaches WB-024-b through WB-035's `QueryLineageSource`; the overlay function and scenes work on
+  fixtures without it.
 - All metric SQL parses and runs on 26.9 (`clickhouse local`, empty tables). Confirm on a server with an S3Queue table
   that `system.s3_queue_settings` names the setting `keeper_path` (it may carry the `s3queue_` prefix on older
   versions). `system.s3queue_log` exists only with `s3queue_enable_logging_to_s3queue_log`; the metadata cache is

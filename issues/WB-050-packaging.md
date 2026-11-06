@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M5 | — (scripts; small wb-app and wb-chctl changes) | S | WB-003 | M5 demo ("a `.app` a colleague can run") |
+| M5 | wb-app | S | WB-003, WB-004, WB-007 | — |
 
 ## Summary
 
@@ -104,5 +104,4 @@ available in mac-app when the bridge or deep links need it).
   first `on_ready` when `RUNE_READY_DIR` is set, so keep `on_ready` from blocking (PATH probing is async).
 - `mac-app` always installs into `~/Applications`; `--bundle` installs an existing bundle. A colleague's copy is
   the zipped installed bundle.
-- The README table lists `—` for the crate and only WB-003 as a dependency; the locate work also extends WB-004's
-  surface (no file ownership change) and relies on WB-007 for `chctl_path`.
+- The locate work extends WB-004's surface (no file ownership change) and relies on WB-007 for `chctl_path`.

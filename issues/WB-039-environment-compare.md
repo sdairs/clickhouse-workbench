@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M3 | wb-app | L | WB-029 | WB-040, WB-036 (soft) |
+| M3 | wb-core, wb-app | L | WB-006, WB-024-b, WB-029 | WB-040, WB-051 |
 
 ## Summary
 
@@ -32,7 +32,9 @@ the same name; a different name sets a mapping). "Swap sides" swaps everything. 
 `~/.clickhouse/workbench/compare-pairs.toml` (left/right `TargetId`, databases, optional name, last used). ⌘K offers
 "Compare <left> ↔ <right>" for each pair.
 
-**Loading.** Both sides load in parallel through WB-024, `readonly = true`, `log_comment = 'chwb:compare'`. Each side
+**Loading.** Both sides load in parallel through WB-024, `readonly = true`, tagged `compare` (the leading
+`/* chwb:compare */` marker on every transport) and `log_comment = 'chwb:compare'` where the transport takes
+settings (`Caps.settings`; `ChctlQueryApi` does not until CHG-07). Each side
 shows its own progress, and its own error state (unreachable, auth, envelope). One failed side keeps the other's
 inventory visible and disables the diff. An idle Cloud side asks "Wake prod-eu to compare?" rather than waking it.
 
@@ -187,9 +189,8 @@ targets.
 
 ## Notes
 
-- Listed dependency WB-029 (schema browser) is light: this issue mostly needs WB-024 (transport) and WB-006
-  (inventory), both earlier; reuse WB-029's DDL fetch helper if it has one. Kept as listed.
-- `compare-pairs.toml` is not in 01-architecture's persistence table; add it there. `ComparePair` lives in wb-core so
-  WB-036 can draw pairs without importing this feature.
+- Reuse WB-029's DDL fetch helper if it has one.
+- `ComparePair` lives in wb-core (persisted in `compare-pairs.toml`, as 01-architecture's table says) so WB-036 can
+  draw pairs without importing this feature.
 - Normalization is deliberately conservative: when unsure, show the difference. Expected-difference rules live in
   one place (`normalize.rs`) so WB-040 can ask "is this difference expected?" the same way.

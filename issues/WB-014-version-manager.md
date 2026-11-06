@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M1 | wb-app | M | WB-010 | — |
+| M1 | wb-app | M | WB-010 | WB-051 |
 
 ## Summary
 
@@ -131,8 +131,6 @@ the page makes the current state visible and stops the common mistakes (removing
 
 ## Notes
 
-- 02-ux.md's tab kinds do not list a Versions tab; this issue adds one. If the orchestrator prefers it inside
-  Settings, the page component is the same and only the opener changes.
 - Gap (not yet a CHG): no command reports installed size or which channel (`stable`/`lts`) a minor belongs to.
   `local list --remote` returns minors only. Candidate addition to CHG-06 or a new CHG.
 - The CHG-06 dependency is why progress is indeterminate. If CHG-06 lands, parse its JSON-lines progress from

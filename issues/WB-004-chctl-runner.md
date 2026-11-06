@@ -2,7 +2,7 @@
 
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
-| M0 | wb-chctl | M | WB-001 | WB-005, 006, 008, 016, every chctl caller |
+| M0 | wb-chctl | M | WB-001 | WB-005, WB-006, WB-008, WB-016, WB-050 |
 
 ## Summary
 
@@ -33,10 +33,12 @@ in one place.
   app then offers one action, "Update clickhousectl", which runs `clickhousectl update --json` via `stream_lines`.
   Unparseable output → `LocateError::BadVersion { stdout }`.
 - **Spawn**: `tokio::process::Command` with `kill_on_drop(true)`, `stdin(null)` unless `stdin_secret` is set,
-  piped stdout/stderr, `cwd` from the invocation (local commands always pass the project dir), environment =
-  the process environment + `RunnerConfig::base_env` (WB-050 sets `PATH`) + `CLICKHOUSECTL_ACTOR=workbench`
-  (CHG-02; harmless until chctl reads it) + the invocation's `env` and `secret_env`. `Invocation::json()` appends
-  `--json`; the runner never relies on agent detection.
+  piped stdout/stderr, `cwd` from the invocation (local commands always pass the project dir; Cloud commands pass
+  WB-016's `cloud_cwd()`: the active project, else `~/.clickhouse/workbench/home/`), environment =
+  the process environment + `RunnerConfig::base_env` (WB-050 sets `PATH`) + `CLICKHOUSECTL_ACTOR=app:workbench`
+  (`RunnerConfig::actor`; CHG-02's vocabulary, harmless until chctl reads it) + `CLICKHOUSECTL_INVOCATION_ID=<uuid>`
+  (fresh per invocation, kept as `CommandRecord.invocation_id`, so CHG-02's journal line merges with the record) +
+  the invocation's `env` and `secret_env`. `Invocation::json()` appends `--json`; the runner never relies on agent detection.
 - **Concurrency**: one `tokio::sync::Semaphore` with `RunnerConfig::max_concurrent` permits (default 4,
   [D-02](../design/04-decisions.md)). Waiting for a permit doesn't count towards the timeout or the recorded
   duration; the record is emitted as `Queued` first.
@@ -60,7 +62,10 @@ in one place.
   parses, try the last balanced `{…}` block. Keep `raw` whole; `ErrorEnvelope::from_raw` reads optional
   `details`, `command`, `guidance[]` (`action`, `message`, `command`) and `project_scope`. Never branch on
   message text.
-- **Secrets**: `secret_env` values and `stdin_secret` are `Secret` (zeroized on drop, `Debug` prints `•••`).
+- **Secrets**: `secret_env` values and `stdin_secret` are `Secret` (zeroized on drop, `Debug` and `Display` print
+  `•••`). `Secret` is the app's one secret type: every crate (keychain, query passwords, reveal dialogs) uses
+  `wb_chctl::Secret`; none defines its own. `stdin_secret` also carries SQL (`ChctlQueryApi`, saved queries),
+  since SQL can hold secrets and never goes in argv.
   `secret_args` indexes argv entries that must be redacted (only for commands with no env/stdin alternative,
   see Notes). Records, logs and errors are built from `redact::args`, which replaces those entries and the value
   after `--api-secret`, `--password`, `--api-key` with `<redacted>`; `secret_env` shows as `NAME=<redacted>`.
@@ -114,7 +119,7 @@ pub struct ChctlRunner { /* bin, version, limit: Semaphore, sink: Arc<dyn Comman
 impl ChctlRunner { pub fn new(located: Located, cfg: RunnerConfig, sink: Arc<dyn CommandSink>) -> Self; }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
-pub struct CommandRecord { pub id: u64, pub args: Vec<String> /* redacted */, pub cwd: Option<PathBuf>,
+pub struct CommandRecord { pub id: u64, pub invocation_id: Uuid, pub args: Vec<String> /* redacted */, pub cwd: Option<PathBuf>,
     pub env_names: Vec<String>, pub started_at: std::time::SystemTime, pub duration_ms: Option<u64>,
     pub outcome: Outcome, pub mutating: bool, pub actor: String, pub label: Option<String>, pub target: Option<String> }
 pub enum Outcome { Queued, Running, Ok, Failed { exit: i32, code: Option<String> }, Cancelled, TimedOut, SpawnFailed }
@@ -140,10 +145,11 @@ None (no-chctl and too-old pages are WB-050 / the shell's empty state).
       at once (stub writes start/end timestamps).
 - [ ] Unit test: `Invocation::display` and `CommandRecord.args` redact `--api-secret V`, `secret_args`, and
       never contain a `secret_env` or `stdin_secret` value (sentinel `wb-sentinel-secret`).
-- [ ] Unit test: the child env contains `CLICKHOUSECTL_ACTOR=workbench` and `base_env` overrides.
+- [ ] Unit test: the child env contains `CLICKHOUSECTL_ACTOR=app:workbench`, a UUID `CLICKHOUSECTL_INVOCATION_ID`
+      equal to the record's `invocation_id`, and `base_env` overrides.
 - [ ] Unit tests for `locate` with a temp dir PATH: order, `chctl` fallback, non-executable skipped, version
       parse, too-old, unparseable.
-- [ ] Manual check recorded in `## Log`: `locate` + `run(local status --json)` against the installed 0.5.0.
+- [ ] Manual check recorded in `## Log`: `locate` + `run(local clickhouse list --json)` against the installed 0.5.0.
 
 ## Out of scope
 
@@ -160,13 +166,14 @@ store and UI (WB-008), keychain (WB-048), Finder PATH discovery (WB-050).
 - `cloud auth login` takes the API secret only as `--api-secret` (or a `--interactive` prompt); chctl reads
   `CLICKHOUSE_CLOUD_API_KEY/SECRET` from the environment for individual commands but does not save them on
   login. WB-016 therefore drives `cloud auth login --interactive` in a PTY (chctl reads the secret from
-  `/dev/tty`) and writes a hand-made `CommandRecord`; the runner's `secret_args` stays for any other command with
-  no env or stdin alternative.
+  `/dev/tty`) and writes a hand-made `CommandRecord` until CHG-08 adds a stdin path; the runner's `secret_args`
+  stays for any other command with no env or stdin alternative.
 - [01-architecture.md](../design/01-architecture.md) shows `log: CommandLog` on the runner; this issue uses an
   `Arc<dyn CommandSink>` so the store (WB-008, in wb-core) can live above wb-chctl.
 - `Crashed` and `LocateError::BadVersion` are additions to the architecture's enum.
 - If the app is launched from an agent's terminal, chctl's agent detection (`is_ai_agent`) sees inherited
-  variables like `CLAUDECODE`. Output mode is explicit so behaviour is unaffected; telemetry attribution is
-  what `CLICKHOUSECTL_ACTOR` is for.
+  variables like `CLAUDECODE`. Output mode is explicit so behaviour is unaffected; attribution is what
+  `CLICKHOUSECTL_ACTOR` is for. CHG-02's precedence is the explicit variable, then chctl's agent detection, then
+  `human`, so the app's explicit `app:workbench` wins over inherited agent variables.
 - Killing chctl mid-`local clickhouse start` may leave a server starting; that is why mutating cancellations
   surface as "unknown — re-check" in jobs (WB-010).
