@@ -26,7 +26,8 @@ D-07: our own layered layout so edges can carry throughput (WB-038) and the grap
 ## Behaviour
 
 **Fetch** (in `features/lineage/source.rs`, behind `trait LineageSource { async fn fetch(&self, t: &TargetId) ->
-Result<Inputs, LineageError> }`; `QueryLineageSource` is real, `FixtureLineageSource(path)` serves scenes and tests):
+Result<Fetched, LineageError> }`, where `Fetched { inputs: Inputs, warnings: Vec<FetchWarning> }` carries the
+ClickPipes banner chips; `QueryLineageSource` is real, `FixtureLineageSource(path)` serves scenes and tests):
 the SQL below runs through `wb_query::transport::collect` (WB-024) with `readonly = true`, sequentially, each
 `max_rows = 50_000`; the ResultSet maps to WB-034 rows by column name. Cloud targets also run
 `clickhousectl cloud clickpipe list <SERVICE_ID> --org-id <ORG> --json` through `ChctlRunner` (WB-004). A failed
@@ -52,8 +53,8 @@ once if the tab is visible). Results land via
    sweeps; ties by previous position, then id; keep the ordering with the fewest crossings (counted per adjacent
    rank pair by inversion count).
 6. Coordinates: x by cumulative rank width + `rank_gap`; y packed in order with `node_gap`, then four priority passes
-   moving each node toward the median y of its neighbours without breaking order or overlapping (dummies lowest
-   priority, so long edges straighten).
+   moving each node toward the median y of its neighbours without breaking order or overlapping (dummies highest
+   priority, as in Brandes–Köpf and Gansner, so long edges straighten; real nodes move around them).
 7. Routes: source right-middle → dummy centres → target left-middle; `label_at` = midpoint of the longest segment.
 
 **Canvas** (pattern from Rune's `examples/pinch_bench.rs` and README "Canvas handlers"): a clipped viewport
@@ -79,11 +80,13 @@ state badge (refresh failed, dictionary failed, missing). `Missing` cards are da
 **Selection**: pressing a card selects it; `Graph::upstream` and `downstream` decide the lit path; other cards drop
 to 35% opacity and their edges move to the muted layer. Escape clears; ← / → step to the first upstream /
 downstream neighbour (id order), ↑ / ↓ to the neighbour in the same rank. Double-press opens the Table page
-(WB-033) for objects with data, the DDL in a query tab otherwise. Edges are picked through their label chip (shown
+(WB-033) for objects with data (until WB-033 lands, a query tab with `SELECT * FROM db.name LIMIT 100`), the DDL in a
+query tab otherwise. Edges are picked through their label chip (shown
 when WB-038 metrics are on) or the inspector's edge list; Rune shapes have no per-segment hit test.
 
-**Database filter**: a chip row of databases (count each), "All" first. A filter re-runs `extract` with
-`ExtractOptions::databases` and keeps one hop of out-of-filter neighbours as faint context cards. **Search**: `/`
+**Database filter**: a chip row of databases (count each), "All" first. A filter takes the filter's nodes plus one hop of
+out-of-filter neighbours (faint context cards) from the full graph and lays that subgraph out again; re-running
+`extract` with `ExtractOptions::databases` would turn those neighbours into `Missing` nodes. **Search**: `/`
 opens a field over the canvas; matching names (case-insensitive substring) stay lit; Enter centres on the next
 match, Shift-Enter the previous; Escape closes and restores the previous dimming.
 
@@ -138,7 +141,8 @@ impl Layout { pub fn node(&self, id: &NodeId) -> Option<&NodeBox>; pub fn hit(&s
  │ Null       │   └─────────────┘   └────────────────┘    └───────────────┘    └───────────┘
 ```
 
-Components: `rune_kit` `Badge` (database chips via `SegmentedControl` when ≤ 6 databases), `TextInput` (search),
+Components: database chips built in the app (a `radiogroup` of `radio` chips keyed `lineage/db/<name>`, `lineage/db/all`
+first: `SegmentedControl` has no per-segment keys), `TextInput` (search),
 `IconButton` (fit, refresh), `Spinner`, `Card` for the error state; Rune `canvas`, `Shape`, `Path`, `Live`.
 Element keys: `lineage/canvas`, `lineage/world`, `lineage/edges`, `lineage/edges-lit`, `lineage/node/<NodeId>`,
 `lineage/db/<name>`, `lineage/search`, `lineage/fit`, `lineage/refresh`, `lineage/diagnostics`,
@@ -188,3 +192,16 @@ persisting the cache across restarts.
   diagrams at 400 items; read it as a reference, don't depend on it.
 - Check Rune for a cheaper hit test on large `Shape`s and for dashed strokes before hand-rolling more; neither exists
   at 781e2b6d.
+
+## Log
+
+
+- 2026-11-06 — merged. Landed: `wb_lineage::layout` (deterministic, no overlaps, 0 crossings on the seed, cycle edges
+  reversed for ranking only; 2 000 nodes / 3 000 edges in a 7.7 ms median against a 60 ms budget) and the Lineage tab
+  in `features/lineage/` — query and fixture sources plus ClickPipes through chctl, a 60 s per-target cache with
+  `mark_stale` for WB-047, live pan/zoom with culling above 1 500 nodes, node cards, highlighting, the database filter
+  with one-hop context, `/` search, fit, diagnostics, the inspector, ten scenes, actions ⌘L / ⌘0 / ⌘R. Doc drift fixed
+  here: layout step 6 gives dummies the highest priority; `fetch` returns `Fetched{inputs, warnings}`; the db filter
+  takes neighbours from the full graph; db chips are an app-built radiogroup keyed `lineage/db/<name>`; double-press
+  opens `SELECT * … LIMIT 100` until WB-033. Verifier rounds: 1 (DDL box height, unreachable db chips past the 6th, raw
+  NodeIds in the Edges list) and 2 (card width for state badges) fixed; passed round 3.

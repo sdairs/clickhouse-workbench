@@ -1,0 +1,494 @@
+//! The lineage canvas (WB-035 "Canvas", after Rune's `examples/pinch_bench.rs` and
+//! `examples/canvas_input.rs`): a clipped viewport (`lineage/canvas`) holding one world element
+//! (`lineage/world`) under a `Live` camera, `live_offset` + `live_scale` about its top-left. Inside
+//! it: the rank column headers, two `canvas(Shape)` layers (`lineage/edges`, then the lit edges on top
+//! in `lineage/edges-lit`) and one pinned card per node.
+//!
+//! Wheel and trackpad scroll pan; ⌘/Ctrl + wheel and pinch zoom about the pointer (0.1–4); a drag on
+//! the canvas pans. Those handlers set only the camera and say `tx.live_only()`, so a pan never
+//! re-runs the view. Above [`CULL_ABOVE`] nodes, cards outside the viewport plus one viewport of
+//! margin are not built; a pan past that margin commits instead so the view re-culls.
+//!
+//! Edges are cubic `rune::Path`s through the route's points (control points at a third of each
+//! segment's horizontal span), stroked with `Shape::stroke_path`, with filled triangle arrowheads.
+//! `Shape` strokes have no dash pattern, so dashed kinds (`Reads`, `Lookup`, `LoadsFrom`,
+//! `DependsOn`) are emitted as 6 pt dashes. Rune shapes have no hit test: edges are picked from the
+//! inspector's edge list (and WB-038's label chips).
+
+use rune::{
+    Color, Drag, El, LineCap, Live, MagnifyEvent, Path, Phase, Shape, Tx, WheelEvent, el, text,
+};
+use wb_lineage::{EdgeKind, Role};
+
+use super::{LineageTab, Lit, Shown, cards};
+use crate::shell::TabId;
+use crate::state::AppState;
+use crate::theme::{Theme, brand};
+
+/// Above this many nodes, off-screen cards are not built.
+pub const CULL_ABOVE: usize = 1500;
+/// World margin around the layout, and the band above it for column headers.
+pub const PAD: f32 = 32.0;
+pub const HEADER: f32 = 28.0;
+pub const ZOOM_MIN: f32 = 0.1;
+pub const ZOOM_MAX: f32 = 4.0;
+/// ⌘0 never zooms in further than this.
+pub const FIT_MAX: f32 = 1.5;
+const DASH: f32 = 6.0;
+const DASH_GAP: f32 = 4.0;
+const EDGE_W: f32 = 1.5;
+
+/// The camera: a world point `p` draws at `p * zoom + pan` in the viewport.
+pub struct Camera {
+    pub pan: [f32; 2],
+    pub zoom: f32,
+    pub live_pan: Live<[f32; 2]>,
+    pub live_zoom: Live<f32>,
+    /// `pan` when the current drag pressed.
+    pub at_press: [f32; 2],
+}
+
+impl Default for Camera {
+    fn default() -> Self {
+        Camera {
+            pan: [0.0, 0.0],
+            zoom: 1.0,
+            live_pan: Live::new([0.0, 0.0]),
+            live_zoom: Live::new(1.0),
+            at_press: [0.0, 0.0],
+        }
+    }
+}
+
+impl Camera {
+    pub fn set(&mut self, pan: [f32; 2], zoom: f32) {
+        self.zoom = zoom.clamp(ZOOM_MIN, ZOOM_MAX);
+        self.pan = pan;
+        self.live_pan.set(self.pan);
+        self.live_zoom.set(self.zoom);
+    }
+
+    /// Zoom by `k` about viewport point `q`, keeping the world point under it in place.
+    pub fn zoom_about(&mut self, q: [f32; 2], k: f32) {
+        let p = [
+            (q[0] - self.pan[0]) / self.zoom,
+            (q[1] - self.pan[1]) / self.zoom,
+        ];
+        let z = (self.zoom * k).clamp(ZOOM_MIN, ZOOM_MAX);
+        self.set([q[0] - p[0] * z, q[1] - p[1] * z], z);
+    }
+}
+
+/// The world rect the viewport shows.
+pub fn visible(tab: &LineageTab) -> [f32; 4] {
+    let [vw, vh] = tab.viewport.unwrap_or([1280.0, 800.0]);
+    let z = tab.cam.zoom;
+    [-tab.cam.pan[0] / z, -tab.cam.pan[1] / z, vw / z, vh / z]
+}
+
+/// The visible rect plus one viewport of margin on every side.
+fn cull_rect(tab: &LineageTab) -> [f32; 4] {
+    let [x, y, w, h] = visible(tab);
+    [x - w, y - h, 3.0 * w, 3.0 * h]
+}
+
+fn contains(outer: [f32; 4], inner: [f32; 4]) -> bool {
+    inner[0] >= outer[0]
+        && inner[1] >= outer[1]
+        && inner[0] + inner[2] <= outer[0] + outer[2]
+        && inner[1] + inner[3] <= outer[1] + outer[3]
+}
+
+fn intersects(a: [f32; 4], b: [f32; 4]) -> bool {
+    a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
+}
+
+fn culls(tab: &LineageTab) -> bool {
+    tab.shown
+        .as_ref()
+        .is_some_and(|sh| sh.graph.nodes.len() > CULL_ABOVE)
+}
+
+/// After a handler moved the camera: live-only, unless a culled graph panned past its margin.
+fn moved(tab: &mut LineageTab, tx: &mut Tx) {
+    tab.moved = true;
+    if culls(tab) {
+        let seen = visible(tab);
+        if tab.cull.is_none_or(|c| !contains(c, seen)) {
+            tab.cull = Some(cull_rect(tab));
+            return;
+        }
+    }
+    tx.live_only();
+}
+
+/// A camera change that commits anyway (fit, step zoom, centring): re-cull with it.
+fn recull(tab: &mut LineageTab) {
+    if culls(tab) {
+        tab.cull = Some(cull_rect(tab));
+    }
+}
+
+/// ⌘0: the world fits the viewport at 95%, zoom at most 1.5, centred.
+pub fn fit(tab: &mut LineageTab) -> bool {
+    let (Some([vw, vh]), Some(sh)) = (tab.viewport, tab.shown.as_ref()) else {
+        tab.fit_pending = true;
+        return false;
+    };
+    let [w, h] = sh.size;
+    let z = (0.95 * vw / w.max(1.0))
+        .min(0.95 * vh / h.max(1.0))
+        .clamp(ZOOM_MIN, FIT_MAX);
+    tab.cam.set([(vw - w * z) / 2.0, (vh - h * z) / 2.0], z);
+    tab.fit_pending = false;
+    tab.moved = false;
+    recull(tab);
+    true
+}
+
+pub fn fit_if_pending(tab: &mut LineageTab) {
+    if tab.fit_pending {
+        fit(tab);
+    }
+}
+
+/// ⌘= / ⌘-: zoom by `k` about the viewport's centre.
+pub fn step_zoom(s: &mut AppState, id: TabId, k: f32) -> bool {
+    let Some(tab) = s.lineage.tabs.get_mut(&id) else {
+        return false;
+    };
+    let [vw, vh] = tab.viewport.unwrap_or([1280.0, 800.0]);
+    tab.cam.zoom_about([vw / 2.0, vh / 2.0], k);
+    tab.moved = true;
+    recull(tab);
+    true
+}
+
+/// Centre world point `p` in the viewport at the current zoom.
+pub fn centre_on(tab: &mut LineageTab, p: [f32; 2]) {
+    let [vw, vh] = tab.viewport.unwrap_or([1280.0, 800.0]);
+    let z = tab.cam.zoom;
+    tab.cam.set([vw / 2.0 - p[0] * z, vh / 2.0 - p[1] * z], z);
+    tab.moved = true;
+    recull(tab);
+}
+
+/// A node's world rect.
+pub fn world_rect(sh: &Shown, rect: [f32; 4]) -> [f32; 4] {
+    [
+        rect[0] + sh.offset[0],
+        rect[1] + sh.offset[1],
+        rect[2],
+        rect[3],
+    ]
+}
+
+/// Which colour group an edge kind draws in.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Group {
+    Flow,
+    Ingest,
+    Reference,
+}
+
+fn group(kind: EdgeKind) -> Group {
+    match kind {
+        EdgeKind::Consumes | EdgeKind::Ingests | EdgeKind::Replicates => Group::Ingest,
+        EdgeKind::Reads
+        | EdgeKind::Lookup
+        | EdgeKind::LoadsFrom
+        | EdgeKind::DependsOn
+        | EdgeKind::InnerStorage => Group::Reference,
+        EdgeKind::Triggers
+        | EdgeKind::WritesTo
+        | EdgeKind::Flushes
+        | EdgeKind::Routes
+        | EdgeKind::Unions => Group::Flow,
+    }
+}
+
+pub fn dashed(kind: EdgeKind) -> bool {
+    matches!(
+        kind,
+        EdgeKind::Reads | EdgeKind::Lookup | EdgeKind::LoadsFrom | EdgeKind::DependsOn
+    )
+}
+
+fn color(th: &Theme, kind: EdgeKind, dim: bool) -> Color {
+    let k = th.kit;
+    if dim {
+        return k.c.border_base;
+    }
+    match group(kind) {
+        Group::Flow => k.c.text_muted,
+        Group::Ingest => brand::PRIMARY_300,
+        Group::Reference => k.c.text_faint,
+    }
+}
+
+/// The cubic through `pts`: each segment's control points sit a third of its horizontal span in.
+fn controls(a: [f32; 2], b: [f32; 2]) -> ([f32; 2], [f32; 2]) {
+    let dx = (b[0] - a[0]) / 3.0;
+    ([a[0] + dx, a[1]], [b[0] - dx, b[1]])
+}
+
+fn bezier(a: [f32; 2], c1: [f32; 2], c2: [f32; 2], b: [f32; 2], t: f32) -> [f32; 2] {
+    let u = 1.0 - t;
+    let (b0, b1, b2, b3) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
+    [
+        b0 * a[0] + b1 * c1[0] + b2 * c2[0] + b3 * b[0],
+        b0 * a[1] + b1 * c1[1] + b2 * c2[1] + b3 * b[1],
+    ]
+}
+
+/// The route flattened (for dashes), 16 samples per segment.
+fn flatten(pts: &[[f32; 2]]) -> Vec<[f32; 2]> {
+    let mut out = vec![pts[0]];
+    for w in pts.windows(2) {
+        let (c1, c2) = controls(w[0], w[1]);
+        out.extend((1..=16).map(|i| bezier(w[0], c1, c2, w[1], i as f32 / 16.0)));
+    }
+    out
+}
+
+/// `DASH`-long pieces of the polyline, `DASH_GAP` apart.
+fn dashes(line: &[[f32; 2]]) -> Vec<Vec<[f32; 2]>> {
+    let mut out = Vec::new();
+    let mut cur: Vec<[f32; 2]> = Vec::new();
+    let (mut on, mut left) = (true, DASH);
+    for w in line.windows(2) {
+        let (mut a, b) = (w[0], w[1]);
+        let mut d = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+        while d > 0.0 {
+            let step = d.min(left);
+            let t = step / d;
+            let p = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+            if on {
+                if cur.is_empty() {
+                    cur.push(a);
+                }
+                cur.push(p);
+            }
+            left -= step;
+            d -= step;
+            a = p;
+            if left <= 0.0 {
+                if on && cur.len() >= 2 {
+                    out.push(std::mem::take(&mut cur));
+                }
+                cur.clear();
+                on = !on;
+                left = if on { DASH } else { DASH_GAP };
+            }
+        }
+    }
+    if on && cur.len() >= 2 {
+        out.push(cur);
+    }
+    out
+}
+
+/// One edge into `shape`: the curve (or its dashes) and the arrowhead at the target.
+fn edge_into(shape: Shape, pts: &[[f32; 2]], kind: EdgeKind, c: Color) -> Shape {
+    if pts.len() < 2 {
+        return shape;
+    }
+    let mut shape = if dashed(kind) {
+        dashes(&flatten(pts)).into_iter().fold(shape, |s, d| {
+            s.stroke_with(d, false, EDGE_W, LineCap::Butt, c)
+        })
+    } else {
+        let mut path = Path::new().move_to(pts[0]);
+        for w in pts.windows(2) {
+            let (c1, c2) = controls(w[0], w[1]);
+            path = path.cubic_to(c1, c2, w[1]);
+        }
+        shape.stroke_path(&path, EDGE_W, LineCap::Round, c)
+    };
+    let tip = pts[pts.len() - 1];
+    let prev = pts[pts.len() - 2];
+    let dir = if tip[0] >= prev[0] { 1.0 } else { -1.0 };
+    shape = shape.fill(
+        vec![
+            tip,
+            [tip[0] - 8.0 * dir, tip[1] - 4.0],
+            [tip[0] - 8.0 * dir, tip[1] + 4.0],
+        ],
+        c,
+    );
+    shape
+}
+
+/// The two edge layers: everything not lit (dimmed while something is lit), then the lit edges.
+pub fn edge_shapes(sh: &Shown, lit: Option<&Lit>, th: &Theme) -> (Shape, Shape) {
+    let mut base = Shape::new();
+    let mut top = Shape::new();
+    let off = sh.offset;
+    for (e, route) in sh.graph.edges.iter().zip(&sh.layout.edges) {
+        let pts: Vec<[f32; 2]> = route
+            .points
+            .iter()
+            .map(|p| [p[0] + off[0], p[1] + off[1]])
+            .collect();
+        match lit {
+            Some(l) if l.edges.contains(&e.id) => {
+                top = edge_into(top, &pts, e.kind, color(th, e.kind, false));
+            }
+            Some(_) => base = edge_into(base, &pts, e.kind, color(th, e.kind, true)),
+            None => base = edge_into(base, &pts, e.kind, color(th, e.kind, false)),
+        }
+    }
+    (base, top)
+}
+
+fn role_title(r: Role) -> &'static str {
+    match r {
+        Role::Source => "SOURCES",
+        Role::Landing => "LANDING",
+        Role::Transform => "TRANSFORMS",
+        Role::Target => "TARGETS",
+        Role::Serving => "SERVING",
+    }
+}
+
+/// The rank column headers along the world's top.
+fn headers(sh: &Shown, th: &Theme) -> El {
+    let k = th.kit;
+    let mut row = el()
+        .key("lineage/headers")
+        .pin(Some(0.0), Some(0.0), None, None)
+        .size(sh.size[0], HEADER + PAD / 2.0);
+    for (i, band) in sh.layout.ranks.iter().enumerate() {
+        let Some(role) = band.role else { continue };
+        row = row.child(
+            text(role_title(role))
+                .key(format!("lineage/header/{i}"))
+                .font(k.ty.text_xsmall_medium)
+                .color(k.c.text_faint)
+                .pin(Some(band.x + sh.offset[0]), Some(PAD / 2.0), None, None),
+        );
+    }
+    row
+}
+
+/// The viewport and its world.
+pub fn view(s: &AppState, id: TabId, tab: &LineageTab, sh: &Shown, th: &Theme) -> El {
+    let k = th.kit;
+    let area = culls(tab).then(|| tab.cull.unwrap_or_else(|| cull_rect(tab)));
+    let (base, top) = edge_shapes(sh, tab.lit.as_deref(), th);
+    let [w, h] = sh.size;
+    let layer = |shape: Shape, key: &'static str| {
+        rune::canvas(shape)
+            .key(key)
+            .pin(Some(0.0), Some(0.0), None, None)
+            .size(w, h)
+            .a11y_hidden()
+            .inert()
+    };
+    let mut world = el()
+        .key("lineage/world")
+        .role("group")
+        .label("Lineage graph")
+        .pin(Some(0.0), Some(0.0), None, None)
+        .size(w, h)
+        .origin(0.0, 0.0)
+        .live_offset(&tab.cam.live_pan)
+        .live_scale(&tab.cam.live_zoom)
+        .child(headers(sh, th))
+        .child(layer(base, "lineage/edges"))
+        .child(layer(top, "lineage/edges-lit"));
+    for (node, b) in sh.graph.nodes.iter().zip(&sh.layout.nodes) {
+        let r = world_rect(sh, b.rect);
+        if area.is_some_and(|a| !intersects(a, r)) {
+            continue;
+        }
+        world = world.child(cards::card(s, id, tab, sh, node, r, th));
+    }
+    el().key("lineage/canvas")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .clip_soft(0.0)
+        .fill(k.c.bg_deep)
+        .child(world)
+        .on_wheel(move |s: &mut AppState, e: WheelEvent, tx: &mut Tx| {
+            let Some(tab) = s.lineage.tabs.get_mut(&id) else {
+                return false;
+            };
+            if e.mods.cmd || e.mods.ctrl {
+                tab.cam.zoom_about([e.x, e.y], (-e.dy * 0.01).exp());
+            } else {
+                let (pan, z) = (tab.cam.pan, tab.cam.zoom);
+                tab.cam.set([pan[0] + e.dx, pan[1] + e.dy], z);
+            }
+            moved(tab, tx);
+            true
+        })
+        .on_magnify(move |s: &mut AppState, e: MagnifyEvent, tx: &mut Tx| {
+            let Some(tab) = s.lineage.tabs.get_mut(&id) else {
+                return false;
+            };
+            tab.cam.zoom_about([e.x, e.y], 1.0 + e.delta);
+            moved(tab, tx);
+            true
+        })
+        .on_drag(move |s: &mut AppState, d: &mut Drag, tx: &mut Tx| {
+            let Some(tab) = s.lineage.tabs.get_mut(&id) else {
+                return;
+            };
+            if d.phase == Phase::Down {
+                tab.cam.at_press = tab.cam.pan;
+            }
+            let pan = if d.cancelled() {
+                tab.cam.at_press
+            } else {
+                [tab.cam.at_press[0] + d.dx, tab.cam.at_press[1] + d.dy]
+            };
+            let z = tab.cam.zoom;
+            tab.cam.set(pan, z);
+            moved(tab, tx);
+        })
+        .on_layout_tx(move |s: &mut AppState, r: [f32; 4], tx: &mut Tx| {
+            let Some(tab) = s.lineage.tabs.get_mut(&id) else {
+                return;
+            };
+            let vp = [r[2], r[3]];
+            if tab.viewport == Some(vp) && !tab.fit_pending {
+                tx.live_only();
+                return;
+            }
+            tab.viewport = Some(vp);
+            fit_if_pending(tab);
+            recull(tab);
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dashes_are_six_points_with_gaps() {
+        let d = dashes(&[[0.0, 0.0], [30.0, 0.0]]);
+        // 0–6, 10–16, 20–26, then 30 is mid-gap.
+        assert_eq!(d.len(), 3);
+        let len = |p: &Vec<[f32; 2]>| p.last().map_or(0.0, |l| l[0]) - p[0][0];
+        assert!(d.iter().all(|p| (len(p) - DASH).abs() < 1e-3), "{d:?}");
+        assert!((d[1][0][0] - 10.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn zoom_about_keeps_the_point_under_the_pointer() {
+        let mut c = Camera::default();
+        c.set([40.0, -10.0], 1.0);
+        let q = [300.0, 200.0];
+        let before = [(q[0] - c.pan[0]) / c.zoom, (q[1] - c.pan[1]) / c.zoom];
+        c.zoom_about(q, 2.0);
+        let after = [(q[0] - c.pan[0]) / c.zoom, (q[1] - c.pan[1]) / c.zoom];
+        assert!((before[0] - after[0]).abs() < 1e-3 && (before[1] - after[1]).abs() < 1e-3);
+        c.zoom_about(q, 1000.0);
+        assert_eq!(c.zoom, ZOOM_MAX);
+        c.zoom_about(q, 0.0);
+        assert_eq!(c.zoom, ZOOM_MIN);
+    }
+}
