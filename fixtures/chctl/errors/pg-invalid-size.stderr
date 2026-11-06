@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "http_4xx",
+    "message": "API error (400 Bad Request): Invalid size 'c6gd.huge' for region us-east-1"
+  }
+}

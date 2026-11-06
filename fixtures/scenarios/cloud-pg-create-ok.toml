@@ -1,0 +1,59 @@
+# WB-020: create `pg-analytics`: the create answers `creating` with a password and a
+# connection string; `get` answers creating, then running (flags `created` -> `p1` -> `running`).
+name = "cloud-pg-create-ok"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "**"]
+stdout = "chctl/local-clickhouse-list.empty.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.api-key.json"
+
+[[rule]]
+argv = ["cloud", "org", "list", "--json"]
+stdout = "chctl/cloud-org-list.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+stdout = "chctl/cloud-service-list.json"
+
+[[rule]]
+argv = ["cloud", "postgres", "create", "**"]
+stdout = "chctl/cloud-postgres-create.json"
+set = ["created"]
+
+[[rule]]
+argv = ["cloud", "postgres", "get", "00000000-0000-4000-8000-000000000205", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+when = "p1"
+stdout = "chctl/cloud-postgres-get.analytics-running.json"
+set = ["running"]
+
+[[rule]]
+argv = ["cloud", "postgres", "get", "00000000-0000-4000-8000-000000000205", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+when = "created"
+stdout = "chctl/cloud-postgres-get.creating.json"
+set = ["p1"]
+
+[[rule]]
+argv = ["cloud", "postgres", "list", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+when = "running"
+stdout = "chctl/cloud-postgres-list.created-running.json"
+
+[[rule]]
+argv = ["cloud", "postgres", "list", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+when = "created"
+stdout = "chctl/cloud-postgres-list.created-creating.json"
+
+[[rule]]
+argv = ["cloud", "postgres", "list", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+stdout = "chctl/cloud-postgres-list.prod.json"

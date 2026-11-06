@@ -1,0 +1,63 @@
+# WB-020: restart `pg-prod`: `restart` answers `restarting`; `get` answers restarting, then
+# running (flags `restarted` -> `r1` -> `back`).
+name = "cloud-pg-restart"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "**"]
+stdout = "chctl/local-clickhouse-list.empty.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.api-key.json"
+
+[[rule]]
+argv = ["cloud", "org", "list", "--json"]
+stdout = "chctl/cloud-org-list.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+stdout = "chctl/cloud-service-list.json"
+
+[[rule]]
+argv = ["cloud", "postgres", "restart", "00000000-0000-4000-8000-000000000201", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+stdout = "chctl/cloud-postgres-get.restarting.json"
+set = ["restarted"]
+
+[[rule]]
+argv = ["cloud", "postgres", "get", "00000000-0000-4000-8000-000000000201", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+when = "r1"
+stdout = "chctl/cloud-postgres-get.running.json"
+set = ["back"]
+
+[[rule]]
+argv = ["cloud", "postgres", "get", "00000000-0000-4000-8000-000000000201", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+when = "restarted"
+stdout = "chctl/cloud-postgres-get.restarting.json"
+set = ["r1"]
+
+[[rule]]
+argv = ["cloud", "postgres", "get", "00000000-0000-4000-8000-000000000201", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+stdout = "chctl/cloud-postgres-get.running.json"
+
+[[rule]]
+argv = ["cloud", "postgres", "list", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+when = "back"
+stdout = "chctl/cloud-postgres-list.prod.json"
+
+[[rule]]
+argv = ["cloud", "postgres", "list", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+when = "restarted"
+stdout = "chctl/cloud-postgres-list.prod-restarting.json"
+
+[[rule]]
+argv = ["cloud", "postgres", "list", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+stdout = "chctl/cloud-postgres-list.prod.json"

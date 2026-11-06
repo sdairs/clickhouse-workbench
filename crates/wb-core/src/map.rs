@@ -3,7 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
-use wb_chctl::models::cloud_services::{CloudState, Service};
+use wb_chctl::models::cloud_postgres::{PostgresListItem, PostgresService};
+use wb_chctl::models::cloud_services::{CloudState, Service, Tag};
 use wb_chctl::models::local_servers::{ServerEntry, ServerList};
 
 use crate::model::{
@@ -208,17 +209,148 @@ fn cloud_service_from(org: &str, s: &Service, at: AppTime, source: Source) -> Op
 
 /// `tags[]{ key, value }`; entries without a key are skipped.
 fn cloud_tags(s: &Service) -> Vec<(String, String)> {
-    s.tags
-        .iter()
+    tag_pairs(&s.tags)
+}
+
+fn tag_pairs(tags: &[Tag]) -> Vec<(String, String)> {
+    tags.iter()
         .filter(|t| !t.key.is_empty())
         .map(|t| (t.key.clone(), t.value.clone()))
         .collect()
+}
+
+/// The port Cloud Postgres listens on (PgBouncer is 6432).
+pub const PG_PORT: u16 = 5432;
+
+/// WB-020's status table for a Cloud Postgres `state`: the status and the row detail. A running
+/// service's detail is `pg<postgresVersion>`; a missing or unknown state is `Unknown` with the raw
+/// string (empty when missing) as its detail.
+pub fn pg_status(state: &str, version: Option<&str>) -> (Status, String) {
+    match state {
+        "running" => (
+            Status::Running,
+            version.map(|v| format!("pg{v}")).unwrap_or_default(),
+        ),
+        "creating" => (Status::Provisioning, "creating".to_owned()),
+        "restarting" => (Status::Starting, "restarting".to_owned()),
+        "restoring_backup" | "finalizing_restore" | "replaying_wal" => {
+            (Status::Provisioning, state.to_owned())
+        }
+        "unavailable" => (Status::Failed, "unavailable".to_owned()),
+        "stopped" => (Status::Stopped, "stopped".to_owned()),
+        "deleting" => (Status::Stopping, "deleting".to_owned()),
+        other => (Status::Unknown, other.to_owned()),
+    }
+}
+
+/// One Cloud Postgres service from `cloud postgres list` (`Source::CloudPostgresList`).
+pub fn cloud_postgres(org: &str, p: &PostgresListItem, at: AppTime) -> Option<Target> {
+    let mut t = pg_target(
+        org,
+        PgFields {
+            id: &p.id,
+            name: &p.name,
+            state: &p.state,
+            provider: &p.provider,
+            region: &p.region,
+            version: p.postgres_version.as_deref(),
+            size: p.size.as_deref(),
+            primary: p.is_primary,
+            tags: &p.tags,
+        },
+        at,
+    )?;
+    t.source = Source::CloudPostgresList;
+    Some(t)
+}
+
+/// One Cloud Postgres service from `cloud postgres get` (`Source::CloudPostgresGet`), with its
+/// endpoint (`hostname`:5432, TLS required, `username`).
+pub fn cloud_postgres_get(org: &str, p: &PostgresService, at: AppTime) -> Option<Target> {
+    let mut t = pg_target(
+        org,
+        PgFields {
+            id: &p.id,
+            name: &p.name,
+            state: &p.state,
+            provider: &p.provider,
+            region: &p.region,
+            version: p.postgres_version.as_deref(),
+            size: p.size.as_deref(),
+            primary: p.is_primary,
+            tags: &p.tags,
+        },
+        at,
+    )?;
+    if let Some(host) = p.hostname.as_deref().filter(|h| !h.is_empty()) {
+        t.endpoints.push(Endpoint {
+            protocol: Protocol::Postgres,
+            host: host.to_owned(),
+            port: PG_PORT,
+            tls: true,
+            username: p.username.clone(),
+        });
+    }
+    t.source = Source::CloudPostgresGet;
+    Some(t)
+}
+
+struct PgFields<'a> {
+    id: &'a str,
+    name: &'a str,
+    state: &'a str,
+    provider: &'a str,
+    region: &'a str,
+    version: Option<&'a str>,
+    size: Option<&'a str>,
+    primary: Option<bool>,
+    tags: &'a [Tag],
+}
+
+fn pg_target(org: &str, p: PgFields<'_>, at: AppTime) -> Option<Target> {
+    if p.id.is_empty() {
+        return None;
+    }
+    let (status, _) = pg_status(p.state, p.version);
+    let mut facts = TargetFacts {
+        // The instance size (`c6gd.xlarge`): Postgres has no profile, and this is its nearest.
+        profile: p.size.map(str::to_owned),
+        primary: p.primary,
+        cloud_tags: tag_pairs(p.tags),
+        cloud_state: (!p.state.is_empty()).then(|| p.state.to_owned()),
+        ..TargetFacts::default()
+    };
+    match status {
+        Status::Unknown if !p.state.is_empty() => facts.raw_state = Some(p.state.to_owned()),
+        Status::Stopping => facts.lifecycle = Some(p.state.to_owned()),
+        _ => {}
+    }
+    Some(Target {
+        id: TargetId::CloudPostgres {
+            org: org.to_owned(),
+            id: p.id.to_owned(),
+        },
+        display_name: p.name.to_owned(),
+        kind: Engine::Postgres,
+        location: Location::Cloud {
+            provider: p.provider.to_owned(),
+            region: p.region.to_owned(),
+        },
+        env: None,
+        status,
+        version: p.version.map(str::to_owned),
+        endpoints: Vec::new(),
+        facts,
+        last_refreshed: at,
+        source: Source::CloudPostgresList,
+    })
 }
 
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use super::*;
+    use crate::model::Scope;
     use wb_chctl::models::cloud_services::ServiceEndpoint;
 
     fn fixture<T: serde::de::DeserializeOwned>(name: &str) -> T {
@@ -498,5 +630,73 @@ mod tests {
             ),
             (Some("w1"), Some(false), Some(true))
         );
+    }
+
+    #[test]
+    fn cloud_postgres_list_and_get_map_to_targets() {
+        let l: Vec<PostgresListItem> = fixture("cloud-postgres-list.mixed.json");
+        let t: Vec<Target> = l
+            .iter()
+            .filter_map(|p| cloud_postgres("o", p, 2.0))
+            .collect();
+        assert_eq!(t.len(), 4);
+        let pg = &t[0];
+        assert!(matches!(&pg.id, TargetId::CloudPostgres { org, .. } if org == "o"));
+        assert_eq!((pg.kind, pg.status), (Engine::Postgres, Status::Running));
+        assert_eq!(pg.source, Source::CloudPostgresList);
+        assert_eq!(
+            pg.location,
+            Location::Cloud {
+                provider: "aws".into(),
+                region: "us-east-1".into()
+            }
+        );
+        assert_eq!(pg.version.as_deref(), Some("17"));
+        assert_eq!(pg.facts.primary, Some(true));
+        assert_eq!(pg.facts.profile.as_deref(), Some("c6gd.xlarge"));
+        assert_eq!(pg.facts.cloud_tags, [("env".to_owned(), "prod".to_owned())]);
+        assert_eq!(t[1].facts.primary, Some(false));
+        assert_eq!(t[2].status, Status::Provisioning);
+        assert_eq!(
+            (t[3].status, t[3].facts.raw_state.as_deref()),
+            (Status::Unknown, Some("hibernating"))
+        );
+        // Scopes: the Postgres list owns Postgres targets only, never ClickHouse ones.
+        let org = Scope::CloudPostgresOrg("o".into());
+        assert!(org.contains(pg) && org.is_cloud());
+        assert!(!Scope::CloudOrg("o".into()).contains(pg));
+        let one = Scope::CloudPostgres {
+            org: "o".into(),
+            id: l[0].id.clone(),
+        };
+        assert!(one.contains(pg) && !one.contains(&t[1]));
+
+        let g: PostgresService = fixture("cloud-postgres-get.running.json");
+        let t = cloud_postgres_get("o", &g, 0.0).expect("target");
+        assert_eq!(t.source, Source::CloudPostgresGet);
+        let e = &t.endpoints[0];
+        assert_eq!(
+            (e.protocol, e.port, e.tls, e.username.as_deref()),
+            (Protocol::Postgres, 5432, true, Some("postgres"))
+        );
+        let gone: PostgresService = wb_chctl::decode(r#"{"name": "x"}"#).expect("decode");
+        assert!(cloud_postgres_get("o", &gone, 0.0).is_none(), "no id");
+    }
+
+    #[test]
+    fn pg_status_follows_the_table() {
+        let st = |s: &str| pg_status(s, Some("17"));
+        assert_eq!(st("running"), (Status::Running, "pg17".into()));
+        assert_eq!(pg_status("running", None), (Status::Running, String::new()));
+        assert_eq!(st("creating"), (Status::Provisioning, "creating".into()));
+        assert_eq!(st("restarting"), (Status::Starting, "restarting".into()));
+        for s in ["restoring_backup", "finalizing_restore", "replaying_wal"] {
+            assert_eq!(st(s), (Status::Provisioning, s.into()));
+        }
+        assert_eq!(st("unavailable"), (Status::Failed, "unavailable".into()));
+        assert_eq!(st("stopped"), (Status::Stopped, "stopped".into()));
+        assert_eq!(st("deleting"), (Status::Stopping, "deleting".into()));
+        assert_eq!(st(""), (Status::Unknown, String::new()));
+        assert_eq!(st("hibernating"), (Status::Unknown, "hibernating".into()));
     }
 }

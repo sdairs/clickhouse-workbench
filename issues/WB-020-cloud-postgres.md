@@ -45,7 +45,9 @@ Vision item 1 (Cloud organizations with their ClickHouse and Postgres services).
   a replica the app has a recorded link for (`workspace.json` → `cloud_postgres.replica_of[replica_id] =
   primary_id`, written when the app creates a replica — a follow-up; none in M1) renders under the primary at
   `.depth(1)`; every other replica renders in a "Read replicas" sub-group at the end of the org, detail
-  "replica · primary unknown". The inspector explains why.
+  "primary unknown" (the group header already says replica; the longer text overflowed the sidebar), capped
+  narrow so it truncates before the name does.
+  The inspector explains why.
 - **Postgres page** (tab kind `Service`, Postgres variant; WB-017's page shell with its own Overview):
   `cloud postgres get ID --org-id O --json` → `hostname`, `username`, port 5432, database `postgres`, TLS required
   (shown as facts, as the `cloud postgres` help states), `postgresVersion`, `size`, `storageSize`, `haType`,
@@ -81,8 +83,8 @@ Vision item 1 (Cloud organizations with their ClickHouse and Postgres services).
   recovered. Postgres services are deleted from any state, including running." Then
   a job: `Run` `cloud postgres delete ID --org-id O --json`, `PollUntil` `get` with `not_found: Done`
   (`timeout_secs: 1200`); on success the keychain entry is deleted (WB-048). A failed delete shows the envelope
-  message verbatim; the inspector also lists `cloud postgres update <id> --deletion-protection false` as copyable
-  text (not a button), because chctl has no distinct code for "deletion protection is on".
+  message verbatim, and the inspector keeps it for that service. (Drift: `cloud postgres update` has no
+  `--deletion-protection` flag at chctl 0.5.1, so the copyable hint the first draft named is dropped.)
 - **Reset password**: confirm, then a direct mutating invocation `cloud postgres reset-password ID --generate
   --org-id O --json` → `{ password }`
   → `secret_reveal` ("Replace saved password"). Never `--password` (argv).
@@ -102,7 +104,8 @@ Vision item 1 (Cloud organizations with their ClickHouse and Postgres services).
   → `{ password }`.
 - Models `wb-chctl/src/models/cloud_postgres.rs`: `PostgresListItem`, `PostgresService` (`password`,
   `connection_string` as WB-004 `Secret`), `PostgresIpRule`, `PostgresPassword`.
-- Pure: `create_args(&PgCreateForm)`, `pg_status(&str) -> (Status, String)`, `pg_job_for(action, id) -> JobSpec` (WB-010 `StepSpec`/`Check`).
+- Pure: `create_args(&PgCreateForm)`, `pg_status(state: &str, version: Option<&str>) -> (Status, String)` (the
+  running detail needs the version), `pg_job_for(action, id, name, cwd) -> Option<JobSpec>` (WB-010 `StepSpec`/`Check`).
 
 ## UI
 
@@ -157,3 +160,32 @@ Vision item 1 (Cloud organizations with their ClickHouse and Postgres services).
 - Replica → primary linkage is missing from the API (`PostgresService` and `PostgresServiceListItem` have only
   `isPrimary`). Candidate gap for the Cloud API and chctl: a `primaryId`/`sourceId` field.
 - No command lists valid Postgres sizes or regions; both are free text validated by the server.
+
+## As built
+
+- `RefreshKind::CloudPostgres { org }`, `Scope::CloudPostgresOrg(org)` / `Scope::CloudPostgres { org, id }`,
+  `Source::CloudPostgresList` / `CloudPostgresGet` and `map::{pg_status, cloud_postgres, cloud_postgres_get}` are
+  additive wb-core variants and functions (an enum variant can't live in wb-app); `source.rs` watches each org's
+  kind and retimes it, and `jobs::target_kind` maps a Postgres target to its list so jobs boost it. Size is kept in
+  `TargetFacts::profile` (Postgres has no profile).
+- A fake chctl lists Postgres only when its scenario has a `cloud postgres list` rule for the org, so scenarios
+  written before this issue stay unchanged (no unmatched calls, no stale rows in their scenes).
+- WB-017 hooks: `cloud_services/sidebar.rs` gains an append-only `ORG_ROWS` registry (row count + rows, after the
+  ClickHouse rows; the "No services" row shows only when both are empty), `page.rs` registers this tab in
+  `PAGE_TABS` and restores `CloudPostgres` page tabs. The Overview polls itself (its tab has `polls: false`) and
+  treats the shell's Refresh (a cleared `last_poll`) as "poll now".
+- WB-018's `secret_reveal` gains `replacing()` ("Replace saved password") and `with_copy(label, secret)` (the
+  connection URI, Copy only, registered with the redactor). Confirms are WB-022's dialog (`env_tags/confirm/…`
+  keys, so there is no `cloud_postgres/delete/typed`); restart uses the policy's Cloud Stop level, reset its
+  ResetPassword level, both at least Simple; delete is always typed.
+- Buttons: `cloud_postgres/{restart,reset-password,delete}` on the page and `cloud_postgres/inspector/…` in the
+  inspector. The job-follow helper (step the runner while a followed job runs, then replace its toast) is this
+  feature's own copy of WB-018's, in `actions.rs`.
+- The create dialog view is `create_view.rs` and the Overview cards `page_cards.rs` (to keep files under 800 lines). There is no "+" on the org header
+  (WB-017's section has none yet); `cloud.pg.create` is in the palette.
+- Extra fixtures: `cloud-postgres-list.{empty,prod,prod-restarting,created-creating,created-running}.json`,
+  `cloud-postgres-get.analytics-running.json`, `errors/pg-invalid-size.stderr`. Extra scenarios: `cloud-pg-empty`,
+  `cloud-pg-stale`, `cloud-pg-create-4xx`. Extra scenes: `cloud-pg-{empty,stale,replica,overview-loading,
+  create-allow-all,create-error,password,readonly}`.
+- Not done: `workspace.json` persistence of `replica_of` (none is written in M1, as the issue says).
+

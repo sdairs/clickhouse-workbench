@@ -18,13 +18,22 @@ pub enum RefreshKind {
     LocalProject(PathBuf),
     LocalGlobal,
     CloudOrgs,
-    CloudServices { org: String },
+    CloudServices {
+        org: String,
+    },
+    /// `cloud postgres list --org-id <org>` (WB-020; watched by the `cloud_postgres` feature).
+    CloudPostgres {
+        org: String,
+    },
     Remote(Uuid),
 }
 
 impl RefreshKind {
     pub fn is_cloud(&self) -> bool {
-        matches!(self, Self::CloudOrgs | Self::CloudServices { .. })
+        matches!(
+            self,
+            Self::CloudOrgs | Self::CloudServices { .. } | Self::CloudPostgres { .. }
+        )
     }
 
     /// The lanes this kind runs: two for a project, one otherwise.

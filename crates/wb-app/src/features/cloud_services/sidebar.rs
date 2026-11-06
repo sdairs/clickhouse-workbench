@@ -26,6 +26,11 @@ pub const NEEDS_KEY: &str = "Needs an API key — OAuth is read-only";
 /// The create wizard's action (WB-018), used when it is registered.
 pub const CREATE_ACTION: &str = "cloud.create";
 
+/// More rows for an org's section, after its ClickHouse services: how many targets, and their
+/// rows. Registration point (append-only, one line each): WB-020's Postgres rows.
+pub type OrgRows = fn(&AppState, &str, &mut ViewCtx<'_>) -> (usize, Vec<El>);
+pub static ORG_ROWS: &[OrgRows] = &[crate::features::cloud_postgres::rows::org_rows];
+
 pub fn section_key(org: &str) -> String {
     format!("cloud_services/section/{}", rows::org_key(org))
 }
@@ -61,6 +66,11 @@ fn section(s: &AppState, org: &str, name: &str, vcx: &mut ViewCtx<'_>) -> Sideba
     let health = inv.store.health(&Scope::CloudOrg(org.to_owned()));
     let stale = matches!(health, ScopeHealth::Stale { .. });
     let list = rows::ordered(inv.store.iter(), org);
+    let (more, more_rows) = ORG_ROWS.iter().fold((0, Vec::new()), |(n, mut v), f| {
+        let (m, r) = f(s, org, vcx);
+        v.extend(r);
+        (n + m, v)
+    });
     let collapsed = s.cloud_services.collapsed.contains(org);
     let title = if name.is_empty() {
         "Cloud".to_owned()
@@ -70,7 +80,7 @@ fn section(s: &AppState, org: &str, name: &str, vcx: &mut ViewCtx<'_>) -> Sideba
     let toggle_org = org.to_owned();
     let mut sec = SidebarSection::new(title)
         .key(section_key(org))
-        .count(list.len())
+        .count(list.len() + more)
         .collapsed(collapsed)
         .on_toggle(move |s: &mut AppState, _: &mut Tx| {
             let c = &mut s.cloud_services.collapsed;
@@ -130,7 +140,8 @@ fn section(s: &AppState, org: &str, name: &str, vcx: &mut ViewCtx<'_>) -> Sideba
         }
         sec = sec.row(el);
     }
-    if list.is_empty() && !matches!(health, ScopeHealth::AuthRequired) {
+    sec = sec.rows(more_rows);
+    if list.is_empty() && more == 0 && !matches!(health, ScopeHealth::AuthRequired) {
         sec = sec.row(empty_row(s, org, vcx));
     }
     if let ScopeHealth::Stale { since, code } = &health {

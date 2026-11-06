@@ -12,9 +12,12 @@
 //!   [`COPY_CLEAR`]). "Save to keychain" is `SecretStore::set(&target, Password, &secret)`, off the
 //!   UI thread when a window runs, inline otherwise.
 //! - Done without Save or Copy asks first: the password is never shown again.
+//! - [`SecretReveal::replacing`] labels the save "Replace saved password" (a reset, when an entry
+//!   may exist); [`SecretReveal::with_copy`] adds one more secret offered as Copy only, never
+//!   shown or stored (WB-020's connection string, which embeds the password).
 //!
 //! Keys: `secret_reveal` (the dialog's body; the dialog itself is `secret_reveal-dialog`), `secret_reveal/user`, `secret_reveal/value`,
-//! `secret_reveal/reveal`, `secret_reveal/copy`, `secret_reveal/keychain`, `secret_reveal/saved`,
+//! `secret_reveal/reveal`, `secret_reveal/copy`, `secret_reveal/copy-also`, `secret_reveal/keychain`, `secret_reveal/saved`,
 //! `secret_reveal/error`, `secret_reveal/confirm` (`…/back`, `…/discard`), `secret_reveal/done`.
 
 use std::sync::Arc;
@@ -66,6 +69,9 @@ pub struct SecretReveal {
     pub confirming: bool,
     /// The keychain already holds a password for the target: Save replaces it (WB-019's reset).
     pub replacing: bool,
+    /// One more secret offered as Copy only: `(what it is, value)`.
+    pub also: Option<(String, Secret)>,
+    pub also_copied: bool,
 }
 
 impl SecretReveal {
@@ -89,7 +95,23 @@ impl SecretReveal {
             save: Save::Idle,
             confirming: false,
             replacing: false,
+            also: None,
+            also_copied: false,
         }
+    }
+
+    /// Labels the save "Replace saved password".
+    pub fn replacing(mut self) -> Self {
+        self.replacing = true;
+        self
+    }
+
+    /// Offers `secret` as Copy only, labelled `what` (a short word such as `URI`; registered with the
+    /// redactor too).
+    pub fn with_copy(mut self, what: impl Into<String>, secret: Secret) -> Self {
+        Redactor::global().register(&secret);
+        self.also = Some((what.into(), secret));
+        self
     }
 
     pub fn saved(&self) -> bool {
@@ -158,6 +180,9 @@ impl Drop for SecretReveal {
         // A saved password is one the app now holds (the keychain): keep redacting it.
         if !self.saved() {
             Redactor::global().forget(&self.secret);
+        }
+        if let Some((_, s)) = &self.also {
+            Redactor::global().forget(s);
         }
     }
 }
@@ -340,8 +365,46 @@ pub fn overlay(r: &SecretReveal, access: Access, vcx: &mut ViewCtx<'_>) {
                 .wrap(),
         )
         .child(user)
-        .child(pass)
-        .child(keychain);
+        .child(pass);
+    if let Some((what, _)) = &r.also {
+        let what = what.clone();
+        let copy_also = Button::new(if r.also_copied {
+            "Copied"
+        } else {
+            "Copy"
+        })
+        .variant(ButtonVariant::Outline)
+        .control_size(ControlSize::Small)
+        .help(format!(
+            "Copy the connection {what} (it contains the password; cleared from the clipboard after a minute)"
+        ))
+        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            if let Some(r) = access(s).as_mut()
+                && let Some((_, v)) = &r.also
+            {
+                let _ = tx.copy_secret(v.expose().to_owned(), COPY_CLEAR);
+                r.also_copied = true;
+            }
+        })
+        .build(k)
+        .key("secret_reveal/copy-also");
+        body = body.child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(label(&what))
+                .child(value_box(
+                    text("Contains the password · copy only")
+                        .font(k.ty.ui)
+                        .color(c.text_muted)
+                        .truncate()
+                        .shrink(),
+                ))
+                .child(copy_also),
+        );
+    }
+    body = body.child(keychain);
     if let Save::Failed(e) = &r.save {
         body = body.child(
             text(format!("Couldn't save it: {e}"))

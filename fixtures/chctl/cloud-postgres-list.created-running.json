@@ -1,0 +1,38 @@
+[
+  {
+    "id": "00000000-0000-4000-8000-000000000201",
+    "name": "pg-prod",
+    "state": "running",
+    "provider": "aws",
+    "region": "us-east-1",
+    "size": "c6gd.xlarge",
+    "postgresVersion": "17",
+    "haType": "async",
+    "isPrimary": true,
+    "tags": [
+      {
+        "key": "env",
+        "value": "prod"
+      }
+    ],
+    "createdAt": "2026-05-02T10:00:00Z"
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000205",
+    "name": "pg-analytics",
+    "state": "running",
+    "provider": "aws",
+    "region": "us-east-1",
+    "size": "c6gd.xlarge",
+    "postgresVersion": "18",
+    "haType": "none",
+    "isPrimary": true,
+    "tags": [
+      {
+        "key": "team",
+        "value": "data"
+      }
+    ],
+    "createdAt": "2026-11-06T10:00:00Z"
+  }
+]
