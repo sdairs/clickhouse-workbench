@@ -20,6 +20,7 @@ pub mod jobs;
 pub mod palette;
 pub mod projects;
 pub mod query;
+pub mod results;
 pub mod schema;
 pub mod terminal;
 pub mod versions;
@@ -35,6 +36,7 @@ pub static FEATURES: &[&Feature] = &[
     &palette::FEATURE,
     &projects::FEATURE,
     &query::FEATURE,
+    &results::FEATURE,
     &schema::FEATURE,
     &terminal::FEATURE,
     &versions::FEATURE,

@@ -66,7 +66,7 @@ the row cap, so exporting from it would silently drop data; and a glance at a ti
 
 ### Quick charts
 
-- **Pane** `chart` in WB-026's `results::PANES`, available for a `Rows` entry with ≥ 2 rows and ≥ 1 numeric
+- **Pane** `chart` in WB-026's `results::PANES`, available for an entry with rows (`ResultEntry::has_rows`), ≥ 2 of them, and ≥ 1 numeric
   column. Uses loaded rows only; when capped, a note "Chart of the first 100 000 rows".
 - **Auto-detect** (`detect(schema, rows) -> ChartSpec`):
   - X: the first `Date`, `Date32`, `DateTime`, `DateTime64` column → time axis; else the first `String`,

@@ -165,7 +165,7 @@ fn run_all_stops_at_the_first_failure() {
     assert_eq!(tab.results.entries.len(), 2);
     assert!(!tab.results.entries[0].is_error());
     assert!(tab.results.entries[1].is_error());
-    assert!(rt.find("query/result/1").is_some());
+    assert!(rt.find("results/entry/1").is_some());
     // ⌘↩ again while idle runs again; two failures logged as such.
     let errs: Vec<_> = rt
         .state
