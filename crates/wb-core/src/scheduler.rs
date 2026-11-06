@@ -64,6 +64,9 @@ pub enum Visibility {
 pub struct Cadence {
     pub local: f64,
     pub local_unfocused: f64,
+    /// `local clickhouse list --global` (process discovery takes seconds): WB-012.
+    pub global: f64,
+    pub global_unfocused: f64,
     pub cloud: f64,
     pub cloud_unfocused: f64,
     pub boost_min: f64,
@@ -77,6 +80,8 @@ impl Default for Cadence {
         Self {
             local: 5.0,
             local_unfocused: 15.0,
+            global: 15.0,
+            global_unfocused: 60.0,
             cloud: 30.0,
             cloud_unfocused: 90.0,
             boost_min: 2.0,
@@ -161,6 +166,11 @@ impl Scheduler {
 
     pub fn is_watched(&self, k: &RefreshKind) -> bool {
         self.lanes.keys().any(|l| &l.kind == k)
+    }
+
+    /// Whether the watched lane `l` has finished at least once (WB-012's "loading" rows).
+    pub fn completed_once(&self, l: &Lane) -> bool {
+        self.lanes.get(l).is_some_and(|s| s.last.is_some())
     }
 
     /// The watched kinds, in order.
@@ -318,7 +328,12 @@ impl Scheduler {
             };
             (base, c.cloud_backoff_cap)
         } else {
-            let base = if focused { c.local } else { c.local_unfocused };
+            let base = match (&l.kind, focused) {
+                (RefreshKind::LocalGlobal, true) => c.global,
+                (RefreshKind::LocalGlobal, false) => c.global_unfocused,
+                (_, true) => c.local,
+                (_, false) => c.local_unfocused,
+            };
             let cap = if s.docker_down {
                 DOCKER_BACKOFF_CAP
             } else {
@@ -412,29 +427,51 @@ mod tests {
             RefreshKind::CloudOrgs,
             services(),
         ];
-        for (v, local, cloud) in [
-            (Visibility::Focused, 5.0, 30.0),
-            (Visibility::Visible, 15.0, 90.0),
+        for (v, local, global, cloud) in [
+            (Visibility::Focused, 5.0, 15.0, 30.0),
+            (Visibility::Visible, 15.0, 60.0, 90.0),
         ] {
             let mut s = sched(&kinds);
             s.set_visibility(v, 0.0);
             run(&mut s, 0.0, Ok(()));
             for k in &kinds {
                 for l in k.lanes() {
-                    let want = if k.is_cloud() { cloud } else { local };
+                    let want = match k {
+                        RefreshKind::LocalGlobal => global,
+                        k if k.is_cloud() => cloud,
+                        _ => local,
+                    };
                     assert_eq!(s.interval(&l, 0.0), Some(want), "{v:?} {l:?}");
                 }
             }
             assert_eq!(s.next_wake(0.0), Some(local));
             assert!(s.due_lanes(local - 0.01).is_empty());
             let due = s.due(local);
-            assert_eq!(due, [project(), RefreshKind::LocalGlobal]);
+            assert_eq!(
+                due,
+                [project()],
+                "the global list runs on its own, slower cadence"
+            );
             for k in &due {
                 s.completed(k, Ok(()), local);
             }
+            assert!(s.due(global).contains(&RefreshKind::LocalGlobal));
+            s.completed(&RefreshKind::LocalGlobal, Ok(()), global);
+            s.completed(&project(), Ok(()), global);
             let cloud_due = s.due(cloud);
             assert!(cloud_due.contains(&RefreshKind::CloudOrgs) && cloud_due.contains(&services()));
         }
+    }
+
+    #[test]
+    fn completed_once_is_false_until_a_lane_lands() {
+        let mut s = sched(&[project()]);
+        let ch = lane(&project(), Some(Engine::ClickHouse));
+        assert!(!s.completed_once(&ch));
+        s.due_lanes(0.0);
+        assert!(!s.completed_once(&ch), "in flight is not landed");
+        s.completed_lane(&ch, Err(&ChctlError::Timeout), 1.0);
+        assert!(s.completed_once(&ch), "a failure counts");
     }
 
     #[test]

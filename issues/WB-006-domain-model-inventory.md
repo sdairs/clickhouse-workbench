@@ -63,7 +63,8 @@ principle 7 says status comes from chctl, refreshed, not remembered.
 
   | Kind | Focused | Visible, unfocused | Hidden |
   | --- | --- | --- | --- |
-  | `LocalProject(p)`, `LocalGlobal` | 5 s | 15 s | paused |
+  | `LocalProject(p)` | 5 s | 15 s | paused |
+  | `LocalGlobal` (WB-012: process discovery is slow; 20 s timeout) | 15 s | 60 s | paused |
   | `CloudOrgs`, `CloudServices { org }` | 30 s | 90 s | paused |
   | boosted (a target under a job) | 2 s rising to 5 s | same | paused |
 
@@ -77,7 +78,7 @@ principle 7 says status comes from chctl, refreshed, not remembered.
 - **App wiring** (`wb-app/src/services.rs`): in `AppSpec::setup` keep the waker; in `App::on_ready` (after the
   first frame, [D-11](../design/04-decisions.md)) build a multi-thread Tokio runtime (2 workers), run `locate`,
   and create `ChctlRunner` + `TokioDriver`, or the fake from `WB_FAKE_CHCTL` (WB-005). Until WB-011 the app
-  watches `LocalGlobal`, `CloudOrgs` (then `CloudServices` per org found) and the process cwd as a project.
+  watches `LocalGlobal` (WB-012: only while "all projects" is open), `CloudOrgs` (then `CloudServices` per org found) and the process cwd as a project.
   `App::on_focus` and `AppHandle::is_visible()` feed `set_visibility`.
 - Large inventories: 500 targets map and merge in < 2 ms (unit-tested), so `poll` stays far under 8 ms.
 

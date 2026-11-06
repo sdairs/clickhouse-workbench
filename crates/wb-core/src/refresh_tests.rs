@@ -84,7 +84,15 @@ fn every_invocation_runs_in_the_right_place() {
     );
     assert_eq!(s.cwd.as_deref(), Some(home.as_path()));
     assert!(invocation(&RefreshKind::Remote(uuid::Uuid::nil()).lanes()[0], None).is_none());
-    for inv in [ch, pg, s] {
+    // WB-012: the global list runs in the Cloud cwd, with its own 20 s timeout.
+    let g = invocation(&RefreshKind::LocalGlobal.lanes()[0], Some(&home)).unwrap();
+    assert_eq!(
+        g.args,
+        ["local", "clickhouse", "list", "--global", "--json"]
+    );
+    assert_eq!(g.cwd.as_deref(), Some(home.as_path()));
+    assert_eq!(g.effective_timeout(), super::GLOBAL_TIMEOUT);
+    for inv in [ch, pg, s, g] {
         assert!(!inv.mutating);
         assert!(!inv.args.iter().any(|a| a == "status"));
     }

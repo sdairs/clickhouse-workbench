@@ -1,0 +1,29 @@
+# WB-012: `/fixture/acme`'s list shows `test` stopped on the first call, then running (someone
+# started it outside the app): the row keeps its key and its dot turns green.
+name = "local-servers-transition"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+
+[[rule.sequence]]
+stdout = "chctl/local-clickhouse-list.mixed.json"
+
+[[rule.sequence]]
+stdout = "chctl/local-clickhouse-list.running-test.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.signed-out.json"
+
+[[rule]]
+argv = ["cloud", "org", "list", "--json"]
+stdout_inline = "[]\n"

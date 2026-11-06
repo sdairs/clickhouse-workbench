@@ -63,6 +63,14 @@ fn section(path: &str) -> String {
     format!("projects/section/{}", project_id(Path::new(path)))
 }
 
+/// WB-012's row of server `name` in project `path`.
+fn server_row(path: &str, name: &str) -> String {
+    crate::features::local_servers::rows::row_key(&wb_core::TargetId::LocalClickHouse {
+        project: path.into(),
+        name: name.into(),
+    })
+}
+
 /// ⇧⌘O through the action registry, as the shortcut dispatches it.
 fn open_shortcut(rt: &mut Runtime<AppState>) {
     rt.update(|s, tx| (OPEN.run)(s, tx));
@@ -99,10 +107,9 @@ fn the_folder_dialog_opens_a_project_and_cancel_changes_nothing() {
         Some("Local · /fixture/acme")
     );
     assert!(rt.find(&format!("{}/active", section(ACME))).is_some());
-    assert_eq!(
-        label(&rt, &format!("{}/summary", section(ACME))).as_deref(),
-        Some("2 servers · 1 running")
-    );
+    // WB-012's rows replace the summary line.
+    assert!(rt.find(&server_row(ACME, "default")).is_some());
+    assert!(rt.find(&server_row(ACME, "dev")).is_some());
     assert!(rt.find("projects/empty/open").is_none());
 }
 
@@ -140,12 +147,8 @@ fn every_local_invocation_runs_in_the_active_project() {
     for c in local {
         assert_eq!(c.cwd.as_deref(), Some(Path::new(ACME)), "{c:?}");
     }
-    // "all projects" needs no cwd.
-    assert!(
-        calls
-            .iter()
-            .any(|c| c.args.iter().any(|a| a == "--global") && c.cwd.is_none())
-    );
+    // "all projects" is collapsed: no `--global` (WB-012).
+    assert!(!calls.iter().any(|c| c.args.iter().any(|a| a == "--global")));
 }
 
 #[test]
@@ -222,11 +225,9 @@ fn switching_refreshes_the_new_project_at_once_and_close_drops_its_rows() {
     fixture(&mut s, ACME);
     let mut rt = runtime(s);
     frames(&mut rt, 1.0);
-    let billing_summary = format!("{}/summary", section(BILLING));
-    assert_eq!(
-        label(&rt, &billing_summary).as_deref(),
-        Some("1 server · 0 running")
-    );
+    // Billing's first list has `billing` only; its second adds `reports`.
+    assert!(rt.find(&server_row(BILLING, "billing")).is_some());
+    assert!(rt.find(&server_row(BILLING, "reports")).is_none());
     let billing_calls = |f: &FakeChctl| {
         f.calls()
             .iter()
@@ -245,10 +246,7 @@ fn switching_refreshes_the_new_project_at_once_and_close_drops_its_rows() {
     frames(&mut rt, 0.1);
     assert_eq!(billing_calls(&fake), 2, "no refresh on switch");
     assert_eq!(rt.state.projects.active_path(), Some(Path::new(BILLING)));
-    assert_eq!(
-        label(&rt, &billing_summary).as_deref(),
-        Some("2 servers · 1 running")
-    );
+    assert!(rt.find(&server_row(BILLING, "reports")).is_some());
     // The active section is first: billing's header sits above acme's.
     let y = |rt: &Runtime<AppState>, k: &str| rt.find(k).unwrap().1;
     assert!(y(&rt, &section(BILLING)) < y(&rt, &section(ACME)));

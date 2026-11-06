@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use wb_chctl::models::cloud_orgs::Org;
 use wb_chctl::models::cloud_services::Service;
@@ -22,6 +23,9 @@ use crate::scheduler::{Cadence, Lane, RefreshKind, Scheduler};
 /// Rounds of submit-and-drain one tick runs, so an inline org list's services land in the same
 /// frame.
 const ROUNDS: usize = 4;
+
+/// `local clickhouse list --global`'s timeout (WB-012).
+pub const GLOBAL_TIMEOUT: Duration = Duration::from_secs(20);
 
 pub struct Inventory {
     pub store: InventoryStore,
@@ -250,11 +254,14 @@ pub fn invocation(lane: &Lane, cloud_cwd: Option<&Path>) -> Option<Invocation> {
                 .cwd(p)
                 .label("Refresh Postgres servers")
         }
-        (RefreshKind::LocalGlobal, _) => {
+        // Process discovery takes seconds (WB-012); it runs where Cloud does: the active
+        // project, else the app home.
+        (RefreshKind::LocalGlobal, _) => cloud(
             Invocation::new(["local", "clickhouse", "list", "--global"])
                 .json()
-                .label("Refresh running servers")
-        }
+                .timeout(GLOBAL_TIMEOUT),
+        )
+        .label("Refresh running servers"),
         (RefreshKind::CloudOrgs, _) => {
             cloud(Invocation::new(["cloud", "org", "list"]).json()).label("Refresh organizations")
         }

@@ -17,6 +17,7 @@ pub mod commandlog;
 pub mod demo;
 pub mod env_tags;
 pub mod jobs;
+pub mod local_servers;
 pub mod palette;
 pub mod projects;
 pub mod query;
@@ -33,6 +34,7 @@ pub static FEATURES: &[&Feature] = &[
     &demo::FEATURE,
     &env_tags::FEATURE,
     &jobs::FEATURE,
+    &local_servers::FEATURE,
     &palette::FEATURE,
     &projects::FEATURE,
     &query::FEATURE,

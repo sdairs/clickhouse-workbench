@@ -29,7 +29,8 @@ started, including in other repositories, without running `local clickhouse list
   Mapping stays WB-006's `map::local`; cadence stays WB-006's (5 s focused, 15 s unfocused, paused hidden, boosted
   under a job).
 - **Global source**: `RefreshKind::LocalGlobal` runs `local clickhouse list --global --json` (cwd = active project
-  or the app home). This issue `watch`es it only while "all projects" is expanded and `unwatch`es it when collapsed,
+  or the app home). This issue `watch`es it only while "all projects" is expanded (or WB-014's Versions page, which
+  lists the running servers of any project that use a version, is open) and `unwatch`es it otherwise,
   and sets its cadence to 15 s focused / 60 s unfocused (process discovery can take seconds) with a 20 s timeout.
   Entries are grouped with WB-011's `Projects::group_global`: entries whose `project` matches an open project
   update that project's rows (they are running there) and are not repeated; the rest render under "Local · all
@@ -68,7 +69,8 @@ started, including in other repositories, without running `local clickhouse list
   `"Target"` whose `enabled(&AppState)` reads the selection; disabled ones show their reason. This issue registers
   only read actions: `local.show-details`, `local.copy-http-url` (running only), `local.copy-command`. WB-013
   registers Start, Stop, Remove and Write .env; WB-022 registers "Set environment…". Nothing is hard-coded here.
-- **Huge lists**: a project with >200 servers uses `Sidebar::virtual_rows`.
+- **Huge lists**: a project with >200 servers would use `Sidebar::virtual_rows`, but sections reach the shell as
+  `SidebarSection`s, which hold plain rows only; virtualizing a section needs a shell change (left out).
 
 ## Data and commands
 
@@ -90,11 +92,13 @@ started, including in other repositories, without running `local clickhouse list
   WB-002's `theme::tag_badge`, not `rune_kit::Badge`); a status-coloured dot
   in the leading slot; transitional states use `RowStatus::Busy`.
 - Context menu: `rune_kit::context_menu("local_servers/menu", trigger, s.menu_point)`.
-- Keys: `local_servers/section/<project-id>`, `local_servers/row/<target-key>`, `local_servers/empty/<project-id>`,
+- Keys: project sections are WB-011's `projects/section/<project-id>` (it builds them and asks this feature for
+  their rows), `local_servers/row/<target-key>` (`…/dot`), `local_servers/loading/<project-id>`, `local_servers/empty/<project-id>`,
   `local_servers/stale/<project-id>`, `local_servers/section/global`, `local_servers/global/<target-key>`,
+  `local_servers/global/project/<project-id>`, `local_servers/stale/global`,
   `local_servers/menu` (`<target-key>` = `TargetId::key()`, `<project-id>` = WB-011's `ProjectId`).
 - Scenes: `local-servers-mixed`, `local-servers-empty`, `local-servers-error`, `local-servers-global`,
-  `local-servers-loading` (Unknown dots before the first refresh).
+  `local-servers-loading` (Unknown dots before the first refresh), `local-servers-menu` (the Target menu open).
 
 ## Acceptance criteria
 
@@ -125,11 +129,16 @@ started, including in other repositories, without running `local clickhouse list
 - `workbench/crates/wb-app/src/features/local_servers/` (new): `mod.rs`, `sections.rs`, `rows.rs` (row builder
   registry by `Engine`), `inspector.rs`, `actions.rs`, `scenes.rs`.
 - One-line change to WB-006's LocalGlobal cadence; tell the orchestrator.
-- Fixtures (new): `chctl/local-clickhouse-list.mixed.json`, `chctl/local-clickhouse-list.empty.json`,
-  `chctl/local-clickhouse-list.running-test.json`; reuses WB-005's `local-clickhouse-list.populated.json`,
+- Fixtures (new): `chctl/local-clickhouse-list.mixed.json`, `chctl/local-clickhouse-list.running-test.json`; reuses
+  WB-005's `local-clickhouse-list.empty.json` (it already existed), WB-005's `local-clickhouse-list.populated.json`,
   `local-clickhouse-list-global.populated.json` and `errors/` envelopes (adds `errors/io-error.stderr`).
 - Scenarios (new): `local-servers-{mixed,empty,error,global,transition}.toml`.
-- Registration lines: `features/mod.rs`, `actions.rs`, `scenes.rs`.
+- Registration lines: `features/mod.rs`, `actions.rs`, `scenes.rs`, `state.rs`; `persist.rs` (restore and save of
+  `extra.local_servers`, one line each); WB-011's `projects/mod.rs` sections call `local_servers::sections::fill`
+  in place of their summary row.
+- WB-006 seams: `Cadence::{global, global_unfocused}` (15 s / 60 s), the global list's cwd and 20 s timeout
+  (`refresh.rs`), `Scheduler::completed_once` (loading rows), `InventoryStore::last_error` (the stale footer's
+  envelope message), and `services.rs` no longer watching `LocalGlobal` at start.
 
 ## Notes
 
@@ -141,3 +150,18 @@ started, including in other repositories, without running `local clickhouse list
   `local clickhouse …` on newer ones (`server` is a hidden alias). Treat both as the same command in allowlists.
 - Status dot: check Rune/rune-kit for a dot primitive (`RowStatus::Unread` draws an accent dot; a status-coloured
   dot may need a small element of our own, shared with WB-017 and WB-021).
+
+## Log
+
+
+- 2026-11-06 — merged. Landed: `features/local_servers/` — server rows in WB-011's project sections (status dot, name,
+  short version, env badge and suggestion; `default` first), job overlay (Starting/Stopping + step), loading, empty and
+  stale states, the "Local · all projects" section (collapsed by default, open state in `workspace.json`
+  `extra.local_servers`, `--global` watched only while open or while the Versions page is open), the inspector, the
+  Target context menu (right-click / ⇧F10), 6 scenes and fixtures. Outside the issue's files: registration lines,
+  `persist.rs` restore/save, `projects` sections call `fill` (summary line removed), `services.rs` no longer watches
+  LocalGlobal at start, and additive wb-core seams (`Cadence::{global, global_unfocused}` 15 s / 60 s with a 20 s
+  timeout, `Scheduler::completed_once`, `InventoryStore::last_error`). Doc drift fixed in this issue, WB-006 and
+  03-chctl-contract. Verifier passed round 1. Left out: virtualising >200 rows (`SidebarSection` can't hold
+  `virtual_rows`); the empty row stays disabled until WB-013; with WB_HOME set, `--snap-all` scenes share
+  `workspace.json`.

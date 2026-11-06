@@ -1,0 +1,29 @@
+{
+  "servers": [
+    {
+      "name": "default",
+      "running": true,
+      "pid": 4242,
+      "version": "26.9.1.1312",
+      "http_port": 8123,
+      "tcp_port": 9000,
+      "engine": "clickhouse"
+    },
+    {
+      "name": "test",
+      "running": true,
+      "pid": 4343,
+      "version": "26.8.2.7",
+      "http_port": 8124,
+      "tcp_port": 9001,
+      "engine": "clickhouse"
+    }
+  ],
+  "total_servers": 2,
+  "total_running_servers": 2,
+  "project_scope": {
+    "kind": "exact_current_project",
+    "path": "/fixture/acme",
+    "parent_projects_searched": false
+  }
+}

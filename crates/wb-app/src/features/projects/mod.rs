@@ -12,9 +12,9 @@
 //!   --json` as a WB-010 job; [`tap`] keeps its output so the toast lists the created paths.
 //! - Persistence: open projects in `workspace.json`'s `open_projects`, the active project and
 //!   the recents in `extra.projects` (WB-007's store; `persist.rs` calls `restore`/`save_to`).
-//! - Sidebar: one "Local · <display>" section per open project, the active one first and marked
-//!   (WB-012 fills its rows; until then each shows a one-line summary), or one "Open a project
-//!   folder…" row when none is open. "Local · all projects" is WB-012's, from
+//! - Sidebar: one "Local · <display>" section per open project, the active one first and marked,
+//!   its rows WB-012's (`local_servers::sections::fill`), or one "Open a project folder…" row
+//!   when none is open. "Local · all projects" is WB-012's, from
 //!   `local clickhouse list --global` ([`wb_core::projects::Projects::group_global`]).
 //! - Fake chctl, fake folders: on a fake chctl (headless runs, scenes, tests) projects use
 //!   `wb_core::projects::FakeFs`, so `/fixture/acme` opens without existing.
@@ -22,7 +22,7 @@
 //! Keys: `projects/picker`, `projects/picker/list`, `projects/picker/item/<id>`,
 //! `projects/picker/recent/<id>` (`…/remove`), `projects/picker/open-folder`,
 //! `projects/picker/init`, `projects/picker/close`, `projects/picker/error`,
-//! `projects/section/<id>` (`…/summary`, `…/active`), `projects/empty/open`.
+//! `projects/section/<id>` (`…/active`), `projects/empty/open`.
 
 pub mod picker;
 pub mod scenes;
@@ -535,30 +535,9 @@ fn sections(s: &AppState, vcx: &mut ViewCtx<'_>) -> Vec<SidebarSection> {
             if active.as_ref() == Some(&p.id) {
                 section = section.action(picker::active_mark(th, &format!("{key}/active")));
             }
-            let id = p.id.clone();
-            let row = SidebarRow::new(summary(s, &p.path))
-                .on_select(move |s: &mut AppState, _: &mut Tx| activate(s, &id))
-                .build(k)
-                .key(format!("{key}/summary"));
-            section.row(row)
+            crate::features::local_servers::sections::fill(s, p, section, vcx)
         })
         .collect()
-}
-
-/// "2 servers · 1 running" for a project's listed targets (until WB-012's rows).
-pub fn summary(s: &AppState, project: &Path) -> String {
-    let (mut n, mut running) = (0, 0);
-    for t in s.inventory.store.iter() {
-        if listed_project(t) == Some(project) {
-            n += 1;
-            running += usize::from(t.status == wb_core::Status::Running);
-        }
-    }
-    match n {
-        0 => "No local servers yet".to_owned(),
-        1 => format!("1 server · {running} running"),
-        _ => format!("{n} servers · {running} running"),
-    }
 }
 
 #[cfg(test)]
