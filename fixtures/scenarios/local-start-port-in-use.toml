@@ -1,0 +1,55 @@
+# WB-013: asking for HTTP port 8123 while `default` holds it: `local clickhouse start dev
+# --http-port 8123 --json` exits 1 with a `port_in_use` envelope, which lands on the HTTP port
+# field. Any other start answers the same way, so a second start would show in the calls.
+name = "local-start-port-in-use"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--global", "--json"]
+stdout = "chctl/local-clickhouse-list-global.projects.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.signed-out.json"
+
+[[rule]]
+argv = ["cloud", "org", "list", "--json"]
+stdout_inline = "[]\n"
+
+[[rule]]
+argv = ["local", "which", "--json"]
+stdout = "chctl/local-which.json"
+
+[[rule]]
+argv = ["local", "list", "--remote", "--json"]
+stdout = "chctl/local-list-remote.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "configs", "--json"]
+stdout = "chctl/local-clickhouse-configs.json"
+
+[[rule]]
+argv = ["local", "list", "--json"]
+stdout = "chctl/local-list.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "start", "**"]
+exit = 1
+stderr = "chctl/errors/port-in-use.stderr"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+cwd = "/fixture/acme"
+stdout = "chctl/local-clickhouse-list.mixed.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+stdout = "chctl/local-clickhouse-list.empty.json"

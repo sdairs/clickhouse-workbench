@@ -1,0 +1,67 @@
+# WB-013: starting `dev` on 25.12, which `local list` doesn't have, plans an "Install 25.12" step
+# (`local install 25.12 --json`) before "Start". Both answer after 1.5 s.
+name = "local-start-installs"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--global", "--json"]
+stdout = "chctl/local-clickhouse-list-global.projects.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.signed-out.json"
+
+[[rule]]
+argv = ["cloud", "org", "list", "--json"]
+stdout_inline = "[]\n"
+
+[[rule]]
+argv = ["local", "which", "--json"]
+stdout = "chctl/local-which.json"
+
+[[rule]]
+argv = ["local", "list", "--remote", "--json"]
+stdout = "chctl/local-list-remote.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "configs", "--json"]
+stdout = "chctl/local-clickhouse-configs.json"
+
+[[rule]]
+argv = ["local", "list", "--json"]
+when = "installed"
+stdout = "chctl/local-list.json"
+
+[[rule]]
+argv = ["local", "list", "--json"]
+stdout = "chctl/local-list.recent.json"
+
+[[rule]]
+argv = ["local", "install", "25.12", "--json"]
+set = ["installed"]
+stdout_inline = "{\"version\": \"25.12.10.7\", \"set_as_default\": false}\n"
+delay_ms = 1500
+
+[[rule]]
+argv = ["local", "clickhouse", "start", "dev", "--version", "25.12", "--json"]
+cwd = "/fixture/acme"
+set = ["dev-started"]
+stdout_inline = "{\"name\": \"dev\", \"pid\": 5252, \"http_port\": 8124, \"tcp_port\": 9001, \"version\": \"25.12.10.7\"}\n"
+delay_ms = 1500
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+cwd = "/fixture/acme"
+stdout = "chctl/local-clickhouse-list.mixed.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+stdout = "chctl/local-clickhouse-list.empty.json"

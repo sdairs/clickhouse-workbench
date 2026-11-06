@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "server_not_running",
+    "message": "Server 'dev' is not running",
+    "command": "clickhousectl local clickhouse list"
+  }
+}

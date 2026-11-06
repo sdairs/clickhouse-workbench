@@ -9,6 +9,7 @@ pub mod cloud_orgs;
 pub mod cloud_service_create;
 pub mod cloud_services;
 pub mod local_init;
+pub mod local_server_ops;
 pub mod local_servers;
 pub mod local_versions;
 pub mod update;

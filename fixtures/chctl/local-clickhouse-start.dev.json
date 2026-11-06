@@ -1,0 +1,7 @@
+{
+  "name": "dev",
+  "pid": 5252,
+  "http_port": 8124,
+  "tcp_port": 9001,
+  "version": "26.9.1.1312"
+}

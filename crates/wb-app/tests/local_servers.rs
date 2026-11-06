@@ -169,10 +169,16 @@ fn the_menu_disables_copy_url_on_a_stopped_server() {
     for want in ["Show details", "Copy HTTP URL", "Copy command"] {
         assert!(names.contains(&want), "{names:?}");
     }
-    // The menu is on the stopped `test`: only "Copy HTTP URL" is disabled.
+    // The menu is on the stopped `test`: of the reads only "Copy HTTP URL" is disabled, and of
+    // WB-013's lifecycle actions those that need a running server.
+    let off = ["Copy HTTP URL", "Stop", "Write .env…"];
     for i in &items {
         let states = i["states"].as_array().cloned().unwrap_or_default();
         let disabled = states.iter().any(|s| s == "disabled");
-        assert_eq!(disabled, i["name"] == "Copy HTTP URL", "{i}");
+        let name = i["name"].as_str().unwrap_or_default();
+        assert_eq!(disabled, off.contains(&name), "{i}");
+    }
+    for want in ["Start", "Remove…"] {
+        assert!(names.contains(&want), "{names:?}");
     }
 }

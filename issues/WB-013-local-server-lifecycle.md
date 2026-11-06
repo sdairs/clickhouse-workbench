@@ -104,7 +104,9 @@ Milestone M1's demo starts a local server on `latest`. The Builder wants the sam
   version, `Select` for config, `Collapsible` for Advanced, `Button` (destructive variant for Remove), `Toast`.
 - Keys: `local_lifecycle/start`, `local_lifecycle/start/name`, `/version`, `/http-port`, `/tcp-port`, `/config`,
   `/args`, `/preview`, `/submit`; `local_lifecycle/remove`, `/remove/typed`, `/remove/confirm`;
-  `local_lifecycle/dotenv`, `/dotenv/file`, `/dotenv/submit`; `local_lifecycle/stop-all-confirm`.
+  `local_lifecycle/dotenv`, `/dotenv/file`, `/dotenv/submit`. As built, Remove, Stop and Stop all confirm through
+  WB-022's shared dialog, so their keys are `env_tags/confirm` (`…/typed`, `…/ok`, `…/cancel`), not
+  `local_lifecycle/remove…` or `local_lifecycle/stop-all-confirm`; field groups carry `…/input` and `…/error`.
 - Actions (WB-009 `Action`s, section `"Target"`, `enabled` reads the selected target and its status, `destructive`
   set for stop and remove): `local.start`, `local.start-with-options`, `local.stop`, `local.stop-all`,
   `local.stop-all-global`, `local.remove`, `local.dotenv`; each has a `command_preview`.
@@ -158,3 +160,16 @@ Milestone M1's demo starts a local server on `latest`. The Builder wants the sam
 - `local clickhouse stop-all` stops ClickHouse only in 0.5.0 (check `--help` at build time; some older docs say
   both engines).
 - The dialog's typed-name confirmation uses WB-022's confirm API; WB-049 later adds more triggers.
+
+## Log
+
+
+- 2026-11-06 — merged. Landed: `features/local_lifecycle/` — the Start dialog (name, version combobox over
+  Default/latest/stable/lts/installed/downloadable, ports, config from `local clickhouse configs`, extra args, live
+  command preview; pure `start_args`; an "Install <v>" step with an indeterminate spinner for versions not in
+  `local list`, CHG-06's fallback; 900 s/90 s timeouts), one-click Start with the last options (workspace.json
+  `extra.local_lifecycle.last_start`), Stop and Stop all (with `--global --project P` for projects not open),
+  Remove through WB-022's confirm (typed name for staging/prod; disabled while running), Write .env (never
+  `--password`), errors mapped by `error.code` onto fields or toasts, never retried. WB-012's empty row and Target
+  menu now carry these actions (its menu tree test updated). Doc drift fixed in 03-chctl-contract (output shapes)
+  and the issue's key list (shared `env_tags/confirm*` keys). Verifier passed round 1.

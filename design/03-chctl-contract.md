@@ -16,6 +16,11 @@ Commands run with `--json` where they accept it (the exception is `cloud service
 | `local clickhouse list --global --json` | Running ClickHouse servers only, found by process discovery (slow), each with `project`; no `project_scope` |
 | `local status --json` | ClickHouse and Postgres in one `servers[]`, told apart by `engine`; fails whole with `docker_unavailable` if a project has Postgres and Docker is down — so the app doesn't use it for refresh |
 | `local init --json` | `paths[]` created by that run only (top-level: `.clickhouse/`, `clickhouse/`, `postgres/`; `[]` when already initialized); `io_error` envelope on failure |
+| `local clickhouse start [NAME] [-v V] [--http-port P] [--tcp-port P] [--config N] --json [-- ARGS]` | `{name, pid, http_port, tcp_port, version}` once HTTP and TCP answer (a background start waits up to 30 s; no `--wait` needed). Errors: `port_in_use` (message names HTTP or TCP), `server_running`, `invalid_server_name`, `config_not_found`, `invalid_config_name`, `unsupported_argument` (port `0`, `--config`/`-C` after `--`), `startup_exit`, `startup_timeout`, the version codes |
+| `local clickhouse configs --json` | `{dir, configs[]}` (names `--config` accepts, from `~/.clickhouse/configs/`) |
+| `local clickhouse stop NAME [--global --project P] --json` · `remove NAME --json` | `{name, already_stopped, selection?}` · `{name, selection?}`; remove of a running server is `server_running` |
+| `local clickhouse stop-all [--global] --json` | `{servers[]{name, engine, version?, stopped, error?}}`, exit 0 even when an entry has `stopped: false` |
+| `local clickhouse dotenv NAME [--local] [--user U] [--database D] --json` | `{file, server, vars[]{key, value}}`; `server_not_running` when it isn't running. `--password` exists but puts a secret in argv: the app never passes it |
 | `local list --remote --json` | Minor versions with an `installed` flag; no channel, no sizes. Install progress is hidden in JSON mode (CHG-06) |
 | `local which --json` · `local list --json` | `{version, binary_path}` · `{versions[]{version, default}}` (exact builds, newest first). No default: `which` fails with `version_selection_required` (or `version_not_installed` for a stale marker) |
 | `local install V` · `use V [--no-global]` · `remove V [--force]` (`--json`) | `{version, set_as_default}` · `{version}` · `{version, was_default}`. `remove` refuses with `version_is_default` or `server_running` (any project) unless `--force`; `install` may answer `version_already_installed` |
@@ -36,11 +41,11 @@ Commands run with `--json` where they accept it (the exception is `cloud service
 | Running servers in every project | `local clickhouse list --global --json` (only while that section, or the Versions page, is open; every 15 s focused, 60 s unfocused, 20 s timeout; cwd = the active project, else the app home) | WB-012 |
 | Initialise a project | `local init --json` | WB-011 |
 | Start a server | `local clickhouse start [NAME] --version V --json` (+ the port and config flags `--help` lists) | WB-013 |
-| Custom configs | `local clickhouse configs --json` | WB-013 |
+| Custom configs | `local clickhouse configs --json` (read when the Start dialog opens) | WB-013 |
 | Stop / stop all (ClickHouse only) | `local clickhouse stop NAME --json` · `local clickhouse stop-all --json` | WB-013 |
 | Stop from another project | `local clickhouse stop NAME --global --project P --json` | WB-013 |
 | Remove (data too) | `local clickhouse remove NAME --json` | WB-013 |
-| Write `.env` | `local clickhouse dotenv NAME [--local] --json` | WB-013 |
+| Write `.env` | `local clickhouse dotenv NAME [--local] [--user U] [--database D] --json` (never `--password`) | WB-013 |
 | Versions | `local list --json` · `local list --remote --json` · `local which --json` | WB-014 |
 | Install / use / remove version | `local install V --json` · `local use V --json` · `local remove V --json` | WB-014 |
 | Postgres instances | `local postgres list --json` (Postgres key = `<name>-pg<major>`) | WB-015 |

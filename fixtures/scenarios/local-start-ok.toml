@@ -1,0 +1,65 @@
+# WB-013: the Start dialog on `/fixture/acme` (`default` running, `test` stopped). Starting `dev`
+# on `stable` answers `local clickhouse start dev --version stable --json` and sets `dev-started`,
+# after which the project list shows `dev` running on 8124/9001.
+#
+#   WB_FAKE_CHCTL=fixtures/scenarios/local-start-ok.toml cargo run -p wb-app
+name = "local-start-ok"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--global", "--json"]
+stdout = "chctl/local-clickhouse-list-global.projects.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.signed-out.json"
+
+[[rule]]
+argv = ["cloud", "org", "list", "--json"]
+stdout_inline = "[]\n"
+
+[[rule]]
+argv = ["local", "which", "--json"]
+stdout = "chctl/local-which.json"
+
+[[rule]]
+argv = ["local", "list", "--remote", "--json"]
+stdout = "chctl/local-list-remote.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "configs", "--json"]
+stdout = "chctl/local-clickhouse-configs.json"
+
+[[rule]]
+argv = ["local", "list", "--json"]
+stdout = "chctl/local-list.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "start", "dev", "--version", "stable", "--json"]
+cwd = "/fixture/acme"
+set = ["dev-started"]
+stdout = "chctl/local-clickhouse-start.dev.json"
+delay_ms = 1500
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+cwd = "/fixture/acme"
+when = "dev-started"
+stdout = "chctl/local-clickhouse-list.dev-running.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+cwd = "/fixture/acme"
+stdout = "chctl/local-clickhouse-list.mixed.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+stdout = "chctl/local-clickhouse-list.empty.json"

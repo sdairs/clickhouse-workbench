@@ -1,0 +1,8 @@
+{"events": [
+  {"t": 0.3, "type": "tap", "key": "local_lifecycle/start/name/input"},
+  {"t": 0.4, "type": "type", "text": "dev"},
+  {"t": 0.6, "type": "mark", "name": "typed"},
+  {"t": 0.7, "type": "tap", "key": "local_lifecycle/start/submit"},
+  {"t": 1.2, "type": "mark", "name": "running"},
+  {"t": 4.0, "type": "mark", "name": "end"}
+]}
