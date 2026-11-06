@@ -44,6 +44,7 @@ fn setup(t: Arc<ScriptedTransport>) -> (Runtime<AppState>, TabId) {
     // These tests count the editor's own requests: keep the side pane (WB-029's schema tree loads
     // through the same resolver while it shows) closed.
     close_side_pane(&mut s, id);
+    s.completion.enabled = false; // WB-030's index and catalog loads go through the same resolver
     let env = Env {
         system_dark: true,
         scale: 2.0,

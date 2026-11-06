@@ -16,6 +16,7 @@ pub mod cloud_auth;
 pub mod cloud_create;
 pub mod cloud_services;
 pub mod commandlog;
+pub mod completion;
 pub mod demo;
 pub mod env_tags;
 pub mod jobs;
@@ -37,6 +38,7 @@ pub static FEATURES: &[&Feature] = &[
     &cloud_create::FEATURE,
     &cloud_services::FEATURE,
     &commandlog::FEATURE,
+    &completion::FEATURE,
     &demo::FEATURE,
     &env_tags::FEATURE,
     &jobs::FEATURE,

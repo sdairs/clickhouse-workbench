@@ -1,0 +1,36 @@
+{
+  "server_version": "handwritten",
+  "case": "completion-probe-old",
+  "note": "An older server: no system.keywords, and system.functions without syntax, arguments, description or categories (the shape of 23.x servers).",
+  "request": {
+    "sql": "/* chwb:completion */ SELECT table, name, version() AS version FROM system.columns WHERE database = 'system' AND table IN ('functions', 'keywords', 'aggregate_function_combinators') ORDER BY table, name",
+    "params": {}
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "Content-Type",
+        "text/plain; charset=UTF-8"
+      ],
+      [
+        "X-ClickHouse-Query-Id",
+        "00000000-0000-4000-8000-000000003100"
+      ],
+      [
+        "X-ClickHouse-Format",
+        "JSONCompactEachRowWithNamesAndTypes"
+      ],
+      [
+        "X-ClickHouse-Timezone",
+        "UTC"
+      ]
+    ],
+    "chunks": [
+      {
+        "delay_ms": 0,
+        "body": "[\"table\", \"name\", \"version\"]\n[\"String\", \"String\", \"String\"]\n[\"aggregate_function_combinators\", \"is_internal\", \"23.3.1.1\"]\n[\"aggregate_function_combinators\", \"name\", \"23.3.1.1\"]\n[\"functions\", \"alias_to\", \"23.3.1.1\"]\n[\"functions\", \"case_insensitive\", \"23.3.1.1\"]\n[\"functions\", \"create_query\", \"23.3.1.1\"]\n[\"functions\", \"is_aggregate\", \"23.3.1.1\"]\n[\"functions\", \"name\", \"23.3.1.1\"]\n[\"functions\", \"origin\", \"23.3.1.1\"]\n"
+      }
+    ]
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "server_version": "26.9.1.1312",
+  "case": "completion-combinators",
+  "note": "Aggregate function combinators that are not internal. Captured with `clickhouse local` (same binary as the server).",
+  "request": {
+    "sql": "/* chwb:completion */ SELECT name FROM system.aggregate_function_combinators WHERE NOT is_internal ORDER BY name",
+    "params": {}
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "X-ClickHouse-Summary",
+        "{\"read_rows\":\"14\",\"read_bytes\":\"176\",\"written_rows\":\"0\",\"written_bytes\":\"0\",\"total_rows_to_read\":\"0\",\"result_rows\":\"0\",\"result_bytes\":\"0\",\"elapsed_ns\":\"1000000\",\"memory_usage\":\"1000000\"}"
+      ],
+      [
+        "Content-Type",
+        "text/plain; charset=UTF-8"
+      ],
+      [
+        "X-ClickHouse-Query-Id",
+        "00000000-0000-4000-8000-000000003003"
+      ],
+      [
+        "X-ClickHouse-Format",
+        "JSONCompactEachRowWithNamesAndTypes"
+      ],
+      [
+        "X-ClickHouse-Timezone",
+        "UTC"
+      ]
+    ],
+    "chunks": [
+      {
+        "delay_ms": 0,
+        "body": "[\"name\"]\n[\"String\"]\n[\"ArgMax\"]\n[\"ArgMin\"]\n[\"Array\"]\n[\"Distinct\"]\n[\"ForEach\"]\n[\"If\"]\n[\"Map\"]\n[\"Merge\"]\n[\"OrDefault\"]\n[\"OrNull\"]\n[\"Resample\"]\n[\"SimpleState\"]\n[\"State\"]\n[\"Tuple\"]\n"
+      }
+    ]
+  }
+}

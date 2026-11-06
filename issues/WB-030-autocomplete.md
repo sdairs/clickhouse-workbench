@@ -85,18 +85,24 @@ has ~1 900 functions (26.9) with case-sensitive camelCase names and combinators;
 ## Data and commands
 
 ```sql
-SELECT keyword FROM system.keywords;
-SELECT name, is_aggregate, case_insensitive, alias_to /*, syntax, arguments, returned_value, description, categories */
-FROM system.functions;                                   -- optional columns per system.columns probe
-SELECT name FROM system.aggregate_function_combinators WHERE NOT is_internal;
-SELECT name, description FROM system.table_functions;
-SELECT name FROM system.formats WHERE is_output;
-SELECT name FROM system.table_engines;
-SELECT name, description FROM system.settings;
-SELECT name, alias_to FROM system.data_type_families;
-SELECT table, name FROM system.columns WHERE database = 'system' AND table IN
-  ('functions', 'keywords', 'aggregate_function_combinators');       -- probe
+-- probe (first): which optional tables and columns exist, and the version the parts are cached under
+SELECT table, name, version() AS version FROM system.columns WHERE database = 'system' AND table IN
+  ('functions', 'keywords', 'aggregate_function_combinators') ORDER BY table, name;
+SELECT keyword FROM system.keywords ORDER BY keyword;                 -- only when the probe lists it
+SELECT name, is_aggregate, case_insensitive, alias_to /*, syntax, substringUTF8(description, 1, 200) AS description, categories */
+FROM system.functions ORDER BY name;                                  -- optional columns per the probe
+SELECT name FROM system.aggregate_function_combinators WHERE NOT is_internal ORDER BY name;
+SELECT name, substringUTF8(description, 1, 200) AS description FROM system.table_functions ORDER BY name;
+SELECT name FROM system.formats WHERE is_output ORDER BY name;
+SELECT name FROM system.table_engines ORDER BY name;
+SELECT name, substringUTF8(description, 1, 200) AS description FROM system.settings ORDER BY name;
+SELECT name, alias_to FROM system.data_type_families ORDER BY name;
 ```
+
+Each is sent `/* chwb:completion */`, sessionless and `readonly`. Descriptions are cut on the server (the
+popup shows one sentence); `arguments` and `returned_value` are not fetched (nothing shows them until signature
+help). 24.10 already has `syntax`/`description`/`categories` (mostly empty there), so the "probe lacks them" case
+is a hand-written older-server fixture (`fixtures/http/handwritten/completion-{probe,functions}-old.json`).
 
 ```rust
 // wb-query/src/complete/mod.rs
@@ -108,7 +114,8 @@ impl Index { pub fn builtin() -> Self; pub fn with_catalog(&self, c: CatalogSnap
 pub struct IndexLoader<'t> { t: &'t dyn QueryTransport }
 impl IndexLoader<'_> { pub async fn load(&self) -> Result<Index, QueryError>; }
 pub enum Context { StatementStart, TableRef { db: Option<String> }, ColumnOf { table: TableRef },
-    Expression { tables: Vec<TableRef> }, Format, Setting, Engine, Type, None }
+    Expression { tables: Vec<TableRef> }, Format, Setting, Engine, Type,
+    Other { tables: Vec<TableRef> } /* "anything else" */, None /* string, comment, "quoted" */ }
 pub struct TableRef { pub db: Option<String>, pub table: String, pub alias: Option<String> }
 pub fn context(statement: &str, caret: usize) -> Context;
 pub fn complete(index: &Index, statement: &str, caret: usize, default_db: Option<&str>, limit: usize) -> Vec<Completion>;
@@ -117,7 +124,9 @@ pub fn score(query: &str, candidate: &str) -> Option<u32>;  // tiers above; unit
 
 ## UI
 
-Keys: `completion/popup`, `completion/item/<i>`, `completion/loading`. Scenes: `completion-from`
+Keys: `completion/popup` (PopupList names its parts after it: `completion/popup-content`, items
+`completion/popup-option-<i>`, and while the index loads a trailing `completion/popup-option-loading` row or the
+`…/empty` row reading `Loading completions…`), `completion/caret` (the caret-line marker the popup anchors to). Scenes: `completion-from`
 (after `FROM `), `completion-columns` (after `e.`), `completion-functions` (`tSOH` with signature detail),
 `completion-loading`, `completion-empty`.
 
@@ -162,4 +171,25 @@ Postgres targets, semantic validation.
   list the kit itself uses for `@`-mention popovers and takes no focus.
 - Function docs are Markdown on recent servers; the popup shows plain first sentences. A docs side card
   (`rune_kit::Markdown`) for the active item is a cheap follow-up.
+- As built: `PopupList` is anchored to a `completion/caret` marker placed over the caret line (the field's
+  `Cx::window_layout` plus the text before the fragment measured with `rune::text::measure`), so it opens below
+  that line (above when there is no room). No `.on_close`: it adds an outside-press scrim that would eat the press
+  in the editor; caret-leave, blur and Esc close it. No row is active when it opens: Down picks the first,
+  Return with none active closes it and inserts the newline, Tab accepts the first. Names that are keywords
+  (`events`) are inserted bare; other characters, a leading digit or a clause word (`from`) get backticks.
+  Runtime tests live in `features/completion/tests.rs` (`chwb` is a binary crate) and scenes in
+  `features/completion/scenes.rs`.
 - ⌃Space is the macOS input-source shortcut on some systems; the action is rebindable through WB-009.
+
+## Log
+
+
+- 2026-11-06 — merged. Landed: wb-query `complete/` (statement context from WB-024's lexer, aliases, FROM after the
+  caret, nothing inside strings/comments/quoted names; four ranking tiers; combinators; `name()` / `quantile()()` /
+  `db.` / `name = ` insertion; a read-only `/* chwb:completion */` index loader with a `version()` probe) and wb-app
+  `features/completion/` (a non-focus-taking `PopupList` after `name.` or two identifier characters, or ⌃Space;
+  `rune::Latest` with a 30 ms debounce; per-target cache reloaded on version change; schema from WB-029's catalog,
+  queueing missing loads through `schema::load::queue`). About 1 ms per completion over 1 918 functions and 50 000
+  tables. Doc drift fixed in the issue: the SQL as sent, `Context::Other { tables }`, PopupList's key names, the
+  popup anchored to a `completion/caret` marker, no `.on_close` (its scrim would eat editor clicks). Verifier passed
+  round 1.

@@ -1,0 +1,40 @@
+{
+  "server_version": "24.10.4.191",
+  "case": "completion-probe",
+  "note": "The completion probe: which optional system tables and columns exist, and the version. Captured with `clickhouse local` (same binary as the server).",
+  "request": {
+    "sql": "/* chwb:completion */ SELECT table, name, version() AS version FROM system.columns WHERE database = 'system' AND table IN ('functions', 'keywords', 'aggregate_function_combinators') ORDER BY table, name",
+    "params": {}
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "X-ClickHouse-Summary",
+        "{\"read_rows\":\"15\",\"read_bytes\":\"734\",\"written_rows\":\"0\",\"written_bytes\":\"0\",\"total_rows_to_read\":\"0\",\"result_rows\":\"0\",\"result_bytes\":\"0\",\"elapsed_ns\":\"1000000\",\"memory_usage\":\"1000000\"}"
+      ],
+      [
+        "Content-Type",
+        "text/plain; charset=UTF-8"
+      ],
+      [
+        "X-ClickHouse-Query-Id",
+        "00000000-0000-4000-8000-000000003000"
+      ],
+      [
+        "X-ClickHouse-Format",
+        "JSONCompactEachRowWithNamesAndTypes"
+      ],
+      [
+        "X-ClickHouse-Timezone",
+        "UTC"
+      ]
+    ],
+    "chunks": [
+      {
+        "delay_ms": 0,
+        "body": "[\"table\", \"name\", \"version\"]\n[\"String\", \"String\", \"String\"]\n[\"aggregate_function_combinators\", \"is_internal\", \"24.10.4.191\"]\n[\"aggregate_function_combinators\", \"name\", \"24.10.4.191\"]\n[\"functions\", \"alias_to\", \"24.10.4.191\"]\n[\"functions\", \"arguments\", \"24.10.4.191\"]\n[\"functions\", \"case_insensitive\", \"24.10.4.191\"]\n[\"functions\", \"categories\", \"24.10.4.191\"]\n[\"functions\", \"create_query\", \"24.10.4.191\"]\n[\"functions\", \"description\", \"24.10.4.191\"]\n[\"functions\", \"examples\", \"24.10.4.191\"]\n[\"functions\", \"is_aggregate\", \"24.10.4.191\"]\n[\"functions\", \"name\", \"24.10.4.191\"]\n[\"functions\", \"origin\", \"24.10.4.191\"]\n[\"functions\", \"returned_value\", \"24.10.4.191\"]\n[\"functions\", \"syntax\", \"24.10.4.191\"]\n[\"keywords\", \"keyword\", \"24.10.4.191\"]\n"
+      }
+    ]
+  }
+}

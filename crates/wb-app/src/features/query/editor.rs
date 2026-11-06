@@ -96,6 +96,7 @@ fn decorations(tab: &QueryTab, k: &Kit) -> Vec<Span> {
 fn key(s: &mut AppState, id: TabId, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let m = ev.mods;
     match ev.key {
+        _ if crate::features::completion::on_editor_key(s, id, ev, tx) => true,
         // ⌘↩ / ⇧⌘↩ are actions: run them from here, since a focused field sees them first.
         Key::Enter if m.cmd || m.ctrl => crate::action::dispatch_shortcut(s, ev, tx),
         Key::Enter if !m.shift && !m.alt => {
