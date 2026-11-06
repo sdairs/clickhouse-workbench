@@ -24,6 +24,11 @@ Seams left by parallel builders in waves 4–5. Behaviour these issues already s
    `ResultEntry` and the lineage tool to WB-035's cached graph, through `AppProvider`, keeping WB-044's caps and
    redaction. Compare/activity stay `not_available` (WB-039, WB-046). Test with the scripted MCP client.
 
+4. **Flaky runner timing tests.** wb-chctl `runner::concurrency_is_limited` and
+   `a_background_child_holding_the_pipes_does_not_block` failed once each under parallel builds (WB-018, FU-04), then
+   passed. Make them independent of machine load (wait on events or counters, not wall-clock margins) and prove it:
+   run each 50 times under `cargo test` with a CPU-heavy build alongside, none failing.
+
 ## Acceptance criteria
 
 - [ ] Each fix done with the check named in it.
@@ -31,4 +36,4 @@ Seams left by parallel builders in waves 4–5. Behaviour these issues already s
 
 ## Files
 
-`features/cloud_services/`, `persist.rs`, `features/query/` or `features/schema/` scenes, `features/bridge/`.
+`wb-chctl/src/runner` tests, `features/cloud_services/`, `persist.rs`, `features/query/` or `features/schema/` scenes, `features/bridge/`.
