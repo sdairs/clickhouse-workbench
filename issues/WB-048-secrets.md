@@ -69,17 +69,20 @@ pub trait SecretStore: Send + Sync {
     fn get(&self, id: &TargetId, kind: SecretKind) -> Result<Option<Secret>, SecretError>;
     fn set(&self, id: &TargetId, kind: SecretKind, value: &Secret) -> Result<(), SecretError>;
     fn delete(&self, id: &TargetId, kind: SecretKind) -> Result<(), SecretError>;
+    fn backend(&self) -> Backend;   // Keychain | Memory, so the UI says "Saved in Keychain" only when true
 }
-pub struct KeyringStore { service: String }   // "com.clickhouse.workbench"
+pub struct KeyringStore { service: String, /* platform store, built on first use */ }   // "com.clickhouse.workbench"
 pub struct MemoryStore { /* Mutex<HashMap> */ }
 pub fn account(id: &TargetId, kind: SecretKind) -> String;   // "password/<key>"
 pub fn store_from_env(headless: bool) -> Arc<dyn SecretStore>;
+pub fn store_for(headless: bool, env: Option<&str>, keychain: impl FnOnce() -> Arc<dyn SecretStore>) -> Arc<dyn SecretStore>;
 pub struct CachedSecrets { /* store + Mutex<HashMap<String, Secret>> */ }
-impl CachedSecrets { pub fn new(store: Arc<dyn SecretStore>) -> Self; pub fn invalidate(&self, id: &TargetId); }
+impl CachedSecrets { pub fn new(store: Arc<dyn SecretStore>) -> Self; pub fn invalidate(&self, id: &TargetId);
+                     /* get, set, delete, delete_target, get_async (spawn_blocking) */ }
 // impl wb_query::conn::SecretSource for CachedSecrets lives in wb-query (the trait's crate; orphan rule)
 
 // wb-core/src/secrets/redact.rs
-pub struct Redactor { /* RwLock<Vec<String>> sorted longest-first */ }
+pub struct Redactor { /* RwLock<Vec<Secret>> sorted longest-first */ }
 impl Redactor {
     pub fn global() -> &'static Redactor;
     pub fn register(&self, s: &Secret); pub fn forget(&self, s: &Secret);
@@ -89,8 +92,11 @@ impl Redactor {
 pub struct RedactingWriter<W: std::io::Write>(pub W);       // for the logger
 ```
 
-`KeyringStore` wraps `keyring::Entry::new(service, account)` (`get_password`, `set_password`, `delete_credential`);
-add the crate with `cargo add -p wb-core keyring --features apple-native` (latest version).
+`KeyringStore` builds a `keyring_core::Entry` for `(service, account)` from a `CredentialStore`
+(`get_password`, `set_password`, `delete_credential`). keyring 4 split the crate: apps link `keyring-core` plus the
+platform store (`cargo add -p wb-core keyring-core`, and `apple-native-keyring-store --features keychain` under
+`cfg(target_os = "macos")`), and tests pass `keyring_core::mock::Store` to `KeyringStore::with_backend`. The
+`keyring` crate's own `v1` mode always installs the real platform store, so it can't be mocked.
 
 ## UI
 

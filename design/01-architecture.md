@@ -228,8 +228,8 @@ user asks for (a context file for agents, `.sql` files they save).
 | `history/<target-hash>.jsonl` | Query history per target |
 | `commands.jsonl` | The app's own command log (rotated) |
 
-Secrets (remote passwords, Cloud service passwords the user pastes) live in the OS keychain via the `keyring`
-crate, under `password/<TargetId key>` (WB-048). There is one secret type, `wb_chctl::Secret` (zeroized, redacting
+Secrets (remote passwords, Cloud service passwords the user pastes) live in the OS keychain via the keyring
+ecosystem (`keyring-core` plus the platform store), under `password/<TargetId key>` (WB-048). There is one secret type, `wb_chctl::Secret` (zeroized, redacting
 `Debug`/`Display`); every crate uses it. Never in these files, never in logs, never in the context bridge.
 
 ## Context bridge (`wb-bridge`)
