@@ -11,8 +11,9 @@
 //! - [`FEATURE`]'s `poll` steps the inventory and asks for a wake at the next due refresh.
 //!   `App::on_focus` and `AppHandle::is_visible` feed the scheduler's visibility.
 //!
-//! The app watches `LocalGlobal`, `CloudOrgs` (then each org's services) and every open project
-//! (WB-011's `features::projects`, which owns the active project: never the process cwd). Both
+//! The app watches `CloudOrgs` (then each org's services) and every open project (WB-011's
+//! `features::projects`, which owns the active project: never the process cwd); `LocalGlobal`
+//! only while the sidebar's "Local · all projects" is open (WB-012's `features::local_servers`). Both
 //! drivers are tapped (`projects::Tap`) so projects see `local init` and `project_scope` output.
 //! Until the sidebar rows exist (WB-012, WB-017), the inventory shows only as the screen-reader
 //! status `services/status`.
@@ -252,11 +253,11 @@ pub(crate) fn wake(sv: &Services) -> Waker {
     sv.waker().unwrap_or_else(|| Arc::new(|| {}))
 }
 
-/// What the app watches: running servers everywhere, Cloud, and every open project.
+/// What the app watches: Cloud and every open project (running servers everywhere only while
+/// their section is open: `features::local_servers`).
 fn start_watching(s: &mut AppState) {
     s.services.started = true;
     let sched = &mut s.inventory.scheduler;
-    sched.watch(RefreshKind::LocalGlobal);
     sched.watch(RefreshKind::CloudOrgs);
     crate::features::projects::sync_watch(s);
 }

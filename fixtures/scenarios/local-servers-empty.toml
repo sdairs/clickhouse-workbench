@@ -1,0 +1,30 @@
+# WB-012: `/fixture/acme` has no servers (chctl's empty list with its shell `guidance[]`, which the
+# app doesn't show); Postgres empty, Cloud signed out.
+name = "local-servers-empty"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--global", "--json"]
+stdout_inline = '''
+{"servers":[],"total_servers":0,"total_running_servers":0}
+'''
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+stdout = "chctl/local-clickhouse-list.empty.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.signed-out.json"
+
+[[rule]]
+argv = ["cloud", "org", "list", "--json"]
+stdout_inline = "[]\n"

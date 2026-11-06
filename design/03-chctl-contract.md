@@ -32,7 +32,7 @@ Commands run with `--json` where they accept it (the exception is `cloud service
 | App action | Command | Issue |
 | --- | --- | --- |
 | ClickHouse servers in this project | `local clickhouse list --json` | WB-012 |
-| Running servers in every project | `local clickhouse list --global --json` (only while that section is open, every 15 s) | WB-012 |
+| Running servers in every project | `local clickhouse list --global --json` (only while that section, or the Versions page, is open; every 15 s focused, 60 s unfocused, 20 s timeout; cwd = the active project, else the app home) | WB-012 |
 | Initialise a project | `local init --json` | WB-011 |
 | Start a server | `local clickhouse start [NAME] --version V --json` (+ the port and config flags `--help` lists) | WB-013 |
 | Custom configs | `local clickhouse configs --json` | WB-013 |

@@ -20,6 +20,31 @@ pub const LOCAL_UNKNOWN_AFTER: u32 = 3;
 struct HealthEntry {
     health: ScopeHealth,
     failures: u32,
+    /// What the last failure said (WB-012's inspector shows it).
+    error: Option<ScopeError>,
+}
+
+/// The last failed refresh of a scope that isn't `Fresh`, as the error envelope gave it: views
+/// show `message` and `guidance`, and branch on `code` only.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ScopeError {
+    pub code: String,
+    pub message: String,
+    /// The envelope's `guidance[].message` lines.
+    pub guidance: Vec<String>,
+}
+
+impl ScopeError {
+    pub fn from_chctl(e: &ChctlError) -> Self {
+        Self {
+            code: error_code(e),
+            message: e.to_string(),
+            guidance: e
+                .envelope()
+                .map(|env| env.guidance.into_iter().filter_map(|g| g.message).collect())
+                .unwrap_or_default(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -107,6 +132,9 @@ impl InventoryStore {
             }
         }
         self.set_health(s.clone(), health, failures);
+        if let Some(h) = self.health.get_mut(s) {
+            h.error = Some(ScopeError::from_chctl(e));
+        }
         if !changes.is_empty() {
             self.generation += 1;
         }
@@ -155,6 +183,11 @@ impl InventoryStore {
             .map_or(ScopeHealth::Fresh, |h| h.health.clone())
     }
 
+    /// What the last failed refresh of `s` said, while `s` isn't `Fresh`.
+    pub fn last_error(&self, s: &Scope) -> Option<&ScopeError> {
+        self.health.get(s).and_then(|h| h.error.as_ref())
+    }
+
     /// Increments on every non-empty `Changes`.
     pub fn generation(&self) -> u64 {
         self.generation
@@ -170,7 +203,14 @@ impl InventoryStore {
         if health == ScopeHealth::Fresh {
             self.health.remove(&s);
         } else {
-            self.health.insert(s, HealthEntry { health, failures });
+            self.health.insert(
+                s,
+                HealthEntry {
+                    health,
+                    failures,
+                    error: None,
+                },
+            );
         }
         if changed {
             self.health_generation += 1;
@@ -496,6 +536,30 @@ mod tests {
         let c = s.apply(update(one, Vec::new(), 1.0));
         assert_eq!(c.removed, [cloud("o", "a").id]);
         assert_eq!(s.len(), 1);
+    }
+
+    #[test]
+    fn the_last_error_is_kept_while_stale_and_dropped_on_success() {
+        let mut s = InventoryStore::new();
+        let raw = serde_json::json!({"error": {"code": "server_metadata_invalid",
+            "message": "Server metadata is invalid",
+            "guidance": [{"action": "remove", "message": "Remove the server's metadata"}]}});
+        let e = ChctlError::Runtime {
+            code: "server_metadata_invalid".into(),
+            message: "Server metadata is invalid".into(),
+            details: None,
+            raw,
+        };
+        assert!(s.last_error(&ch_scope()).is_none());
+        s.apply_failure(&ch_scope(), &e, 1.0);
+        let got = s.last_error(&ch_scope()).unwrap();
+        assert_eq!(got.code, "server_metadata_invalid");
+        assert_eq!(got.message, "Server metadata is invalid");
+        assert_eq!(got.guidance, ["Remove the server's metadata"]);
+        s.apply_failure(&ch_scope(), &ChctlError::Timeout, 2.0);
+        assert_eq!(s.last_error(&ch_scope()).unwrap().code, "timeout");
+        s.apply(update(ch_scope(), Vec::new(), 3.0));
+        assert!(s.last_error(&ch_scope()).is_none());
     }
 
     #[test]

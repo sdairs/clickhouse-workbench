@@ -1,0 +1,36 @@
+# WB-012: `/fixture/acme` has `default` (running 26.9) and `test` (stopped); Postgres is empty and
+# Cloud signed out with no organizations. chctl lists `test` first: the sidebar puts `default`
+# first anyway. `--global` answers too, so opening "all projects" shows the other projects.
+#
+#   WB_FAKE_CHCTL=fixtures/scenarios/local-servers-mixed.toml cargo run -p wb-app
+name = "local-servers-mixed"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--global", "--json"]
+stdout = "chctl/local-clickhouse-list-global.projects.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+cwd = "/fixture/acme"
+stdout = "chctl/local-clickhouse-list.mixed.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+stdout = "chctl/local-clickhouse-list.empty.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.signed-out.json"
+
+[[rule]]
+argv = ["cloud", "org", "list", "--json"]
+stdout_inline = "[]\n"
