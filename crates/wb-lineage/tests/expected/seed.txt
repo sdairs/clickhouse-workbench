@@ -1,0 +1,39 @@
+t:mart.daily Table
+t:mart.events_geo Table
+t:mart.mv_hourly MaterializedView
+t:mart.mv_orphan MaterializedView
+t:mart.orphan Missing
+t:mart.rmv_daily RefreshableView
+t:mart.v_by_country View
+t:raw.dict_geo Dictionary
+t:raw.events Table
+t:raw.events_all Merge
+t:raw.events_buf Buffer
+t:raw.events_dist Distributed
+t:raw.events_in NullTable
+t:raw.geo Table
+t:raw.logs Table
+t:raw.mv_geo MaterializedView
+t:raw.mv_land MaterializedView
+t:raw.pg_users ExternalTable
+t:raw.rmv_s3 RefreshableView
+x:pg:pg.invalid:5432/app.public.users Endpoint
+x:s3:wb-fixtures.invalid/logs/ TableFunction
+t:mart.mv_orphan -> t:mart.orphan WritesTo
+t:mart.rmv_daily -> t:mart.daily WritesTo
+t:raw.dict_geo -> t:raw.mv_geo Lookup
+t:raw.events -> t:mart.mv_hourly Triggers
+t:raw.events -> t:mart.rmv_daily Reads
+t:raw.events -> t:mart.v_by_country Reads
+t:raw.events -> t:raw.events_all Unions
+t:raw.events_buf -> t:raw.events Flushes
+t:raw.events_dist -> t:raw.events Routes
+t:raw.events_in -> t:mart.mv_orphan Triggers
+t:raw.events_in -> t:raw.mv_geo Triggers
+t:raw.events_in -> t:raw.mv_land Triggers
+t:raw.geo -> t:raw.dict_geo LoadsFrom
+t:raw.mv_geo -> t:mart.events_geo WritesTo
+t:raw.mv_land -> t:raw.events WritesTo
+t:raw.rmv_s3 -> t:raw.logs WritesTo
+x:pg:pg.invalid:5432/app.public.users -> t:raw.pg_users Consumes
+x:s3:wb-fixtures.invalid/logs/ -> t:raw.rmv_s3 Reads

@@ -1,0 +1,29 @@
+<!-- WB-034 seed overlay: copy into ~/.clickhouse/configs/ and pass the config name seed-cluster to `clickhouse start`.
+     A one-shard cluster for raw.events_dist, plus the logs WB-038 captures from the same server. -->
+<clickhouse>
+    <remote_servers>
+        <wb_local>
+            <shard>
+                <replica>
+                    <host>localhost</host>
+                    <port>19000</port>
+                </replica>
+            </shard>
+        </wb_local>
+    </remote_servers>
+    <query_log>
+        <database>system</database>
+        <table>query_log</table>
+        <flush_interval_milliseconds>1000</flush_interval_milliseconds>
+    </query_log>
+    <part_log>
+        <database>system</database>
+        <table>part_log</table>
+        <flush_interval_milliseconds>1000</flush_interval_milliseconds>
+    </part_log>
+    <query_views_log>
+        <database>system</database>
+        <table>query_views_log</table>
+        <flush_interval_milliseconds>1000</flush_interval_milliseconds>
+    </query_views_log>
+</clickhouse>

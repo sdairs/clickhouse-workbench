@@ -1,0 +1,244 @@
+{
+  "captured_with": "hand-written from the clickhouse-cloud-api ClickPipe shape (clickhousectl cloud clickpipe list <SERVICE_ID> --json) and SharedMergeTree system.tables rows; fake ids",
+  "server": {
+    "version": "26.9.1.1",
+    "cloud": true
+  },
+  "databases": [
+    {
+      "name": "default",
+      "engine": "Replicated",
+      "engine_full": "Replicated('/clickhouse/databases/{uuid}', '{shard}', '{replica}')"
+    },
+    {
+      "name": "ingest",
+      "engine": "Replicated",
+      "engine_full": "Replicated('/clickhouse/databases/{uuid}', '{shard}', '{replica}')"
+    }
+  ],
+  "tables": [
+    {
+      "database": "ingest",
+      "name": "events",
+      "uuid": "00000000-0000-4000-8000-000000000001",
+      "engine": "SharedMergeTree",
+      "engine_full": "SharedMergeTree('/clickhouse/tables/{uuid}/{shard}', '{replica}') ORDER BY ts SETTINGS index_granularity = 8192",
+      "create_table_query": "CREATE TABLE ingest.events (`ts` DateTime, `user_id` UInt64) ENGINE = SharedMergeTree('/clickhouse/tables/{uuid}/{shard}', '{replica}') ORDER BY ts SETTINGS index_granularity = 8192",
+      "as_select": "",
+      "dependencies_database": [],
+      "dependencies_table": [],
+      "loading_dependencies_database": [],
+      "loading_dependencies_table": [],
+      "target_database": "",
+      "target_table": "",
+      "total_rows": 1200,
+      "total_bytes": 19200,
+      "metadata_modification_time": "2026-11-06 12:00:00",
+      "comment": ""
+    },
+    {
+      "database": "ingest",
+      "name": "kafka_events",
+      "uuid": "00000000-0000-4000-8000-000000000002",
+      "engine": "Kafka",
+      "engine_full": "Kafka SETTINGS kafka_broker_list = 'b1.kafka.invalid:9092,b0.kafka.invalid:9092', kafka_topic_list = 'events', kafka_group_name = 'ch-events', kafka_format = 'JSONEachRow'",
+      "create_table_query": "CREATE TABLE ingest.kafka_events (`ts` DateTime, `user_id` UInt64) ENGINE = Kafka SETTINGS kafka_broker_list = 'b1.kafka.invalid:9092,b0.kafka.invalid:9092', kafka_topic_list = 'events', kafka_group_name = 'ch-events', kafka_format = 'JSONEachRow'",
+      "as_select": "",
+      "dependencies_database": [
+        "ingest"
+      ],
+      "dependencies_table": [
+        "mv_kafka"
+      ],
+      "loading_dependencies_database": [],
+      "loading_dependencies_table": [],
+      "target_database": "",
+      "target_table": "",
+      "total_rows": 0,
+      "total_bytes": 0,
+      "metadata_modification_time": "2026-11-06 12:00:00",
+      "comment": ""
+    },
+    {
+      "database": "ingest",
+      "name": "logs",
+      "uuid": "00000000-0000-4000-8000-000000000003",
+      "engine": "SharedMergeTree",
+      "engine_full": "SharedMergeTree('/clickhouse/tables/{uuid}/{shard}', '{replica}') ORDER BY ts SETTINGS index_granularity = 8192",
+      "create_table_query": "CREATE TABLE ingest.logs (`ts` DateTime, `line` String) ENGINE = SharedMergeTree('/clickhouse/tables/{uuid}/{shard}', '{replica}') ORDER BY ts SETTINGS index_granularity = 8192",
+      "as_select": "",
+      "dependencies_database": [],
+      "dependencies_table": [],
+      "loading_dependencies_database": [],
+      "loading_dependencies_table": [],
+      "target_database": "",
+      "target_table": "",
+      "total_rows": 0,
+      "total_bytes": 0,
+      "metadata_modification_time": "2026-11-06 12:00:00",
+      "comment": ""
+    },
+    {
+      "database": "ingest",
+      "name": "mv_kafka",
+      "uuid": "00000000-0000-4000-8000-000000000004",
+      "engine": "MaterializedView",
+      "engine_full": "",
+      "create_table_query": "CREATE MATERIALIZED VIEW ingest.mv_kafka TO ingest.events (`ts` DateTime, `user_id` UInt64) AS SELECT ts, user_id FROM ingest.kafka_events",
+      "as_select": "SELECT ts, user_id FROM ingest.kafka_events",
+      "dependencies_database": [],
+      "dependencies_table": [],
+      "loading_dependencies_database": [],
+      "loading_dependencies_table": [],
+      "target_database": "ingest",
+      "target_table": "events",
+      "total_rows": 0,
+      "total_bytes": 0,
+      "metadata_modification_time": "2026-11-06 12:00:00",
+      "comment": ""
+    },
+    {
+      "database": "ingest",
+      "name": "public_orders",
+      "uuid": "00000000-0000-4000-8000-000000000005",
+      "engine": "SharedReplacingMergeTree",
+      "engine_full": "SharedReplacingMergeTree('/clickhouse/tables/{uuid}/{shard}', '{replica}', _peerdb_version) ORDER BY id SETTINGS index_granularity = 8192",
+      "create_table_query": "CREATE TABLE ingest.public_orders (`id` Int64, `_peerdb_version` Int64) ENGINE = SharedReplacingMergeTree('/clickhouse/tables/{uuid}/{shard}', '{replica}', _peerdb_version) ORDER BY id SETTINGS index_granularity = 8192",
+      "as_select": "",
+      "dependencies_database": [],
+      "dependencies_table": [],
+      "loading_dependencies_database": [],
+      "loading_dependencies_table": [],
+      "target_database": "",
+      "target_table": "",
+      "total_rows": 40,
+      "total_bytes": 640,
+      "metadata_modification_time": "2026-11-06 12:00:00",
+      "comment": ""
+    },
+    {
+      "database": "ingest",
+      "name": "public_users",
+      "uuid": "00000000-0000-4000-8000-000000000006",
+      "engine": "SharedReplacingMergeTree",
+      "engine_full": "SharedReplacingMergeTree('/clickhouse/tables/{uuid}/{shard}', '{replica}', _peerdb_version) ORDER BY id SETTINGS index_granularity = 8192",
+      "create_table_query": "CREATE TABLE ingest.public_users (`id` Int64, `_peerdb_version` Int64) ENGINE = SharedReplacingMergeTree('/clickhouse/tables/{uuid}/{shard}', '{replica}', _peerdb_version) ORDER BY id SETTINGS index_granularity = 8192",
+      "as_select": "",
+      "dependencies_database": [],
+      "dependencies_table": [],
+      "loading_dependencies_database": [],
+      "loading_dependencies_table": [],
+      "target_database": "",
+      "target_table": "",
+      "total_rows": 10,
+      "total_bytes": 160,
+      "metadata_modification_time": "2026-11-06 12:00:00",
+      "comment": ""
+    }
+  ],
+  "dictionaries": [],
+  "view_refreshes": [],
+  "clickpipes": [
+    {
+      "id": "00000000-0000-4000-8000-0000000000a1",
+      "name": "events-kafka",
+      "serviceId": "00000000-0000-4000-8000-0000000000f0",
+      "state": "Running",
+      "createdAt": "2026-11-01T10:00:00Z",
+      "updatedAt": "2026-11-01T10:00:00Z",
+      "scaling": {
+        "replicas": 1,
+        "concurrency": 1
+      },
+      "source": {
+        "kafka": {
+          "type": "confluent",
+          "format": "JSONEachRow",
+          "brokers": "b0.kafka.invalid:9092,b1.kafka.invalid:9092",
+          "topics": "events",
+          "consumerGroup": "clickpipes-events",
+          "authentication": "FAKE-AUTH-SCRAM-SHA-512",
+          "caCertificate": "-----BEGIN CERTIFICATE-----\nFAKECERT\n-----END CERTIFICATE-----"
+        }
+      },
+      "destination": {
+        "database": "ingest",
+        "table": "events",
+        "managedTable": false,
+        "columns": [
+          {
+            "name": "ts",
+            "type": "DateTime"
+          },
+          {
+            "name": "user_id",
+            "type": "UInt64"
+          }
+        ]
+      },
+      "fieldMappings": [
+        {
+          "sourceField": "ts",
+          "destinationField": "ts"
+        }
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-0000000000a2",
+      "name": "logs-s3",
+      "serviceId": "00000000-0000-4000-8000-0000000000f0",
+      "state": "Stopped",
+      "source": {
+        "objectStorage": {
+          "type": "s3",
+          "format": "JSONEachRow",
+          "url": "https://wb-bucket.s3.invalid/landing/*.json?X-Amz-Credential=AKIAFAKEFAKEFAKEFAKE",
+          "authentication": "FAKE-AUTH-IAM-USER",
+          "iamRole": "arn:aws:iam::000000000000:role/fake-clickpipes",
+          "isContinuous": true
+        }
+      },
+      "destination": {
+        "database": "ingest",
+        "table": "logs",
+        "managedTable": false
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-0000000000a3",
+      "name": "app-cdc",
+      "serviceId": "00000000-0000-4000-8000-0000000000f0",
+      "state": "Running",
+      "source": {
+        "postgres": {
+          "host": "pg.invalid",
+          "port": 5432,
+          "database": "app",
+          "authentication": "FAKE-AUTH-BASIC",
+          "type": "postgres",
+          "settings": {
+            "replicationMode": "cdc",
+            "syncIntervalSeconds": 60
+          },
+          "tableMappings": [
+            {
+              "sourceSchemaName": "public",
+              "sourceTable": "users",
+              "targetTable": "public_users",
+              "tableEngine": "ReplacingMergeTree"
+            },
+            {
+              "sourceSchemaName": "public",
+              "sourceTable": "orders",
+              "targetTable": "public_orders",
+              "tableEngine": "ReplacingMergeTree"
+            }
+          ]
+        }
+      },
+      "destination": {
+        "database": "ingest"
+      }
+    }
+  ]
+}

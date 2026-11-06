@@ -36,7 +36,7 @@ only; no `HashMap` iteration in output). It never panics on any row; anything it
 | Fact | Primary | Fallback |
 | --- | --- | --- |
 | Insert trigger `T → MV` | `T.dependencies_database/_table` (parallel arrays; only insert-triggered MVs appear here) | first `FROM` of the MV's `as_select` |
-| MV target `MV → T` | `target_database/target_table` (present from ClickHouse 26.7; absent in 26.5) | `TO db.t` in `create_table_query`; else inner table `.inner_id.<MV uuid>` (Atomic/Replicated) or `.inner.<mv name>` (Ordinary) |
+| MV target `MV → T` | `target_database/target_table` (present from ClickHouse 26.7, `''` for non-MVs; absent on 25.12 and 26.5) | `TO db.t` in `create_table_query`; else inner table `.inner_id.<MV uuid>` (Atomic/Replicated) or `.inner.<mv name>` (Ordinary) |
 | Reads (`JOIN`, `IN (SELECT …)`, CTE bodies, plain views, refreshable `FROM`) | `as_select` tokenizer | — |
 | Dictionary lookups `D → MV` | `dictGet*`/`dictHas`/`dictGetHierarchy`/`joinGet` with a string-literal first argument in `as_select` | — |
 | Dictionary source `T → D` | `D.loading_dependencies_database/_table` (ClickHouse source) | `SOURCE(...)` in `create_table_query`, then `system.dictionaries.source` (only filled once loaded) |
@@ -83,7 +83,9 @@ refreshable MV writes. A `Missing` node takes `Target` if something writes to it
 references to one); `d:<name>` for config-file dictionaries (empty database); `p:<pipe uuid>`; `x:<scheme>:<key>`
 for endpoints and table functions (`x:kafka:<sorted brokers>/<topic>`, `x:s3:<host>/<path up to the first glob>`,
 `x:pg:<host:port>/<db>.<schema>.<table>`, `x:mysql:…`, `x:url:<host><path>`, `x:ch:<host:port>/<db>.<table>`,
-`x:named:<collection>`). A name part containing `.` or `` ` `` is backtick-quoted with `` ` `` doubled. `EdgeId` is
+`x:named:<collection>`; also `x:cluster:<cluster>/<db>.<table>`, `x:mongo:`, `x:azure:<account>/<container>/<prefix>`,
+`x:amqp:`, `x:nats:`, `x:kinesis:`, `x:pubsub:`, `x:redis:`, `x:jdbc:`, `x:hdfs:`, `x:gcs:`, `x:file:`, and `x:fn:<name>` for a table
+function with no outside location such as `numbers()`); `db:<name>` for an `ExternalDatabase`. A name part containing `.` or `` ` `` is backtick-quoted with `` ` `` doubled. `EdgeId` is
 `<from>-><to>:<kind>`. The same Kafka topic used by a Kafka table and a ClickPipe is one endpoint node.
 
 **Credentials never enter the graph.** Endpoint keys and labels keep only allow-listed parts: host:port, database,
@@ -189,7 +191,7 @@ CREATE MATERIALIZED VIEW mart.rmv_daily REFRESH EVERY 1 HOUR TO mart.daily AS
   SELECT toDate(ts) AS d, count() AS c FROM raw.events GROUP BY d;
 CREATE TABLE raw.logs (line String) ENGINE = MergeTree ORDER BY tuple();
 CREATE MATERIALIZED VIEW raw.rmv_s3 REFRESH EVERY 1 DAY TO raw.logs AS                       -- fails: gives an exception row
-  SELECT line FROM s3('https://wb-fixtures.invalid/logs/*.csv', 'CSV', 'line String');
+  SELECT line FROM s3('https://wb-fixtures.invalid/logs/*.csv', NOSIGN, 'CSV', 'line String');  -- NOSIGN: else ACCESS_DENIED on 26.9
 CREATE TABLE raw.events_dist AS raw.events ENGINE = Distributed(wb_local, raw, events, rand());
 CREATE TABLE raw.events_buf AS raw.events ENGINE = Buffer(raw, events, 1, 10, 100, 10000, 1000000, 10000000, 100000000);
 CREATE TABLE raw.events_all AS raw.events ENGINE = Merge(raw, '^events$|^events_old$');
@@ -242,7 +244,8 @@ resolving `Distributed` clusters to remote targets (WB-036).
 
 ## Files
 
-`workbench/crates/wb-lineage/src/{lib.rs, model.rs, extract.rs, engines.rs, sql.rs, ids.rs}`, `tests/extract.rs`,
+`workbench/crates/wb-lineage/src/{lib.rs, model.rs, extract.rs, extract/{dictionaries.rs, pipes.rs}, engines.rs, sql.rs, ids.rs}`
+(the two `extract/` submodules keep files under 800 lines), `tests/{extract.rs, sql.rs, common/mod.rs}`,
 `tests/expected/`, `workbench/fixtures/lineage/*`, `workbench/scripts/capture-lineage-fixture.sh`. No registration points.
 
 ## Notes
@@ -252,4 +255,12 @@ resolving `Distributed` clusters to remote targets (WB-036).
 - `system.tables.target_database/target_table` appear between 26.5 and 26.7; WB-035 checks `system.columns` and
   omits them when absent, which is why both are `Option` with `#[serde(default)]`.
 - `system.dictionaries.source` is empty until a dictionary loads (seen as `NOT_LOADED` on 26.9); do not rely on it.
+  When filled for a ClickHouse source it is read as `ClickHouse: <db>.<table>` (the only form parsed).
+- Captured on 26.9 and 25.12 (`seed-*.json`): refreshable MVs never appear in their source's `dependencies_table`
+  (they get `Reads`); `system.view_refreshes.status` stays `Scheduled` after a failed refresh, so a non-empty
+  `exception` is what makes the node `Failed`; `engine_full` shows `` `Null` `` in backticks and a PostgreSQL
+  password as `'[HIDDEN]'`; `mart.mv_hourly`'s `target_table` on 26.9 is its `.inner_id.<uuid>` table.
+- `Inputs` also derives `Deserialize` straight from a fixture file (`view_refreshes` key); `serde_json` is a
+  dev-dependency only. `sql` additionally exposes `view_header` (REFRESH / DEPENDS ON / TO) and
+  `dictionary_source` (`SOURCE(KIND(KEY value …))`).
 - `rune-mermaid`'s private `layered.rs` is a reference for WB-035, not a dependency of this crate.
