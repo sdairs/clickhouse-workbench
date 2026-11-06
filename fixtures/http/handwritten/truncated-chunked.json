@@ -1,0 +1,40 @@
+{
+  "server_version": "handwritten",
+  "case": "truncated-chunked",
+  "note": "The connection drops inside a row, with no exception text.",
+  "request": {
+    "sql_regex": "^SELECT number"
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "Content-Type",
+        "text/plain; charset=UTF-8"
+      ],
+      [
+        "X-ClickHouse-Query-Id",
+        "00000000-0000-4000-8000-000000000000"
+      ],
+      [
+        "X-ClickHouse-Format",
+        "JSONCompactEachRowWithNamesAndTypes"
+      ],
+      [
+        "X-ClickHouse-Timezone",
+        "UTC"
+      ]
+    ],
+    "chunks": [
+      {
+        "delay_ms": 0,
+        "body": "[\"number\"]\n[\"UInt64\"]\n[0]\n[1]\n"
+      },
+      {
+        "delay_ms": 5,
+        "body": "[2"
+      }
+    ],
+    "end": "abort"
+  }
+}

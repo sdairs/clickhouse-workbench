@@ -160,7 +160,11 @@ the whole result server-side). Non-local endpoints add `enable_http_compression=
 (reqwest decodes streaming). The row cap is enforced client-side (`max_rows + 1` decoded → `Capped`, stream
 dropped, `KILL QUERY … ASYNC` sent); `max_result_rows`/`result_overflow_mode='break'` is not used (see Notes).
 If the user's profile is `readonly=1`, every pinned setting fails with code 164 before execution: retry once
-with no optional settings and remember that per target.
+with no optional settings and remember that per target. A 164 alone is not enough, because `readonly=2` also
+answers 164 ('Cannot execute query in readonly mode') to a write or DDL: on a 164, `HttpDirect` sends a minimal,
+sessionless `SELECT getSetting('readonly')` (no `readonly`, no settings) and falls back only when it returns 1 or
+more. Otherwise the 164 is returned as a `ServerError`, the statement is not re-sent, and `readonly=2` stays on
+every later request (D-12, WB-049).
 
 **Server info probe.** First use of a target runs (sessionless) `SELECT version(), timezone(),
 currentUser(), currentDatabase(), (SELECT count() FROM system.formats WHERE name =
@@ -348,7 +352,8 @@ None. wb-app glue (WB-025) forwards `QueryStream` events to the UI thread over a
 - [ ] Integration: 100 000 generated rows stream with the first `Rows` event before the body ends; with
       `max_rows = 1000` the stream ends `Capped { at: 1000 }` and a `KILL QUERY` request reaches the fake.
 - [ ] Integration: `session-not-found` triggers replay of recorded `SET`s then a single re-send; `session-locked`
-      surfaces as `ServerError` code 373 (no retry); `readonly-setting` (164) retries once without pinned settings.
+      surfaces as `ServerError` code 373 (no retry); `readonly-setting` (164) retries once without pinned settings
+      once the profile check confirms `readonly=1`; `readonly-write` (164 to a `readonly=2` DROP) is not retried.
 - [ ] Integration: `auth-failed` → `QueryError::Auth`; refused port → `Connect { hint: LocalNotListening }`;
       `truncated-chunked` → `Truncated`; `explicit-format-csv` → `Bytes` events, no `Schema`.
 - [ ] Unit: `ConnectionResolver` over a fixture inventory picks the transport in each row of the table, and
@@ -372,8 +377,9 @@ export file writing (WB-032); catalog queries (WB-029); `PsqlTransport`; native 
 - Part A: `workbench/crates/wb-query/src/{lib,types,result,decode,lex,split,error,transport,progress,scripted}.rs`,
   `src/decode/cells.rs` (per-column builders, split out to keep `decode.rs` under 800 lines),
   `wb-query/Cargo.toml` (serde_json `raw_value`). Part B: `src/{conn,session}.rs`, `src/http/{mod,request,exception}.rs`,
-  `src/fake/{mod,cassette}.rs` (adds reqwest with `stream`, `rustls-tls`, `gzip`, `zstd`; hyper + hyper-util for the
-  fake). Part C: `src/chctl.rs`, plus `QueryError::Chctl` and
+  `src/fake/{mod,cassette}.rs` (adds reqwest 0.13 with `rustls`, `gzip`, `zstd` (`Response::chunk` streams, so no
+  `stream`), rustls (only to classify an untrusted certificate); hyper, hyper-util, http-body-util, regex and base64
+  for the fake). Part C: `src/chctl.rs`, plus `QueryError::Chctl` and
   `ResolveError` in `src/error.rs` and the `wb-chctl` dependency in `wb-query/Cargo.toml`.
 - `impl conn::SecretSource for wb_core::secrets::CachedSecrets` in `conn.rs` (WB-048's type; the orphan rule puts
   the impl here), called off the UI thread because a cache miss reads the keychain.
@@ -408,8 +414,21 @@ export file writing (WB-032); catalog queries (WB-029); `PsqlTransport`; native 
   error text). Query ids are deterministic, the exception tag is replaced consistently in header and body,
   `session_timezone=UTC` is set, and `Date`, `Connection`, `Keep-Alive` and `X-ClickHouse-Server-Display-Name`
   are dropped. Midstream cases use `sleepEachRow` so rows are flushed before the error on every run.
+- **Cassette extensions (WB-024-b).** Hand-written cassettes live in `fixtures/http/handwritten/` (skipped by the
+  decode property test, since they may be arrays or synthesised). On top of the captured shape: a file may hold an
+  array of cassettes; `request.sql_regex` instead of `sql`; `request.params` match as a subset, ignoring `query_id`;
+  `request.absent: [names]`; `times: n` (used up, the next match answers); `response.generate` instead of `chunks`;
+  `response.end: clean | abort | hang`. Unmatched probe and `KILL QUERY` requests get built-in answers; anything
+  else unmatched is HTTP 500 code 0. The response's `X-ClickHouse-Query-Id` is rewritten to the request's id.
+- **Checked on a scratch 26.6 server (WB-024-b).** 372 and 373 arrive as HTTP 500 with the code header (captured:
+  `fixtures/http/26.6/session-not-found.json`); a `readonly=1` user may send `default_format`, `session_*` and
+  `wait_end_of_query`, so the minimal retry keeps them; `enable_http_compression=1` answers `Content-Encoding:
+  zstd`; the probe's subquery column is `Nullable(UInt64)`. `live_local` in `tests/http.rs` (ignored) repeats this
+  against `WB_LIVE_CLICKHOUSE_PORT`.
+- **`execute` and pre-body errors.** `HttpDirect::execute` returns once the response head is in, so a non-2xx
+  response is the `Err` of `execute` (that is what `Session` branches on for 372); later errors are `Failed` events.
 - **Fixtures.** Hand-write cassettes first (`"server_version": "handwritten"`), then a person runs
-  `cargo run -p wb-query --example capture_http -- --url http://127.0.0.1:8123 --out fixtures/http/26.9`
+  `cargo run -p wb-query --features fake --example capture_http -- --url http://127.0.0.1:8123 --out fixtures/http/26.9`
   against their own local server (and again on 24.10). The capture keeps chunk boundaries and inter-chunk delays,
   replaces query ids with deterministic ones, and drops `X-ClickHouse-Server-Display-Name`.
 - A running Query API query holds one of WB-004's four chctl permits for up to two minutes; if inventory refresh
@@ -437,3 +456,11 @@ export file writing (WB-032); catalog queries (WB-029); `PsqlTransport`; native 
   source; 13 tests incl. a real stub process. Left: cancel can't stop a query still waiting for a runner permit; the
   refusal is detected by flag name in the message (only text check, until CHG-07); a person should check whether the
   gateway passes `…WithProgress` through.
+
+- 2026-11-06 — WB-024-b merged. Landed: `HttpDirect` (ClickHouse HTTP with `JSONCompactEachRowWithProgress` on ≥ 25.1,
+  `system.processes` polling below, `KILL QUERY` cancel on a second connection, client-side row cap), the connection
+  resolver over inventory endpoints and WB-048 secrets, per-tab sessions, `FakeClickHouse` replaying cassettes, and
+  HTTP fixtures. Verifier round 1: a readonly=2 write refusal (code 164) must not trigger the minimal-settings
+  fallback; the fallback now needs `SELECT getSetting('readonly')` ≥ 1 first, with a regression test that the DROP is
+  sent once and later requests keep readonly=2. Note: a profile with readonly=2 also goes minimal (the server still
+  enforces it).

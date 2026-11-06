@@ -1,0 +1,161 @@
+[
+  {
+    "server_version": "handwritten",
+    "case": "readonly-setting",
+    "note": "After a 164, the profile check: this user's profile is readonly=1.",
+    "request": {
+      "sql": "/* chwb:readonly-check */ SELECT getSetting('readonly')",
+      "params": {
+        "default_format": "TabSeparated"
+      },
+      "absent": [
+        "readonly",
+        "output_format_json_quote_denormals",
+        "session_id"
+      ]
+    },
+    "response": {
+      "status": 200,
+      "headers": [
+        [
+          "Content-Type",
+          "text/plain; charset=UTF-8"
+        ],
+        [
+          "X-ClickHouse-Query-Id",
+          "00000000-0000-4000-8000-000000000000"
+        ],
+        [
+          "X-ClickHouse-Format",
+          "TabSeparated"
+        ],
+        [
+          "X-ClickHouse-Timezone",
+          "UTC"
+        ]
+      ],
+      "chunks": [
+        {
+          "delay_ms": 0,
+          "body": "1\n"
+        }
+      ]
+    }
+  },
+  {
+    "server_version": "handwritten",
+    "case": "readonly-setting",
+    "note": "A readonly=1 profile refuses every pinned setting before execution.",
+    "request": {
+      "sql_regex": "^/\\* chwb:probe \\*/",
+      "params": {
+        "output_format_json_quote_denormals": "1"
+      }
+    },
+    "response": {
+      "status": 500,
+      "headers": [
+        [
+          "Content-Type",
+          "text/plain; charset=UTF-8"
+        ],
+        [
+          "X-ClickHouse-Query-Id",
+          "00000000-0000-4000-8000-000000000000"
+        ],
+        [
+          "X-ClickHouse-Timezone",
+          "UTC"
+        ],
+        [
+          "X-ClickHouse-Exception-Code",
+          "164"
+        ]
+      ],
+      "chunks": [
+        {
+          "delay_ms": 0,
+          "body": "Code: 164. DB::Exception: Cannot modify 'output_format_json_quote_denormals' setting in readonly mode. (READONLY) (version 26.9.1.1312 (official build))\n"
+        }
+      ]
+    }
+  },
+  {
+    "server_version": "handwritten",
+    "case": "readonly-setting",
+    "note": "As above, for the user's SELECT.",
+    "request": {
+      "sql": "SELECT 1 AS n",
+      "params": {
+        "output_format_json_quote_denormals": "1"
+      }
+    },
+    "response": {
+      "status": 500,
+      "headers": [
+        [
+          "Content-Type",
+          "text/plain; charset=UTF-8"
+        ],
+        [
+          "X-ClickHouse-Query-Id",
+          "00000000-0000-4000-8000-000000000000"
+        ],
+        [
+          "X-ClickHouse-Timezone",
+          "UTC"
+        ],
+        [
+          "X-ClickHouse-Exception-Code",
+          "164"
+        ]
+      ],
+      "chunks": [
+        {
+          "delay_ms": 0,
+          "body": "Code: 164. DB::Exception: Cannot modify 'output_format_json_quote_denormals' setting in readonly mode. (READONLY) (version 26.9.1.1312 (official build))\n"
+        }
+      ]
+    }
+  },
+  {
+    "server_version": "handwritten",
+    "case": "readonly-setting",
+    "note": "The retry without optional settings.",
+    "request": {
+      "sql": "SELECT 1 AS n",
+      "absent": [
+        "output_format_json_quote_denormals",
+        "readonly",
+        "cancel_http_readonly_queries_on_client_close"
+      ]
+    },
+    "response": {
+      "status": 200,
+      "headers": [
+        [
+          "Content-Type",
+          "text/plain; charset=UTF-8"
+        ],
+        [
+          "X-ClickHouse-Query-Id",
+          "00000000-0000-4000-8000-000000000000"
+        ],
+        [
+          "X-ClickHouse-Format",
+          "JSONCompactEachRowWithNamesAndTypes"
+        ],
+        [
+          "X-ClickHouse-Timezone",
+          "UTC"
+        ]
+      ],
+      "chunks": [
+        {
+          "delay_ms": 0,
+          "body": "[\"n\"]\n[\"UInt8\"]\n[1]\n"
+        }
+      ]
+    }
+  }
+]

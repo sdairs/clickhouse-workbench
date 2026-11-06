@@ -1,0 +1,35 @@
+{
+  "server_version": "handwritten",
+  "case": "explicit-format-csv",
+  "note": "The statement's own FORMAT wins; X-ClickHouse-Format says CSV.",
+  "request": {
+    "sql": "SELECT 1 AS n, 'a' AS s FORMAT CSV"
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "Content-Type",
+        "text/plain; charset=UTF-8"
+      ],
+      [
+        "X-ClickHouse-Query-Id",
+        "00000000-0000-4000-8000-000000000000"
+      ],
+      [
+        "X-ClickHouse-Format",
+        "CSV"
+      ],
+      [
+        "X-ClickHouse-Timezone",
+        "UTC"
+      ]
+    ],
+    "chunks": [
+      {
+        "delay_ms": 0,
+        "body": "1,\"a\"\n"
+      }
+    ]
+  }
+}

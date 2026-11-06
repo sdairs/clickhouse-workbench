@@ -1,0 +1,106 @@
+[
+  {
+    "server_version": "handwritten",
+    "case": "session-not-found",
+    "note": "SET always succeeds (first in the old session, replayed in the new one).",
+    "request": {
+      "sql": "SET max_threads = 1"
+    },
+    "response": {
+      "status": 200,
+      "headers": [
+        [
+          "Content-Type",
+          "text/plain; charset=UTF-8"
+        ],
+        [
+          "X-ClickHouse-Query-Id",
+          "00000000-0000-4000-8000-000000000000"
+        ],
+        [
+          "X-ClickHouse-Timezone",
+          "UTC"
+        ],
+        [
+          "X-ClickHouse-Summary",
+          "{\"read_rows\":\"0\",\"elapsed_ns\":\"100\"}"
+        ]
+      ],
+      "chunks": []
+    }
+  },
+  {
+    "server_version": "handwritten",
+    "case": "session-not-found",
+    "note": "The first SELECT checked against the old session: 372 (HTTP 500, as 26.6 sends it).",
+    "request": {
+      "sql": "SELECT 1 AS n",
+      "params": {
+        "session_check": "1"
+      }
+    },
+    "response": {
+      "status": 500,
+      "headers": [
+        [
+          "Content-Type",
+          "text/plain; charset=UTF-8"
+        ],
+        [
+          "X-ClickHouse-Query-Id",
+          "00000000-0000-4000-8000-000000000000"
+        ],
+        [
+          "X-ClickHouse-Timezone",
+          "UTC"
+        ],
+        [
+          "X-ClickHouse-Exception-Code",
+          "372"
+        ]
+      ],
+      "chunks": [
+        {
+          "delay_ms": 0,
+          "body": "Code: 372. DB::Exception: Session default:00000000-0000-4000-8000-00000000aaaa not found. (SESSION_NOT_FOUND) (version 26.9.1.1312 (official build))\n"
+        }
+      ]
+    },
+    "times": 1
+  },
+  {
+    "server_version": "handwritten",
+    "case": "session-not-found",
+    "note": "The re-sent SELECT in the new session.",
+    "request": {
+      "sql": "SELECT 1 AS n"
+    },
+    "response": {
+      "status": 200,
+      "headers": [
+        [
+          "Content-Type",
+          "text/plain; charset=UTF-8"
+        ],
+        [
+          "X-ClickHouse-Query-Id",
+          "00000000-0000-4000-8000-000000000000"
+        ],
+        [
+          "X-ClickHouse-Format",
+          "JSONCompactEachRowWithNamesAndTypes"
+        ],
+        [
+          "X-ClickHouse-Timezone",
+          "UTC"
+        ]
+      ],
+      "chunks": [
+        {
+          "delay_ms": 0,
+          "body": "[\"n\"]\n[\"UInt8\"]\n[1]\n"
+        }
+      ]
+    }
+  }
+]

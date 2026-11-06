@@ -1,0 +1,35 @@
+{
+  "server_version": "handwritten",
+  "case": "session-locked",
+  "note": "Another query holds the session (HTTP 500, as 26.6 sends it).",
+  "request": {
+    "sql": "SELECT 1 AS n"
+  },
+  "response": {
+    "status": 500,
+    "headers": [
+      [
+        "Content-Type",
+        "text/plain; charset=UTF-8"
+      ],
+      [
+        "X-ClickHouse-Query-Id",
+        "00000000-0000-4000-8000-000000000000"
+      ],
+      [
+        "X-ClickHouse-Timezone",
+        "UTC"
+      ],
+      [
+        "X-ClickHouse-Exception-Code",
+        "373"
+      ]
+    ],
+    "chunks": [
+      {
+        "delay_ms": 0,
+        "body": "Code: 373. DB::Exception: Session default:00000000-0000-4000-8000-00000000aaaa is locked by a concurrent client. (SESSION_IS_LOCKED) (version 26.9.1.1312 (official build))\n"
+      }
+    ]
+  }
+}
