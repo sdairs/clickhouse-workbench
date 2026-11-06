@@ -59,13 +59,14 @@ Build agents never touch real infrastructure or Cloud credentials
 - **Matching**: tokens compare exactly; `--json` is a normal token. `cwd` and `env` (`env = { NAME = "glob" }`)
   narrow a rule. An unmatched invocation answers exit 2 with stderr `fake-chctl: no rule for <argv>` and is
   recorded in `unmatched()`; tests assert it is empty.
-- **Sequences** advance per matching call; state is per `FakeChctl` instance, so tests are independent.
+- **Sequences** advance per matching call (a step without `times` answers once; the last step repeats); state is per `FakeChctl` instance, so tests are independent.
 - **Records**: `FakeChctl` emits `CommandRecord`s to its `CommandSink` exactly like the runner (same redaction),
   so the command log fills in fake runs.
 - **Delays**: `run` awaits `tokio::time::sleep(delay_ms)`. `respond_now` (synchronous) ignores delays and is what
   scenes and the headless inline driver (WB-006) use, so headless trees are deterministic.
 - **Env var**: `wb_chctl::fake::from_env()` returns `Some(FakeChctl)` when `WB_FAKE_CHCTL` is set (a path,
-  absolute or relative to the current dir, then to `workbench/fixtures/scenarios/`), `Err` when the file is
+  absolute or relative to the current dir, then to `workbench/`, then to `workbench/fixtures/scenarios/`,
+  where `.toml` may be left off), `Err` when the file is
   invalid (the app prints the error and exits 2). In headless runs with the variable unset, the app uses
   `scenarios/empty.toml` (every command unmatched except `--version`); it never spawns real chctl headless.
 - **Fixtures**: JSON as chctl prints it. Names follow `<command-words-joined-by-dash>[.<variant>].json`; error
@@ -73,7 +74,7 @@ Build agents never touch real infrastructure or Cloud credentials
 
   | File | Source |
   | --- | --- |
-  | `chctl/version.txt` | captured |
+  | `chctl/version.stdout` (WB-004's name, adopted) | captured |
   | `chctl/local-clickhouse-list.empty.json`, `.populated.json`, `local-clickhouse-list-global.populated.json` | captured / populated by script |
   | `chctl/local-postgres-list.empty.json` (captured), `local-postgres-list.populated.json` (hand-written) | captured / hand-written |
   | `chctl/local-list.json`, `chctl/local-which.json` | captured |
@@ -87,9 +88,10 @@ Build agents never touch real infrastructure or Cloud credentials
 - **Scenarios**: `empty.toml`, `m0-demo.toml` (one project `~/acme` stand-in with two servers and one Postgres,
   one org with three services, a start job sequence), `errors.toml` (every command fails in a distinct way).
 - **`scripts/capture-fixtures.sh`**: `--project DIR` (a scratch project that already has a running server) or
-  `--scratch` (creates a temp project, runs `clickhousectl local clickhouse start wb-fixture --json` there with the
-  installed default version, and on exit runs `local clickhouse stop wb-fixture --json` and
-  `local clickhouse remove wb-fixture --json` in that project via `trap`). It then runs only the read-only commands in the table above
+  `--scratch` (creates a project under `workbench/target/scratch/`, runs `clickhousectl local clickhouse start
+  default --json` and `start dev --json` there with the installed default version, stops `dev` so the lists show a
+  stopped server, and on exit runs `local clickhouse stop NAME --json` and `local clickhouse remove NAME --json`
+  for both in that project via `trap`). It then runs only the read-only commands in the table above
   (`--version`, `local clickhouse list [--global]`, `local postgres list`, `local list`,
   `local which`, `cloud auth status`), all `--json`, writes each file, and runs the scrubber. It never runs any
   other Cloud command and never Postgres/Docker lifecycle.
@@ -106,7 +108,8 @@ pub struct Scenario { pub name: String, pub chctl_version: semver::Version, pub 
 pub struct Rule { pub argv: Vec<Pattern>, pub cwd: Option<String>, pub env: BTreeMap<String, String>,
                   pub when: Option<String>, pub set: Vec<String>, pub responses: Vec<(Response, Option<u32>)> }
 pub struct Response { pub stdout: String, pub stderr: String, pub exit: i32, pub delay: Duration, pub hang: bool }
-pub enum ScenarioError { Io(std::io::Error), Toml(toml::de::Error), MissingFixture(PathBuf), BadPattern(String) }
+pub enum ScenarioError { Io(std::io::Error), Toml(toml::de::Error), MissingFixture(PathBuf), BadPattern(String),
+                         Invalid(String) /* both stdout and stdout_inline, empty sequence, times = 0 */ }
 impl Scenario { pub fn load(path: &Path) -> Result<Scenario, ScenarioError>; }
 
 pub struct Call { pub args: Vec<String>, pub cwd: Option<PathBuf>, pub rule: Option<usize> }
@@ -121,7 +124,7 @@ impl FakeChctl {
 pub fn from_env(sink: Arc<dyn CommandSink>) -> Option<Result<FakeChctl, ScenarioError>>;
 ```
 
-The exit-code and envelope mapping is shared with the runner (one `map_exit(code, stdout, stderr)` function).
+The exit-code and envelope mapping is shared with the runner (one `map_exit(code, stderr)` function, WB-004's).
 
 ## UI
 

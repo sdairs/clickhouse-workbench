@@ -1,0 +1,19 @@
+{
+  "servers": [
+    {
+      "name": "default",
+      "running": true,
+      "version": "postgres:18",
+      "tcp_port": 5432,
+      "engine": "postgres",
+      "container_id": "0123456789ab"
+    }
+  ],
+  "total_servers": 1,
+  "total_running_servers": 1,
+  "project_scope": {
+    "kind": "exact_current_project",
+    "path": "/home/user/acme",
+    "parent_projects_searched": false
+  }
+}

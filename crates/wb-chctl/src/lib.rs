@@ -8,6 +8,7 @@
 
 pub mod envelope;
 pub mod error;
+pub mod fake;
 pub mod invocation;
 pub mod locate;
 pub mod models;
@@ -19,6 +20,7 @@ pub mod stream;
 
 pub use envelope::{ErrorEnvelope, Guidance};
 pub use error::ChctlError;
+pub use fake::FakeChctl;
 pub use invocation::Invocation;
 pub use locate::{LocateError, Located, MIN_VERSION, locate};
 pub use record::{CommandRecord, CommandSink, CommandTracker, Outcome, VecSink};

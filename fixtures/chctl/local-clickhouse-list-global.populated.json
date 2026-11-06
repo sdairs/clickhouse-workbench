@@ -1,0 +1,16 @@
+{
+  "servers": [
+    {
+      "name": "default",
+      "running": true,
+      "pid": 4242,
+      "version": "26.9.1.1312",
+      "http_port": 8123,
+      "tcp_port": 9000,
+      "project": "/home/user/acme",
+      "engine": "clickhouse"
+    }
+  ],
+  "total_servers": 1,
+  "total_running_servers": 1
+}

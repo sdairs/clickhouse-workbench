@@ -1,0 +1,84 @@
+# The M0 demo (WB-005): one project (the `/home/user/acme` stand-in) with two ClickHouse servers
+# (`default` running, `dev` stopped) and one Postgres, one org with three Cloud services, and a
+# start job: `cloud service start` on `events` sets `start-requested`, after which its `get`
+# answers starting twice, then running.
+#
+#   WB_FAKE_CHCTL=fixtures/scenarios/m0-demo.toml cargo run -p wb-app
+#
+# Local rules don't narrow on `cwd`, so any project the app watches shows the demo servers. There is
+# no Cloud catch-all: an exit 4 would pause every Cloud refresh, so an unexpected command stays
+# unmatched (exit 2) and shows up in `FakeChctl::unmatched()`.
+name = "m0-demo"
+chctl_version = "0.5.0"
+initial_flags = ["signed-in"]
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+# Local
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--global", "--json"]
+stdout = "chctl/local-clickhouse-list-global.populated.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+stdout = "chctl/local-clickhouse-list.populated.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.populated.json"
+
+[[rule]]
+argv = ["local", "list", "--json"]
+stdout = "chctl/local-list.json"
+
+[[rule]]
+argv = ["local", "which", "--json"]
+stdout = "chctl/local-which.json"
+
+# Cloud (signed in with an API key)
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+when = "signed-in"
+stdout = "chctl/cloud-auth-status.api-key.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.signed-out.json"
+
+[[rule]]
+argv = ["cloud", "org", "list", "--json"]
+when = "signed-in"
+stdout = "chctl/cloud-org-list.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "**"]
+when = "signed-in"
+stdout = "chctl/cloud-service-list.json"
+
+[[rule]]
+argv = ["cloud", "service", "get", "00000000-0000-4000-8000-000000000003", "**"]
+when = "signed-in"
+stdout = "chctl/cloud-service-get.idle.json"
+
+[[rule]]
+argv = ["cloud", "service", "start", "00000000-0000-4000-8000-000000000004", "**"]
+when = "signed-in"
+set = ["start-requested"]
+stdout = "chctl/cloud-service-get.starting.json"
+delay_ms = 300
+
+[[rule]]
+argv = ["cloud", "service", "get", "00000000-0000-4000-8000-000000000004", "**"]
+when = "start-requested"
+sequence = [ { stdout = "chctl/cloud-service-get.starting.json", times = 2 },
+             { stdout = "chctl/cloud-service-get.running.json" } ]
+
+[[rule]]
+argv = ["cloud", "service", "get", "00000000-0000-4000-8000-000000000004", "**"]
+when = "signed-in"
+stdout = "chctl/cloud-service-get.stopped.json"
+

@@ -1,0 +1,22 @@
+{
+  "servers": [],
+  "total_servers": 0,
+  "total_running_servers": 0,
+  "project_scope": {
+    "kind": "exact_current_project",
+    "path": "/home/user/acme",
+    "parent_projects_searched": false
+  },
+  "guidance": [
+    {
+      "action": "return_to_project_root",
+      "message": "Change to the local project root where the server was started",
+      "command": "cd <project-root>"
+    },
+    {
+      "action": "list_project_servers",
+      "message": "List servers after returning to that exact project",
+      "command": "clickhousectl local postgres list"
+    }
+  ]
+}

@@ -1,0 +1,73 @@
+# Every command fails in a distinct way (WB-005), so each screen's error state can be rendered.
+# `--version` still answers: the version gate passes and the app reaches its screens.
+name = "errors"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+# Runtime (exit 1) with debug lines before the envelope.
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+exit = 1
+stderr = "chctl/errors/debug-then-envelope.stderr"
+
+# Timeout: never answers.
+[[rule]]
+argv = ["local", "clickhouse", "list", "--global", "--json"]
+hang = true
+
+# Runtime (exit 1): Docker is down.
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+exit = 1
+stderr_inline = '''
+{"error":{"code":"docker_unavailable","message":"Docker is not running","guidance":[{"action":"start_docker","message":"Start Docker Desktop, then retry"}]}}
+'''
+
+# Decode: exit 0 with output that isn't JSON.
+[[rule]]
+argv = ["local", "list", "--json"]
+stdout_inline = "not json\n"
+
+# Usage (exit 2): clap rejected the argv.
+[[rule]]
+argv = ["local", "which", "--json"]
+exit = 2
+stderr = "chctl/errors/usage.stderr"
+
+# Runtime (exit 1) with a guidance-carrying envelope.
+[[rule]]
+argv = ["local", "**"]
+exit = 1
+stderr = "chctl/errors/server-not-found-in-project.stderr"
+
+# Crashed: killed (exit 137).
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+exit = 137
+stderr_inline = "Killed\n"
+
+# Cancelled (exit 3).
+[[rule]]
+argv = ["cloud", "service", "list", "**"]
+exit = 3
+
+# Runtime (exit 1) without an envelope: code "unparsed".
+[[rule]]
+argv = ["cloud", "service", "get", "**"]
+exit = 1
+stderr_inline = "thread 'main' panicked at src/cloud/services.rs\n"
+
+# AuthRequired (exit 4).
+[[rule]]
+argv = ["cloud", "**"]
+exit = 4
+stderr = "chctl/errors/auth-required.stderr"
+
+# Anything else: Runtime with a plain envelope.
+[[rule]]
+argv = ["**"]
+exit = 1
+stderr = "chctl/errors/server-not-found.stderr"

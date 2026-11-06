@@ -1,0 +1,8 @@
+[debug] auth source: API key (credentials file)
+[debug] request: GET /v1/organizations/00000000-0000-4000-8000-000000000001/services/00000000-0000-4000-8000-000000000008
+{
+  "error": {
+    "code": "resource_not_found",
+    "message": "Service 00000000-0000-4000-8000-000000000008 was not found in organization 00000000-0000-4000-8000-000000000001"
+  }
+}
