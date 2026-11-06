@@ -25,8 +25,8 @@ in one place.
 
 ## Behaviour
 
-- **Locate** (`locate`): in order, the `settings.chctl_path` value, `$CLICKHOUSECTL`, each `PATH` entry for
-  `clickhousectl` then `chctl`, then `extra_dirs` supplied by the caller (WB-050 passes the login-shell PATH and
+- **Locate** (`locate`): in order, the `settings.chctl_path` value, `$CLICKHOUSECTL`, every `PATH` entry for
+  `clickhousectl`, then every `PATH` entry for `chctl`, then `extra_dirs` (same two passes) supplied by the caller (WB-050 passes the login-shell PATH and
   well-known install dirs). The first existing executable file wins. None → `LocateError::NotFound { searched }`.
 - **Version gate**: run `<bin> --version` (timeout 5 s), parse `clickhousectl X.Y.Z` from stdout. Below
   `MIN_VERSION` (0.5.0, the release this design was checked against) → `LocateError::TooOld { found, min }`; the
@@ -177,3 +177,15 @@ store and UI (WB-008), keychain (WB-048), Finder PATH discovery (WB-050).
   `human`, so the app's explicit `app:workbench` wins over inherited agent variables.
 - Killing chctl mid-`local clickhouse start` may leave a server starting; that is why mutating cancellations
   surface as "unknown — re-check" in jobs (WB-010).
+
+## Log
+
+
+- 2026-11-06 — merged. Landed: the full `wb-chctl` runner surface (`locate`, `Chctl`, `ChctlRunner`, `json`/`decode`,
+  `ChctlError` with exit mapping, `ErrorEnvelope`, `Secret` and redaction, `CommandRecord`/`Outcome`/`CommandSink`,
+  `CommandTracker`, `LineStream`/`StreamEvent`), the `update --json` model, fixtures (version, update, two
+  `server_not_found` envelopes), 24 unit and 24 integration tests against a shell stub. Beyond the spec: drop kills and
+  reaps the child; pipes drain for at most 250 ms after exit (`DRAIN_GRACE`) so an inherited pipe can't hang a run;
+  `StreamEvent::Exit` is boxed; exit 3 records `Outcome::Cancelled`. Manual check against installed chctl 0.5.0 passed
+  (`cargo test -p wb-chctl --test runner -- --ignored real_chctl`: locate, `local clickhouse list --json`, and a
+  missing-server `dotenv` → `server_not_found`). Doc fixes: locate order wording; `update --json` row in 03. Left: none.

@@ -3,3 +3,5 @@
 //! Registration point (design/06-swarm-playbook.md): one `pub mod <command>;` line per model
 //! module, sorted, appended by the issue that adds it. Each model has a fixture under
 //! `workbench/fixtures/chctl/` and a decode test.
+
+pub mod update;

@@ -1,0 +1,227 @@
+//! One clickhousectl call: argv, cwd, env, secrets, timeout and how it is labelled in the log.
+
+use std::fmt;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use crate::redact;
+use crate::secret::Secret;
+
+/// Default timeout for a read.
+pub const READ_TIMEOUT: Duration = Duration::from_secs(30);
+/// Default timeout for a `mutating` invocation.
+pub const MUTATING_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// A clickhousectl invocation. Build with [`Invocation::new`] and the builder methods.
+///
+/// Secrets never go in `args`: use `secret_env` or `stdin_secret` (SQL too). `secret_args` exists
+/// only for commands with no env or stdin alternative.
+#[derive(Clone, Default)]
+pub struct Invocation {
+    /// Arguments after the binary name.
+    pub args: Vec<String>,
+    pub cwd: Option<PathBuf>,
+    pub env: Vec<(String, String)>,
+    pub secret_env: Vec<(String, Secret)>,
+    /// Written to the child's stdin, which is then closed. Without it stdin is null.
+    pub stdin_secret: Option<Secret>,
+    /// `None` uses [`READ_TIMEOUT`] or [`MUTATING_TIMEOUT`].
+    pub timeout: Option<Duration>,
+    pub mutating: bool,
+    /// Indexes into `args` redacted in every record, log and error.
+    pub secret_args: Vec<usize>,
+    /// A human label for the command log ("Start server dev").
+    pub label: Option<String>,
+    /// The target this acts on, as a `TargetId::key()` string.
+    pub target: Option<String>,
+}
+
+impl Invocation {
+    pub fn new<I: IntoIterator<Item = S>, S: Into<String>>(args: I) -> Self {
+        Self {
+            args: args.into_iter().map(Into::into).collect(),
+            ..Self::default()
+        }
+    }
+
+    /// Appends `--json`. The runner never relies on chctl's agent detection.
+    pub fn json(mut self) -> Self {
+        self.args.push("--json".to_owned());
+        self
+    }
+
+    pub fn cwd(mut self, p: impl Into<PathBuf>) -> Self {
+        self.cwd = Some(p.into());
+        self
+    }
+
+    pub fn env(mut self, k: &str, v: &str) -> Self {
+        self.env.push((k.to_owned(), v.to_owned()));
+        self
+    }
+
+    pub fn secret_env(mut self, k: &str, v: Secret) -> Self {
+        self.secret_env.push((k.to_owned(), v));
+        self
+    }
+
+    pub fn stdin_secret(mut self, v: Secret) -> Self {
+        self.stdin_secret = Some(v);
+        self
+    }
+
+    pub fn timeout(mut self, d: Duration) -> Self {
+        self.timeout = Some(d);
+        self
+    }
+
+    pub fn mutating(mut self) -> Self {
+        self.mutating = true;
+        self
+    }
+
+    /// Marks `args[index]` as secret.
+    pub fn secret_arg(mut self, index: usize) -> Self {
+        self.secret_args.push(index);
+        self
+    }
+
+    pub fn label(mut self, l: impl Into<String>) -> Self {
+        self.label = Some(l.into());
+        self
+    }
+
+    pub fn target(mut self, key: impl Into<String>) -> Self {
+        self.target = Some(key.into());
+        self
+    }
+
+    /// The timeout that applies: the explicit one, else the read or mutating default.
+    pub fn effective_timeout(&self) -> Duration {
+        self.timeout.unwrap_or(if self.mutating {
+            MUTATING_TIMEOUT
+        } else {
+            READ_TIMEOUT
+        })
+    }
+
+    /// `args` with secrets redacted ([`redact::args`]).
+    pub fn redacted_args(&self) -> Vec<String> {
+        redact::args(&self.args, &self.secret_args)
+    }
+
+    /// Names of the invocation's own env entries, plain and secret.
+    pub fn env_names(&self) -> Vec<String> {
+        self.env
+            .iter()
+            .map(|(k, _)| k.clone())
+            .chain(self.secret_env.iter().map(|(k, _)| k.clone()))
+            .collect()
+    }
+
+    /// `NAME=value` for plain env and `NAME=<redacted>` for secret env.
+    pub fn env_display(&self) -> Vec<String> {
+        self.env
+            .iter()
+            .map(|(k, v)| redact::env_entry(k, Some(v)))
+            .chain(
+                self.secret_env
+                    .iter()
+                    .map(|(k, _)| redact::env_entry(k, None)),
+            )
+            .collect()
+    }
+
+    /// The command as a shell line: redacted, shell-quoted, starting with `clickhousectl`.
+    pub fn display(&self) -> String {
+        std::iter::once("clickhousectl".to_owned())
+            .chain(self.redacted_args().iter().map(|a| shell_quote(a)))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+}
+
+impl fmt::Debug for Invocation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Invocation")
+            .field("args", &self.redacted_args())
+            .field("cwd", &self.cwd)
+            .field("env", &self.env_display())
+            .field("stdin_secret", &self.stdin_secret)
+            .field("timeout", &self.timeout)
+            .field("mutating", &self.mutating)
+            .field("label", &self.label)
+            .field("target", &self.target)
+            .finish()
+    }
+}
+
+/// POSIX single-quoting where needed.
+pub fn shell_quote(s: &str) -> String {
+    let safe = !s.is_empty()
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_./=:,@%+".contains(c));
+    if safe {
+        s.to_owned()
+    } else {
+        format!("'{}'", s.replace('\'', r"'\''"))
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    const SENTINEL: &str = "wb-sentinel-secret";
+
+    #[test]
+    fn display_redacts_and_quotes() {
+        let inv = Invocation::new([
+            "cloud",
+            "auth",
+            "login",
+            "--api-key",
+            "kid",
+            "--api-secret",
+            SENTINEL,
+        ])
+        .json();
+        assert_eq!(
+            inv.display(),
+            "clickhousectl cloud auth login --api-key '<redacted>' --api-secret '<redacted>' --json"
+        );
+    }
+
+    #[test]
+    fn display_and_debug_never_hold_secrets() {
+        let inv = Invocation::new(["x", SENTINEL, "it's"])
+            .secret_arg(1)
+            .secret_env("CLICKHOUSE_CLOUD_API_SECRET", Secret::from(SENTINEL))
+            .stdin_secret(Secret::from(SENTINEL))
+            .env("PLAIN", "v");
+        let shown = format!("{} {:?} {:?}", inv.display(), inv, inv.env_display());
+        assert!(!shown.contains(SENTINEL), "{shown}");
+        assert!(inv.display().ends_with(r"'<redacted>' 'it'\''s'"));
+        assert_eq!(
+            inv.env_display(),
+            ["PLAIN=v", "CLICKHOUSE_CLOUD_API_SECRET=<redacted>"]
+        );
+        assert_eq!(inv.env_names(), ["PLAIN", "CLICKHOUSE_CLOUD_API_SECRET"]);
+    }
+
+    #[test]
+    fn timeouts_default_by_kind() {
+        assert_eq!(Invocation::new(["a"]).effective_timeout(), READ_TIMEOUT);
+        assert_eq!(
+            Invocation::new(["a"]).mutating().effective_timeout(),
+            MUTATING_TIMEOUT
+        );
+        assert_eq!(
+            Invocation::new(["a"])
+                .timeout(Duration::from_millis(5))
+                .effective_timeout(),
+            Duration::from_millis(5)
+        );
+    }
+}
