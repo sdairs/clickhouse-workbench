@@ -55,7 +55,8 @@ pub struct ServicePageTab {
 }
 
 /// The page-tab registry (append-only).
-pub static PAGE_TABS: &[&ServicePageTab] = &[&overview::TAB];
+pub static PAGE_TABS: &[&ServicePageTab] =
+    &[&overview::TAB, &crate::features::cloud_postgres::page::TAB];
 
 /// One open Service page.
 pub struct Page {
@@ -196,7 +197,10 @@ pub fn restore(s: &mut AppState, tab: TabId, v: &Value) -> bool {
     let Some(id) = v["target"].as_str().and_then(TargetId::from_key) else {
         return false;
     };
-    if !matches!(id, TargetId::CloudService { .. }) {
+    if !matches!(
+        id,
+        TargetId::CloudService { .. } | TargetId::CloudPostgres { .. }
+    ) {
         return false;
     }
     let mut page = Page::new(id);

@@ -31,6 +31,9 @@ Commands run with `--json` where they accept it (the exception is `cloud service
 | `cloud service start/stop/wake/scale/update --json` | The Service object as accepted; jobs then poll `get`. `stop` settles at `stopped` or `idle`. `scale` takes `--min/max-replica-memory-gb`, `--num-replicas`, `--min/max-replicas`, `--autoscaling-mode`, `--idle-scaling`, `--idle-timeout-minutes` (no `--profile`) |
 | `cloud service delete ID --json` · `reset-password ID --json` | `{status?, requestId?}` (a 409 while running is `http_4xx` saying to stop first) · `{password?}` (generated, shown once; absent only with `--new-password-hash`) |
 | `cloud service profile list --region R --org-id O --json` | Bare array of instance profiles `{profile?, cpuCores?, memoryGi?}` (enterprise/BYOC; empty otherwise); no command lists providers or regions |
+| `cloud postgres list --json` | Bare array of `{id, name, state, provider, region, size, postgresVersion, haType, isPrimary, tags[]{key, value}, createdAt}`; `state` ∈ creating, restarting, running, replaying_wal, restoring_backup, finalizing_restore, unavailable, stopped, deleting (others kept verbatim) |
+| `cloud postgres get\|restart\|delete --json` | One `PostgresService`: the list fields plus `hostname`, `username`, `storageSize` (GB), `ipAccessList[]{id, source, portRange, description}` (IPv4 only), `earliestRestoreTime`; `delete` prints the service as it was. Only `create` adds `password` and `connectionString` (it embeds the password) |
+| `cloud postgres reset-password --generate --json` | `{password}`, shown once; no endpoint (use `get`) |
 | `cloud service create … --json` | `{password?, service?}` (the Cloud API's `ServicePostResponse`); `password` is shown once. No `--dotenv`; `--region` is checked by chctl against its own list |
 | Error envelopes | Cloud: `code`, `message`, `host?`, `port?`, `command?`, `api_key_id?`, `ip_access_list?`. Local: `code`, `message`, `command?`, `details?`, `guidance?`, `project_scope?`, `server?`. Recovery commands may be spelled `local server …` (hidden alias), so allowlists accept both |
 
@@ -73,7 +76,7 @@ Commands run with `--json` where they accept it (the exception is `cloud service
 | ClickPipes | `cloud clickpipe list SERVICE_ID --json` · `cloud clickpipe get SERVICE_ID ID --json` (service id positional) | WB-034, WB-035, WB-036 |
 | Query API endpoints | `cloud service query-endpoint get ID --json` · `cloud query-api-endpoint list SERVICE_ID --json` | WB-037 |
 | Activity | `cloud activity list --org-id O [--from-date D --to-date D] --json` (whole UTC days only; the app keeps its own timestamp watermark) · `get` | WB-046 |
-| Postgres services | `cloud postgres list/get/create/delete/restart … --json`; `reset-password --generate` (never `--password`). No start/stop. Replicas carry `isPrimary` but no link to their primary, so they list flat | WB-020 |
+| Postgres services | `cloud postgres list --org-id O --json` (every 30 s, 10 s while one is transitional) · `get ID --org-id O --json` · `create --name N --region R --size S [--provider gcp] [--pg-version V] [--ha-type H] [--ip-allow SRC:PORTS[=DESC]]… \| [--block-public-access] [--tag K=V]… --org-id O --json` (mutating, 120 s) · `restart\|delete ID --org-id O --json`, then a job polling `get`; `reset-password ID --generate --org-id O --json` (never `--password`). No start/stop. Replicas carry `isPrimary` but no link to their primary, so the app groups them under "Read replicas". `cloud postgres update` has no deletion-protection flag (0.5.1) | WB-020 |
 
 ## Other
 

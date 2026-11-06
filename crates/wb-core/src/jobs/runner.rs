@@ -744,7 +744,7 @@ pub fn target_kind(key: &str) -> Option<RefreshKind> {
         }
         TargetId::CloudService { org, .. } => Some(RefreshKind::CloudServices { org }),
         TargetId::Remote { id } => Some(RefreshKind::Remote(id)),
-        TargetId::CloudPostgres { .. } => None,
+        TargetId::CloudPostgres { org, .. } => Some(RefreshKind::CloudPostgres { org }),
     }
 }
 

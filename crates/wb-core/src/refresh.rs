@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use wb_chctl::models::cloud_orgs::Org;
+use wb_chctl::models::cloud_postgres::PostgresListItem;
 use wb_chctl::models::cloud_services::Service;
 use wb_chctl::models::local_servers::ServerList;
 use wb_chctl::{ChctlError, FakeChctl, Invocation, Output};
@@ -159,6 +160,15 @@ impl Inventory {
                 let scope = Scope::CloudOrg(org.clone());
                 self.store.apply(Update { scope, targets, at });
             }
+            (RefreshKind::CloudPostgres { org }, _) => {
+                let list: Vec<PostgresListItem> = wb_chctl::decode(stdout)?;
+                let targets = list
+                    .iter()
+                    .filter_map(|p| map::cloud_postgres(org, p, at))
+                    .collect();
+                let scope = Scope::CloudPostgresOrg(org.clone());
+                self.store.apply(Update { scope, targets, at });
+            }
             _ => {}
         }
         Ok(())
@@ -205,6 +215,7 @@ impl Inventory {
             },
             (RefreshKind::LocalGlobal, _) => Scope::LocalGlobal,
             (RefreshKind::CloudServices { org }, _) => Scope::CloudOrg(org.clone()),
+            (RefreshKind::CloudPostgres { org }, _) => Scope::CloudPostgresOrg(org.clone()),
             (RefreshKind::CloudOrgs, _) => {
                 let health = if matches!(e, ChctlError::AuthRequired { .. }) {
                     // Every org's services are now "? auth needed".
@@ -268,6 +279,10 @@ pub fn invocation(lane: &Lane, cloud_cwd: Option<&Path>) -> Option<Invocation> {
         (RefreshKind::CloudServices { org }, _) => {
             cloud(Invocation::new(["cloud", "service", "list", "--org-id", org.as_str()]).json())
                 .label("Refresh Cloud services")
+        }
+        (RefreshKind::CloudPostgres { org }, _) => {
+            cloud(Invocation::new(["cloud", "postgres", "list", "--org-id", org.as_str()]).json())
+                .label("Refresh Cloud Postgres services")
         }
         _ => return None,
     };

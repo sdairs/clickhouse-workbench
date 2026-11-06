@@ -1,0 +1,52 @@
+# WB-020: delete `pg-prod`: `delete` answers the service; `get` then answers
+# `resource_not_found` and the list is empty (flag `deleted`).
+name = "cloud-pg-delete"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "**"]
+stdout = "chctl/local-clickhouse-list.empty.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.api-key.json"
+
+[[rule]]
+argv = ["cloud", "org", "list", "--json"]
+stdout = "chctl/cloud-org-list.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+stdout = "chctl/cloud-service-list.json"
+
+[[rule]]
+argv = ["cloud", "postgres", "delete", "00000000-0000-4000-8000-000000000201", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+stdout = "chctl/cloud-postgres-get.running.json"
+set = ["deleted"]
+
+[[rule]]
+argv = ["cloud", "postgres", "get", "00000000-0000-4000-8000-000000000201", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+when = "deleted"
+exit = 1
+stderr = "chctl/errors/resource-not-found.stderr"
+
+[[rule]]
+argv = ["cloud", "postgres", "get", "00000000-0000-4000-8000-000000000201", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+stdout = "chctl/cloud-postgres-get.running.json"
+
+[[rule]]
+argv = ["cloud", "postgres", "list", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+when = "deleted"
+stdout = "chctl/cloud-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "postgres", "list", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+stdout = "chctl/cloud-postgres-list.prod.json"

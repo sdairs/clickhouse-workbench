@@ -15,6 +15,7 @@ pub mod bridge;
 pub mod cloud_auth;
 pub mod cloud_create;
 pub mod cloud_lifecycle;
+pub mod cloud_postgres;
 pub mod cloud_services;
 pub mod commandlog;
 pub mod completion;
@@ -38,6 +39,7 @@ pub static FEATURES: &[&Feature] = &[
     &cloud_auth::FEATURE,
     &cloud_create::FEATURE,
     &cloud_lifecycle::FEATURE,
+    &cloud_postgres::FEATURE,
     &cloud_services::FEATURE,
     &commandlog::FEATURE,
     &completion::FEATURE,

@@ -1,0 +1,36 @@
+{
+  "id": "00000000-0000-4000-8000-000000000201",
+  "name": "pg-prod",
+  "state": "running",
+  "provider": "aws",
+  "region": "us-east-1",
+  "size": "c6gd.xlarge",
+  "postgresVersion": "17",
+  "haType": "async",
+  "isPrimary": true,
+  "tags": [
+    {
+      "key": "env",
+      "value": "prod"
+    }
+  ],
+  "createdAt": "2026-05-02T10:00:00Z",
+  "hostname": "pg-prod.us-east-1.aws.example.invalid",
+  "username": "postgres",
+  "storageSize": 100,
+  "ipAccessList": [
+    {
+      "id": "rule-1",
+      "source": "203.0.113.0/24",
+      "portRange": "5432",
+      "description": "Office"
+    },
+    {
+      "id": "rule-2",
+      "source": "198.51.100.7/32",
+      "portRange": "5432..6432",
+      "description": "CI runner"
+    }
+  ],
+  "earliestRestoreTime": "2026-11-05T00:00:00Z"
+}

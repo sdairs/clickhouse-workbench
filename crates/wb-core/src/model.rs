@@ -104,6 +104,9 @@ pub enum Source {
     LocalGlobal,
     CloudServiceList,
     CloudServiceGet,
+    /// `cloud postgres list` / `cloud postgres get` (WB-020).
+    CloudPostgresList,
+    CloudPostgresGet,
     Remote,
 }
 
@@ -154,12 +157,25 @@ pub enum Scope {
         org: String,
         id: String,
     },
+    /// `cloud postgres list --org-id O` (WB-020).
+    CloudPostgresOrg(String),
+    /// `cloud postgres get ID --org-id O` (WB-020).
+    CloudPostgres {
+        org: String,
+        id: String,
+    },
     Remote(Uuid),
 }
 
 impl Scope {
     pub fn is_cloud(&self) -> bool {
-        matches!(self, Self::CloudOrg(_) | Self::CloudService { .. })
+        matches!(
+            self,
+            Self::CloudOrg(_)
+                | Self::CloudService { .. }
+                | Self::CloudPostgresOrg(_)
+                | Self::CloudPostgres { .. }
+        )
     }
 
     pub fn is_local(&self) -> bool {
@@ -183,6 +199,10 @@ impl Scope {
             }
             (Self::CloudOrg(org), TargetId::CloudService { org: o, .. }) => o == org,
             (Self::CloudService { org, id }, TargetId::CloudService { org: o, id: i }) => {
+                o == org && i == id
+            }
+            (Self::CloudPostgresOrg(org), TargetId::CloudPostgres { org: o, .. }) => o == org,
+            (Self::CloudPostgres { org, id }, TargetId::CloudPostgres { org: o, id: i }) => {
                 o == org && i == id
             }
             (Self::Remote(id), TargetId::Remote { id: i }) => i == id,

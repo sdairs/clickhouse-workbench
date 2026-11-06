@@ -1,0 +1,29 @@
+{
+  "id": "00000000-0000-4000-8000-000000000205",
+  "name": "pg-analytics",
+  "state": "creating",
+  "provider": "aws",
+  "region": "us-east-1",
+  "size": "c6gd.xlarge",
+  "postgresVersion": "18",
+  "haType": "none",
+  "isPrimary": true,
+  "tags": [
+    {
+      "key": "team",
+      "value": "data"
+    }
+  ],
+  "createdAt": "2026-11-06T10:00:00Z",
+  "hostname": "pg-analytics.us-east-1.aws.example.invalid",
+  "username": "postgres",
+  "storageSize": 50,
+  "ipAccessList": [
+    {
+      "id": "rule-3",
+      "source": "203.0.113.0/24",
+      "portRange": "5432",
+      "description": "Office"
+    }
+  ]
+}

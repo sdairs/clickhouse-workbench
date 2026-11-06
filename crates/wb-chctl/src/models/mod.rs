@@ -6,6 +6,7 @@
 
 pub mod cloud_auth;
 pub mod cloud_orgs;
+pub mod cloud_postgres;
 pub mod cloud_service_create;
 pub mod cloud_service_ops;
 pub mod cloud_services;
