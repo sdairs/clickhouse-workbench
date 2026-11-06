@@ -11,6 +11,7 @@ pub struct AppState {
     pub env_tags: crate::features::env_tags::State,
     pub inventory: wb_core::Inventory,
     pub jobs: crate::features::jobs::State,
+    pub palette: crate::features::palette::PaletteState,
     pub services: crate::services::Services,
     pub shell: crate::shell::ShellState,
     pub store: crate::persist::Persist,

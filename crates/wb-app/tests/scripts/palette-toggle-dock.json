@@ -1,0 +1,5 @@
+{"events": [
+  {"t": 0.2, "type": "key", "name": "k", "cmd": true, "code": "k"},
+  {"t": 0.4, "type": "type", "text": "tog dock"},
+  {"t": 0.9, "type": "key", "name": "Enter", "code": "enter"}
+]}
