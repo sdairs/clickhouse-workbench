@@ -1,0 +1,108 @@
+{
+  "versions": [
+    {
+      "version": "26.10.1.1023",
+      "default": false
+    },
+    {
+      "version": "26.9.1.1312",
+      "default": true
+    },
+    {
+      "version": "26.9.1.585",
+      "default": false
+    },
+    {
+      "version": "26.9.1.531",
+      "default": false
+    },
+    {
+      "version": "26.9.1.217",
+      "default": false
+    },
+    {
+      "version": "26.8.1.1760",
+      "default": false
+    },
+    {
+      "version": "26.8.1.922",
+      "default": false
+    },
+    {
+      "version": "26.8.1.690",
+      "default": false
+    },
+    {
+      "version": "26.8.1.666",
+      "default": false
+    },
+    {
+      "version": "26.8.1.267",
+      "default": false
+    },
+    {
+      "version": "26.8.1.255",
+      "default": false
+    },
+    {
+      "version": "26.7.1.575",
+      "default": false
+    },
+    {
+      "version": "26.7.1.206",
+      "default": false
+    },
+    {
+      "version": "26.7.1.94",
+      "default": false
+    },
+    {
+      "version": "26.6.1.910",
+      "default": false
+    },
+    {
+      "version": "26.6.1.117",
+      "default": false
+    },
+    {
+      "version": "26.6.1.93",
+      "default": false
+    },
+    {
+      "version": "26.5.1.916",
+      "default": false
+    },
+    {
+      "version": "26.4.1.997",
+      "default": false
+    },
+    {
+      "version": "26.4.1.567",
+      "default": false
+    },
+    {
+      "version": "26.3.11.34",
+      "default": false
+    },
+    {
+      "version": "26.2.20.4",
+      "default": false
+    },
+    {
+      "version": "26.2.16.5",
+      "default": false
+    },
+    {
+      "version": "26.1.13.2",
+      "default": false
+    },
+    {
+      "version": "25.12.10.7",
+      "default": false
+    },
+    {
+      "version": "24.10.4.191",
+      "default": false
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+# Versions (WB-014): offline. `local list --remote` fails with `network_error`; the installed
+# list and the default still read.
+#
+#   WB_FAKE_CHCTL=fixtures/scenarios/versions-remote-error.toml cargo run -p wb-app
+name = "versions-remote-error"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--global", "--json"]
+stdout = "chctl/local-clickhouse-list-global.versions.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+stdout = "chctl/local-clickhouse-list.populated.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.signed-out.json"
+
+[[rule]]
+argv = ["local", "which", "--json"]
+stdout = "chctl/local-which.json"
+
+[[rule]]
+argv = ["local", "list", "--remote", "--json"]
+exit = 1
+stderr = "chctl/errors/network-error.stderr"
+
+[[rule]]
+argv = ["local", "list", "--json"]
+stdout = "chctl/local-list.json"

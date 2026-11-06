@@ -29,7 +29,7 @@ Size: **S** ≤ half a day of agent work, **M** ≤ a day, **L** more (split it 
 | [WB-011](WB-011-projects.md) | Projects: open a directory, recents, `local init` | wb-core, wb-app | S | 006, 007 | todo |
 | [WB-012](WB-012-local-servers-list.md) | Local ClickHouse servers in the sidebar (project and global) | wb-app | M | 003, 006, 011 | todo |
 | [WB-013](WB-013-local-server-lifecycle.md) | Local server start / stop / remove / dotenv | wb-app | M | 010, 012, 022 | todo |
-| [WB-014](WB-014-version-manager.md) | Version manager: installed, available, install, use, remove | wb-app | M | 010 | todo |
+| [WB-014](WB-014-version-manager.md) | Version manager: installed, available, install, use, remove | wb-app | M | 010 | done |
 | [WB-015](WB-015-local-postgres.md) | Local Postgres instances: list and lifecycle | wb-app | S | 012, 013, 022, 048 | todo |
 | [WB-016](WB-016-cloud-auth.md) | Cloud auth: status, OAuth and API-key login, read-only indicator | wb-app | M | 003, 004, 041-A | done |
 | [WB-017](WB-017-cloud-services-list.md) | Cloud orgs and services in the sidebar, service detail | wb-app | M | 006, 016 | todo |

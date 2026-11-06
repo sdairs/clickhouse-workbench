@@ -120,11 +120,14 @@ the page makes the current state visible and stops the common mistakes (removing
 
 ## Files
 
-- `workbench/crates/wb-app/src/features/versions/` (new): `mod.rs`, `page.rs`, `jobs.rs`, `remove.rs`, `scenes.rs`.
+- `workbench/crates/wb-app/src/features/versions/` (new): `mod.rs`, `page.rs`, `jobs.rs`, `remove.rs`, `scenes.rs`,
+  `reads.rs` (the page's reads on the jobs driver), `use_popover.rs`, `tests.rs`; `wb-app/tests/versions.rs` and
+  `tests/scripts/versions-install-ok.json`.
 - `workbench/crates/wb-chctl/src/models/local_versions.rs` (new) + one line in `models/mod.rs`.
 - Fixtures (new, under `fixtures/chctl/`): `local-list-remote.json`, `local-install.json`, `local-use.json`,
   `local-remove.json`, `local-list.after-install.json`, `errors/version-is-default.stderr`,
-  `errors/server-running.version.stderr`, `errors/network-error.stderr`, `errors/version-selection-required.stderr`.
+  `errors/server-running.version.stderr`, `errors/network-error.stderr`, `errors/version-selection-required.stderr`,
+  `local-list.empty.json`, `local-clickhouse-list-global.versions.json`.
 - Scenarios (new): `versions-basic`, `versions-install-ok`, `versions-remove-in-use`, `versions-remove-default`,
   `versions-remote-error`.
 - Registration lines: `features/mod.rs`, `actions.rs`, `scenes.rs`.
@@ -136,3 +139,18 @@ the page makes the current state visible and stops the common mistakes (removing
 - The CHG-06 dependency is why progress is indeterminate. If CHG-06 lands, parse its JSON-lines progress from
   `ChctlRunner::stream_lines` here and in WB-013's install step.
 - `local remove --force` stops servers in every project. The force confirmation must say so in plain words.
+
+## Log
+
+
+- 2026-11-06 — merged. Landed: `local_versions` models, a read-only-captured `local-list-remote.json` and hand-written
+  install/use/remove outputs and refusal envelopes; the Versions tab (default header, Installed table with default
+  badge, "In use by" and Use / Reinstall / Remove, channel rows, install-exact field, Available table, remote-error
+  state with Retry), install/use/remove as WB-010 jobs with a spinner (CHG-06 fallback), the `--no-global` checkbox, a
+  remove dialog driven by chctl's `version_is_default` / `server_running` guards (only its buttons add `--force`),
+  precise toasts, event-driven refresh (no timer), `versions.open` in the palette, five scenarios and seven scenes.
+  No real version was installed or removed. Doc fixes: 03 output-shape rows for `local which/list/install/use/remove`.
+- 2026-11-06 — merge fix: the first post-merge check failed (`opening_reads_the_three_lists_once_and_shows_the_default`,
+  no re-read on focus) because the orchestrator's merge tooling had sorted `FEATURES` ignoring the `crate::` prefix,
+  which moved `services` (it syncs visibility each frame) ahead of `versions`. Restored the convention — feature
+  modules sorted, then `crate::persist`, `crate::services` last — and documented it in `features/mod.rs`.

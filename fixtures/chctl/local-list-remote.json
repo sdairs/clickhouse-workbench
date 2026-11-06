@@ -1,0 +1,64 @@
+{
+  "versions": [
+    {
+      "version": "26.10",
+      "installed": false
+    },
+    {
+      "version": "26.9",
+      "installed": true
+    },
+    {
+      "version": "26.8",
+      "installed": true
+    },
+    {
+      "version": "26.7",
+      "installed": true
+    },
+    {
+      "version": "26.6",
+      "installed": true
+    },
+    {
+      "version": "26.5",
+      "installed": true
+    },
+    {
+      "version": "26.4",
+      "installed": true
+    },
+    {
+      "version": "26.3",
+      "installed": true
+    },
+    {
+      "version": "26.2",
+      "installed": true
+    },
+    {
+      "version": "26.1",
+      "installed": true
+    },
+    {
+      "version": "25.12",
+      "installed": true
+    },
+    {
+      "version": "25.11",
+      "installed": false
+    },
+    {
+      "version": "25.10",
+      "installed": false
+    },
+    {
+      "version": "25.9",
+      "installed": false
+    },
+    {
+      "version": "25.8",
+      "installed": false
+    }
+  ]
+}

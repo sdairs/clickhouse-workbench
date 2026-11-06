@@ -46,6 +46,7 @@ pub static ACTIONS: &[&Action] = &[
     &shell::TOGGLE_DOCK,
     &shell::TOGGLE_INSPECTOR,
     &shell::TOGGLE_SIDEBAR,
+    &crate::features::versions::OPEN,
 ];
 
 #[rustfmt::skip]

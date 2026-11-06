@@ -6,6 +6,8 @@
 //! `FEATURES`, each kept sorted by name. Its `Feature` literal ends with `..Feature::NONE`.
 //! The shell asks features in this order (dock items, `on_key`, the first `Some` inspector);
 //! sidebar sections sort by their own `SidebarSpec::order`.
+//! `FEATURES` lists the feature modules sorted, then the app-level `crate::` features (`persist`, then `services`)
+//! last: `services` polls last, after every feature has read this frame's state (it syncs visibility and ticks).
 
 use crate::feature::Feature;
 
@@ -16,6 +18,7 @@ pub mod jobs;
 pub mod palette;
 pub mod query;
 pub mod terminal;
+pub mod versions;
 
 #[rustfmt::skip]
 pub static FEATURES: &[&Feature] = &[
@@ -24,8 +27,9 @@ pub static FEATURES: &[&Feature] = &[
     &env_tags::FEATURE,
     &jobs::FEATURE,
     &palette::FEATURE,
-    &crate::persist::FEATURE,
     &query::FEATURE,
-    &crate::services::FEATURE,
     &terminal::FEATURE,
+    &versions::FEATURE,
+    &crate::persist::FEATURE,
+    &crate::services::FEATURE,
 ];

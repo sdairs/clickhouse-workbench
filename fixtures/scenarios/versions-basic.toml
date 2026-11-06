@@ -1,0 +1,64 @@
+# Versions (WB-014): the `/fixture/acme` stand-in project runs `default` on 26.9.1.1312 (the
+# default version) and `/fixture/shop` runs `dev` on 26.8.1.1760; 25 builds are installed and
+# 15 minors are downloadable. Install, use and remove all succeed.
+#
+#   WB_FAKE_CHCTL=fixtures/scenarios/versions-basic.toml cargo run -p wb-app
+#
+# Flag `none-installed`: nothing is installed and there is no default (the empty state).
+name = "versions-basic"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--global", "--json"]
+stdout = "chctl/local-clickhouse-list-global.versions.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+stdout = "chctl/local-clickhouse-list.populated.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.signed-out.json"
+
+[[rule]]
+argv = ["local", "which", "--json"]
+when = "none-installed"
+exit = 1
+stderr = "chctl/errors/version-selection-required.stderr"
+
+[[rule]]
+argv = ["local", "which", "--json"]
+stdout = "chctl/local-which.json"
+
+[[rule]]
+argv = ["local", "list", "--remote", "--json"]
+stdout = "chctl/local-list-remote.json"
+
+[[rule]]
+argv = ["local", "list", "--json"]
+when = "none-installed"
+stdout = "chctl/local-list.empty.json"
+
+[[rule]]
+argv = ["local", "list", "--json"]
+stdout = "chctl/local-list.json"
+
+[[rule]]
+argv = ["local", "install", "**"]
+stdout = "chctl/local-install.json"
+
+[[rule]]
+argv = ["local", "use", "**"]
+stdout = "chctl/local-use.json"
+
+[[rule]]
+argv = ["local", "remove", "**"]
+stdout = "chctl/local-remove.json"

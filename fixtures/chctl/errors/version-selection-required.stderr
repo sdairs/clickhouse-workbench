@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "version_selection_required",
+    "message": "No default version set. Run: clickhousectl local use <version>",
+    "command": "clickhousectl local list"
+  }
+}

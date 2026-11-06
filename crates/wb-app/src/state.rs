@@ -19,4 +19,5 @@ pub struct AppState {
     pub store: crate::persist::Persist,
     pub terminal: crate::features::terminal::State,
     pub toasts: crate::features::jobs::Toasts,
+    pub versions: crate::features::versions::State,
 }
