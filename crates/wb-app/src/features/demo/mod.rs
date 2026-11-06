@@ -182,10 +182,7 @@ fn dock_view(_: &AppState, _: &str, _: &mut Cx<AppState>, cx: &mut ViewCtx<'_>) 
             "$ clickhousectl local clickhouse list --json",
             k.c.text_muted,
         ))
-        .child(line(
-            "> 3 servers: local-dev, prod-eu, staging",
-            k.c.text_base,
-        ))
+        .child(line("> 1 server: local-dev (running)", k.c.text_base))
 }
 
 fn sections(s: &AppState, cx: &mut ViewCtx<'_>) -> Vec<SidebarSection> {
@@ -259,23 +256,46 @@ fn inspector(_: &AppState, sel: &Selection, cx: &mut ViewCtx<'_>) -> Option<Insp
     if let Some(tag) = tag {
         env = env.child(theme::tag_badge(th, tag, tag.key()));
     }
+    let cloud = is_cloud(name);
     let body = col()
         .key("demo/inspector")
         .gap(12.0)
         .child(field(
             "Kind",
-            text("ClickHouse · local")
-                .font(k.ty.ui)
-                .color(k.c.text_base),
+            text(if cloud {
+                "ClickHouse Cloud"
+            } else {
+                "ClickHouse · local"
+            })
+            .font(k.ty.ui)
+            .color(k.c.text_base),
         ))
         .child(field("Status", status))
         .child(field("Environment", env));
     Some(Inspector {
         title: name.to_owned(),
         body,
-        commands: vec![
-            "clickhousectl local clickhouse list --json".to_owned(),
-            format!("clickhousectl local clickhouse start {name}"),
-        ],
+        commands: commands(name),
     })
+}
+
+/// The demo rows that stand for Cloud services (the rest are local servers).
+fn is_cloud(id: &str) -> bool {
+    matches!(id, "prod-eu" | "staging")
+}
+
+/// The commands behind a demo row, agreeing with its kind and status: a Cloud service is read
+/// with `cloud service get`, a running local server is offered `stop`.
+fn commands(id: &str) -> Vec<String> {
+    if is_cloud(id) {
+        vec![
+            "clickhousectl cloud service list --json".to_owned(),
+            format!("clickhousectl cloud service get --name {id} --json"),
+        ]
+    } else {
+        vec![
+            "clickhousectl local clickhouse list --json".to_owned(),
+            format!("clickhousectl local clickhouse stop {id}"),
+        ]
+    }
 }

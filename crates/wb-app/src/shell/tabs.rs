@@ -12,7 +12,7 @@ use crate::state::AppState;
 use crate::theme;
 
 /// The strip's height (points).
-const STRIP_H: f32 = 36.0;
+const STRIP_H: f32 = super::PANE_HEADER_H;
 /// Points between tabs, which a drag counts with the tab's width as one step.
 const TAB_GAP: f32 = 2.0;
 
@@ -80,18 +80,17 @@ fn empty(vcx: &ViewCtx<'_>) -> El {
                 .color(k.c.text_muted),
         )
         .child(Keybind::new(&["⌘", "K"]).build(k));
+    // The strip's band stays empty, so the state centres below it as the side panes' do.
     col()
-        .key("shell/main/empty")
         .w_full()
         .h_full()
-        .center()
-        .gap(8.0)
-        .child(
-            text("Nothing open")
-                .font(k.ty.body_medium)
-                .color(k.c.text_strong),
-        )
-        .child(hint)
+        .pt(super::PANE_HEADER_H)
+        .child(super::empty_state(
+            k,
+            "shell/main/empty",
+            "Nothing open",
+            hint,
+        ))
 }
 
 /// The tab strip: a sideways-scrolling row of tabs (`shell/tabs`).

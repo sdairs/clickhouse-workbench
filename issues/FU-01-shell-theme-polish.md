@@ -42,4 +42,5 @@ Nits (do them if cheap):
 
 ## Files
 
-`wb-app/src/scenes/theme_gallery.rs`, `wb-app/src/shell/{mod,inspector,dock,toolbar}.rs`, demo inspector data.
+`wb-app/src/scenes/theme_gallery.rs`, `wb-app/src/shell/{mod,inspector,dock,toolbar,tabs}.rs` (`tabs.rs` holds the main
+pane's empty state), demo inspector data (`features/demo/mod.rs`, and its copy assertion in `shell/tests.rs`).

@@ -167,6 +167,16 @@ fn input_row(th: &Theme) -> El {
 fn mono_block(th: &Theme) -> El {
     let k = th.kit;
     let line = |s: &str, c| text(s).font(k.ty.mono).color(c);
+    // The table's lines sit flush (no gap), so its rules join from row to row.
+    let table = [
+        "┌─────────────────────┬─────────┐",
+        "│ h                   │ count() │",
+        "├─────────────────────┼─────────┤",
+        "│ 2026-11-06 00:00:00 │   51204 │",
+        "└─────────────────────┴─────────┘",
+    ]
+    .into_iter()
+    .fold(col(), |c, l| c.child(line(l, k.c.text_base)));
     col()
         .gap(2.0)
         .padding(12.0)
@@ -178,17 +188,11 @@ fn mono_block(th: &Theme) -> El {
             k.c.text_base,
         ))
         .child(line(
-            "$ clickhousectl local server list --json",
+            "$ clickhousectl local clickhouse list --json",
             k.c.text_muted,
         ))
-        .child(line(
-            "┌─h───────────────────┬─count()─┐  0123456789  -> != <=",
-            k.c.text_base,
-        ))
-        .child(line(
-            "│ 2026-11-06 00:00:00 │   51204 │  ░▒▓█ ╞═╡ ╰─",
-            k.c.text_base,
-        ))
+        .child(line("0123456789  -> != <=  ░▒▓█ ╞═╡ ╰─", k.c.text_base))
+        .child(table.mt(4.0))
 }
 
 /// Sidebar-like rows: one selected (the yellow-tinted active row), with status and env.

@@ -260,7 +260,7 @@ fn copying_an_inspector_command_writes_the_clipboard() {
     assert!(
         copied
             .as_deref()
-            .is_some_and(|c| c.contains("clickhousectl local clickhouse start prod-eu")),
+            .is_some_and(|c| c.contains("clickhousectl cloud service get --name prod-eu --json")),
         "copied {copied:?}"
     );
 }
