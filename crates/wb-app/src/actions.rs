@@ -14,6 +14,9 @@ use crate::shell::actions as shell;
 
 #[rustfmt::skip]
 pub static ACTIONS: &[&Action] = &[
+    &crate::features::bridge::CONTEXT_FILE,
+    &crate::features::bridge::SETTINGS,
+    &crate::features::bridge::UNDO,
     &crate::features::cloud_auth::AUTH_STATUS,
     &crate::features::cloud_services::OPEN_SERVICE,
     &crate::features::cloud_auth::SIGN_IN,

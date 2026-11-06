@@ -44,13 +44,13 @@ hello and then copies stdin→socket and socket→stdout byte for byte. If the a
 MCP server. Shipped next to the app binary (`Contents/MacOS/wb-bridge-stdio`, WB-050); in dev, `target/<profile>/`.
 
 **MCP server.** Implements `initialize` (protocol version negotiation: offer the newest the SDK supports, accept
-`2025-06-18`, `2025-03-26`, `2024-11-05`), `tools/list`, `tools/call`, `ping`; capabilities `{ "tools": {} }`;
+`2025-11-25` (newest), `2025-06-18`, `2025-03-26`, `2024-11-05`), `tools/list`, `tools/call`, `ping`; capabilities `{ "tools": {} }`;
 `serverInfo { name: "clickhouse-workbench", version }`; `instructions`: three sentences saying these tools read the
 workbench's view and drive its UI, that infrastructure changes are made with `clickhousectl` (whose commands the
 tools quote), and that results are summaries. Use the `rmcp` crate if it can serve over an arbitrary
 `AsyncRead + AsyncWrite` pair at the pinned version; otherwise a hand-written ~300-line JSON-RPC loop (tools only).
 Every tool returns `structuredContent` (the JSON below) and the same JSON as one `text` content block; responses
-are capped at 64 KiB (lists truncate and set `"truncated": true`). Tool errors are `isError: true` results with
+are capped at 64 KiB (long strings such as SQL and lists truncate and set `"truncated": true`). Tool errors are `isError: true` results with
 `{"code": "...", "message": "..."}`; codes: `not_found`, `target_unreachable`, `target_idle` (never wakes a Cloud
 service), `not_available` (feature not built yet), `denied` (policy), `invalid_argument`, `rate_limited`.
 
@@ -86,7 +86,9 @@ is unambiguous, and say which key they resolved it to.
 ```rust
 pub struct BridgeServer; impl BridgeServer {
     pub async fn start(path: PathBuf, snap: watch::Receiver<Arc<ContextSnapshot>>, provider: Arc<dyn ContextProvider>,
-                       actions: mpsc::Sender<(SessionId, BridgeAction)>, sessions: SessionTokens) -> io::Result<Self>; }
+                       actions: mpsc::Sender<ActionRequest>, sessions: SessionTokens) -> Result<Self, StartError>; }
+/* ActionRequest { session, label, action: BridgeAction, reply: oneshot::Sender<Result<ActionReply, ToolError>> }:
+   action tools answer `{ "tab": id }`, which only the UI thread knows. StartError::Owned = another instance. */
 pub struct SessionTokens; impl SessionTokens { pub fn mint(&self, s: SessionId) -> Token; pub fn revoke(&self, s: SessionId); }
 pub struct ContextSnapshot { pub app_version: String, pub project: Option<PathBuf>, pub active_target: Option<TargetSummary>,
     pub selection: Selection /* Target | Table{target,db,table} | GraphNode | ActivityEvent | None */,
@@ -127,7 +129,7 @@ Tools (input schemas; all `"additionalProperties": false`):
 
 Settings section (key `bridge/settings`): status (`bridge/status`: listening / owned by another instance / error),
 socket path, connected sessions (`bridge/session/<id>`) with last call time and call count. Session inspector
-toggle `bridge/prod-rows/<session-id>`. Toasts for actions (`bridge/toast`). Scenes: `bridge-settings-listening`,
+toggle `bridge/prod-rows/<session-id>`. Toasts for actions (`toast/bridge-<n>`, toast keys never hold `/`). Scenes: `bridge-settings-listening`,
 `bridge-settings-conflict`, `bridge-action-toast`.
 
 ## Acceptance criteria
@@ -171,3 +173,19 @@ pipes.
 - Socket path length: macOS `sun_path` is 104 bytes; `$HOME` paths are well under, but fail clearly if not.
 - MCP spec: modelcontextprotocol.io (stdio transport = newline-delimited JSON-RPC). Re-check the current protocol
   version and `rmcp` API when building.
+
+## Log
+
+
+- 2026-11-06 — merged. Landed: wb-bridge — socket at `WB_HOME/bridge.sock` (0700 dir, 0600 socket, peer-uid check,
+  2 s hello), per-session 32-byte tokens (constant-time compare, revoke, prod-rows toggle, 10-per-10 s action limit),
+  hand-written MCP JSON-RPC (2025-11-25 down to 2024-11-05), 12 tools with schema-checked args, `policy.rs` (SQL secret
+  redaction plus WB-048's Redactor, prod rows denied unless toggled, never wakes an idle target, 64 KiB / 8 KiB caps
+  that also cut long strings), the context file, and the std-only `wb-bridge-stdio` shim tested by a scripted MCP
+  client; wb-app `features/bridge` — server on the worker runtime, throttled snapshot publisher, action drain
+  (open_query_tab never runs SQL, focus_target, show_diff, Undo toast), the Settings tab, 3 actions, 7 scenes. Doc
+  drift: the shim is `wb-bridge-stdio`, not `chwb mcp` (01-architecture and the catalogue title updated);
+  `BridgeServer::start` takes an `mpsc::Sender<ActionRequest>`; toast key `toast/bridge-<n>`. Verifier round 1 (string-
+  heavy payloads broke the cap; now redact before cap) fixed; passed round 2.
+  Merge-time fix (orchestrator): WB-042 merged first and made `terminal::State.view` an accessor (one view per tab), so
+  the bridge scene and tests now use `terminal.view()` / `view_mut()`.
