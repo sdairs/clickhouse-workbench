@@ -88,22 +88,27 @@ at 120 Hz, numbers must line up, and NULL must never look like an empty string.
 None of its own. Reads `wb_query::result::{ResultSet, CellRef, Schema}` and `QueryEvent`s routed by WB-025.
 
 ```rust
-// wb-app/src/features/results/mod.rs
-pub struct ResultsState { pub entries: Vec<ResultEntry>, pub active: usize, pub pane: PaneId }
-pub struct ResultEntry { pub stmt_index: usize, pub sql_range: Range<usize>, pub sql: Arc<str> /* as executed */,
-    pub query_id: Option<String>, pub kind: StatementKind,
-    pub state: EntryState, pub table: rune_kit::TableState, pub perm: Option<Arc<[u32]>>,
-    pub cursor_col: usize, pub expanded: Option<(usize, usize)>, pub group_digits: HashSet<usize> }
-pub enum EntryState { Running, Rows(ResultSet), Raw(String), Done(Summary), Failed(QueryError), Cancelled }
-pub struct GridSource<'a> { pub rows: &'a ResultSet, pub perm: Option<&'a [u32]> }
-/// Reusable grid for WB-033: builds the Table and its popovers for a ResultEntry found by `get`.
-pub fn grid(get: fn(&AppState) -> &ResultEntry, get_mut: fn(&mut AppState) -> &mut ResultEntry,
-            opts: GridOptions, s: &AppState, cx: &mut ViewCtx) -> rune::El;
+// wb-app/src/features/results/mod.rs (as landed; WB-025's run pipeline fills the WB-025 fields)
+pub struct ResultsState { pub entries: Vec<ResultEntry>, pub active: usize }
+pub struct ResultEntry { pub sql: Arc<str> /* as executed */, pub kind: StatementKind,
+    pub range: Option<Range<usize>>, pub query_id: Option<String>,
+    pub rows: ResultSet, pub bytes: Vec<u8> /* own FORMAT */, pub state: EntryState /* WB-025: Queued | Running | Done(RunOutcome) */,
+    pub error: Option<QueryError>, pub progress: Option<Progress>, pub elapsed: Duration, /* … */
+    pub table: rune_kit::TableState, pub perm: Option<Arc<[u32]>>, pub cursor_col: usize,
+    pub expanded: Option<(usize, usize)>, pub group_digits: HashSet<usize>,
+    pub pane: Option<&'static str> /* picked sub-tab; None follows the entry */, /* … */ }
+// "Rows" = `has_rows()` (a schema arrived), "Raw" = non-empty `bytes`, "Failed" = `is_error()`.
+/// Where a grid finds its entry: `results::ActiveEntry` (the active query tab), or WB-033's page.
+/// Rune's `Table` takes `fn` pointers, so the source is a type, not a pair of closures.
+pub trait EntrySource: 'static { fn get(s: &AppState) -> Option<&ResultEntry>;
+    fn get_mut(s: &mut AppState) -> Option<&mut ResultEntry>; }
+/// Reusable grid for WB-033: builds the Table and its popovers for `E`'s entry.
+pub fn grid<E: EntrySource>(opts: GridOptions, s: &AppState, vcx: &mut ViewCtx) -> rune::El;
 pub struct GridOptions { /// None = client-side sort of loaded rows (default); Some = the caller sorts on the server.
     pub on_sort: Option<fn(&mut AppState, &str, rune_kit::SortDir, &mut rune::Tx)>, pub row_numbers_from: u64 }
 pub fn render_cell(cell: CellRef<'_>, ty: &ChType) -> CellText; // text, align, style; unit-tested
 pub fn to_tsv(rs: &ResultSet, rows: impl Iterator<Item = usize>, header: bool) -> String;
-pub static PANES: &[&PaneSpec];   // registration point: chart, explain, stats
+pub static PANES: &[&PaneSpec];   // registration point: chart, stats, explain
 pub struct PaneSpec { pub id: &'static str, pub title: &'static str,
     pub view: fn(&AppState, TabId, &mut ViewCtx) -> rune::El, pub available: fn(&ResultEntry) -> bool }
 ```
@@ -161,7 +166,23 @@ progress line (WB-027), editing cells.
   `Table::{cell, on_sort, on_select, on_open, zebra, name}`. `get`/`len`/`row_id` are `fn` pointers, so they
   navigate `AppState` to the active entry rather than capture it. Check Rune for header customisation (type
   under the name) and cell-level selection; neither is in the API today.
+- Rune's header is a plain text title (no element, no menu): the type sits after the name in the title
+  (`count()  UInt64`), the sort spinner sits in the sub-tab bar (`results/sort-spinner`), and the digit-grouping
+  toggle is in the cell context menu ("Group digits") rather than a header menu.
 - Digit grouping defaults off: grouping ids and years looks wrong; the 02-ux wireframe's `51 204` is a toggle
   turned on, not a default.
 - `features/results/panes.rs` is a registration point owned by this issue ([06-swarm-playbook.md](../design/06-swarm-playbook.md));
   WB-031 and WB-032 add one line each.
+
+## Log
+
+
+- 2026-11-06 — merged. Landed: the results feature (`features/results/`) — entry strip (⌥⌘←/→), Results/Messages
+  sub-tabs, typed cells through `render_cell` (NULL italic and faint), worker sort that keeps the selection, cell cursor,
+  Map/JSON expand popover, TSV copy with and without header, row-cap notice, raw FORMAT output, empty and loading
+  states, the empty `PANES` registration point (chart, stats, explain), 8 scenes, 5 actions. `ResultEntry`/`ResultsState`
+  moved from `query/state.rs` (re-exported there). Perf: p95 1.43 ms over 100k rows (budget 8 ms). Data section
+  rewritten to the landed types (EntryState plus grid fields, `EntrySource` trait, `pane` on the entry); Rune's table
+  header is plain text, so the column type is in the title and "Group digits" is in the cell menu. Verifier passed
+  round 1. Known: `results-types` at 1280×800 shows only 3 of 30 columns (the golden test covers the rest); Export and
+  "Change limit" wait for WB-032 and settings.

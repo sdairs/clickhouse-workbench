@@ -7,15 +7,13 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, SystemTime};
 
 use rune::TextEdit;
 use rune_kit::ComboboxState;
 use rune_kit::shell::PaneState;
 use wb_core::{Status, Target, TargetId};
-use wb_query::error::{QueryError, ResolveError};
-use wb_query::progress::Progress;
-use wb_query::result::ResultSet;
+use wb_query::error::ResolveError;
 use wb_query::session::Session;
 use wb_query::split::StatementKind;
 use wb_query::transport::{Resolved, Route};
@@ -82,54 +80,8 @@ pub enum EntryState {
     Done(RunOutcome),
 }
 
-/// One statement's result in the tab (WB-026 draws these as result tabs; this issue keeps a
-/// summary list until it lands).
-#[derive(Debug)]
-pub struct ResultEntry {
-    pub sql: Arc<str>,
-    pub kind: StatementKind,
-    /// Its range in the buffer; `None` once an edit changed its text.
-    pub range: Option<Range<usize>>,
-    pub query_id: Option<String>,
-    pub rows: ResultSet,
-    /// Raw bytes of a statement with its own `FORMAT`.
-    pub bytes: Vec<u8>,
-    pub state: EntryState,
-    pub error: Option<QueryError>,
-    pub progress: Option<Progress>,
-    pub started: Option<Instant>,
-    pub elapsed: Duration,
-}
-
-impl ResultEntry {
-    pub fn new(sql: Arc<str>, kind: StatementKind, range: Range<usize>) -> Self {
-        ResultEntry {
-            sql,
-            kind,
-            range: Some(range),
-            query_id: None,
-            rows: ResultSet::default(),
-            bytes: Vec::new(),
-            state: EntryState::Queued,
-            error: None,
-            progress: None,
-            started: None,
-            elapsed: Duration::ZERO,
-        }
-    }
-
-    pub fn is_error(&self) -> bool {
-        self.state == EntryState::Done(RunOutcome::Error)
-    }
-}
-
-/// The tab's results area (a placeholder for WB-026's `ResultsState`).
-#[derive(Debug, Default)]
-pub struct ResultsState {
-    pub entries: Vec<ResultEntry>,
-    /// The selected entry.
-    pub active: usize,
-}
+/// A statement's result and the tab's results area are WB-026's.
+pub use crate::features::results::{ResultEntry, ResultsState};
 
 /// A run in flight on one tab.
 pub struct RunState {

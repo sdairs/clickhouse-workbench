@@ -48,7 +48,7 @@ Size: **S** ≤ half a day of agent work, **M** ≤ a day, **L** more (split it 
 | [WB-024-b](WB-024-query-transport.md) | `HttpDirect`, connection resolver, sessions, `FakeClickHouse`, HTTP fixtures | wb-query | M | 024-a, 006, 048 | done |
 | [WB-024-c](WB-024-query-transport.md) | `ChctlQueryApi` | wb-query | S | 024-a, 004, 005, 006 | done |
 | [WB-025](WB-025-sql-editor.md) | SQL editor tabs: highlight, run under cursor / selection / all | wb-app | M | 003, 024-a, 024-c | done |
-| [WB-026](WB-026-results-grid.md) | Results grid: typed cells, virtualized, copy, multiple result sets | wb-app | M | 024-a, 025 | todo |
+| [WB-026](WB-026-results-grid.md) | Results grid: typed cells, virtualized, copy, multiple result sets | wb-app | M | 024-a, 025 | done |
 | [WB-027](WB-027-query-progress-cancel.md) | Live progress, stats line and cancel | wb-query, wb-app | M | 024-b, 026 | todo |
 | [WB-028](WB-028-query-history-saved.md) | Query history and Cloud saved queries | wb-core, wb-app | S | 007, 025 | todo |
 | [WB-029](WB-029-schema-browser.md) | Schema browser tree with sizes and DDL | wb-query, wb-app | M | 024-b | done |

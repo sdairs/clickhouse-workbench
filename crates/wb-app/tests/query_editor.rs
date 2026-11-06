@@ -69,5 +69,5 @@ fn a_stopped_local_target_offers_start_instead_of_run() {
 fn the_error_scene_shows_the_mark() {
     let rows = all("query-error-mark");
     assert!(keyed(&rows, "query/error-mark").is_some());
-    assert!(keyed(&rows, "query/result/1").is_some());
+    assert!(keyed(&rows, "results/entry/1").is_some());
 }

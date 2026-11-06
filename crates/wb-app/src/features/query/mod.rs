@@ -2,15 +2,14 @@
 //! ClickHouse-highlighted editor, run statement-under-caret / selection / all on WB-024's
 //! transports (installed by `conn::wire`: `HttpDirect`, or the Query API for a Cloud service
 //! without a password), `.sql` open and save, unsaved state, and the error position marked in
-//! the editor. Runs spawn on Services' runtime and wake the UI through its waker. Results show
-//! as a summary list until WB-026's grid; the finished-run log (`QueryFeatureState::finished`)
-//! is what history, schema and activity read.
+//! the editor. Runs spawn on Services' runtime and wake the UI through its waker. Results are
+//! WB-026's (`features/results/`); the finished-run log (`QueryFeatureState::finished`) is what
+//! history, schema and activity read.
 //!
 //! Keys: `query/tab/<id>`, `query/header`, `query/target` (+ `query/target-chip`,
 //! `query/target-name`), `query/database`, `query/route`, `query/run`, `query/run-all`,
 //! `query/fix`, `query/not-ready`, `query/editor` (field `query/editor-input`),
-//! `query/status-bar`, `query/error-mark`, `query/results`, `query/result/<i>`,
-//! `query/enable-query-api`, `query/enable-dialog`, `query/overwrite-dialog`.
+//! `query/status-bar`, `query/error-mark`, `query/enable-query-api` (on the results' Messages), `query/enable-dialog`, `query/overwrite-dialog`.
 
 pub mod conn;
 pub mod editor;
@@ -25,12 +24,10 @@ pub mod target_chip;
 #[cfg(test)]
 mod tests;
 
-use rune::{Cx, El, Tx, col, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Dialog};
+use rune::{Cx, El, Tx, col, row};
+use rune_kit::{Button, ButtonVariant, Dialog};
 use serde_json::{Value, json};
 use wb_core::{Engine, Location, Status, TargetId};
-use wb_query::error::QueryError;
-use wb_query::result::CellRef;
 
 use crate::action::Action;
 use crate::feature::{CloseVerdict, Feature, TabSpec, TabTitle, ViewCtx};
@@ -40,7 +37,7 @@ use crate::shell::TabId;
 use crate::state::AppState;
 
 pub use state::QueryFeatureState;
-use state::{EnableApi, EntryState, PERSIST_LIMIT, PlannedStatement, RunMode, RunOutcome};
+use state::{EnableApi, PERSIST_LIMIT, PlannedStatement, RunMode};
 
 /// The tab kind.
 pub const KIND: &str = "query";
@@ -272,211 +269,13 @@ fn prod_frame(_s: &AppState, _id: TabId, _vcx: &mut ViewCtx<'_>) -> Option<El> {
     None
 }
 
-/// A short text form of a cell (WB-026 formats properly).
-fn cell_text(c: CellRef<'_>) -> String {
-    match c {
-        CellRef::Null => "NULL".into(),
-        CellRef::Bool(b) => b.to_string(),
-        CellRef::Int(i) => i.to_string(),
-        CellRef::UInt(u) => u.to_string(),
-        CellRef::Float(f) => f.to_string(),
-        CellRef::Decimal { mantissa, scale } => {
-            let p = 10i128.pow(u32::from(scale));
-            if scale == 0 {
-                mantissa.to_string()
-            } else {
-                let sign = if mantissa < 0 { "-" } else { "" };
-                let m = mantissa.unsigned_abs();
-                let p = p.unsigned_abs();
-                format!("{sign}{}.{:0w$}", m / p, m % p, w = usize::from(scale))
-            }
-        }
-        CellRef::Big(t)
-        | CellRef::BigDecimal(t)
-        | CellRef::Text(t)
-        | CellRef::Temporal(t)
-        | CellRef::Uuid(t)
-        | CellRef::Ip(t)
-        | CellRef::Enum(t)
-        | CellRef::Json(t) => t.to_owned(),
-    }
-}
-
-fn plural(n: usize, one: &str) -> String {
-    if n == 1 {
-        format!("1 {one}")
-    } else {
-        format!("{n} {one}s")
-    }
-}
-
-/// The results area: one summary row per statement, with a short preview (WB-026 replaces it
-/// with the grid and the Messages tab).
+/// The results area: WB-026's entries, sub-tabs and grid.
 fn results(s: &AppState, id: TabId, vcx: &mut ViewCtx<'_>) -> El {
-    let k = vcx.th.kit;
-    let tab = &s.query.tabs[&id];
-    let mut list = col()
-        .key("query/results")
-        .w_full()
-        .min_h(120.0)
-        .max_h(320.0)
-        .padding(10.0)
-        .gap(6.0)
-        .fill(k.c.page)
-        .scroll(rune::ScrollSpec {
-            stick_bottom: false,
-        });
-    if tab.results.entries.is_empty() {
-        return list.child(
-            text("Results appear here. ⌘↩ runs the statement under the caret, ⇧⌘↩ runs them all.")
-                .key("query/results-empty")
-                .font(k.ty.small)
-                .color(k.c.text_faint),
-        );
-    }
-    for (i, e) in tab.results.entries.iter().enumerate() {
-        let first_line = e.sql.lines().next().unwrap_or_default();
-        let secs = format!("{:.3} s", e.elapsed.as_secs_f64());
-        let (glyph, color, summary) = match e.state {
-            EntryState::Queued => ("·", k.c.text_faint, "queued".to_owned()),
-            EntryState::Running => ("◐", k.c.warning.fg, "running".to_owned()),
-            EntryState::Done(RunOutcome::Ok | RunOutcome::Capped) => {
-                let rows = if !e.rows.schema().columns.is_empty() {
-                    let mut r = plural(e.rows.len(), "row");
-                    if e.rows.is_capped() {
-                        r.push_str(" (capped)");
-                    }
-                    r
-                } else if !e.bytes.is_empty() {
-                    format!("{} bytes", e.bytes.len())
-                } else {
-                    "done".to_owned()
-                };
-                ("✓", k.c.success.fg, format!("{rows} · {secs}"))
-            }
-            EntryState::Done(RunOutcome::Error) => {
-                let msg = match &e.error {
-                    Some(QueryError::Server(se)) => format!(
-                        "Code {}{}: {}",
-                        se.code,
-                        se.name
-                            .as_ref()
-                            .map(|n| format!(" {n}"))
-                            .unwrap_or_default(),
-                        se.message
-                    ),
-                    Some(err) => err.to_string(),
-                    None => "failed".to_owned(),
-                };
-                ("✕", k.c.danger.fg, msg)
-            }
-            EntryState::Done(RunOutcome::Cancelled) => ("○", k.c.text_muted, "cancelled".into()),
-            EntryState::Done(RunOutcome::Abandoned) => ("○", k.c.text_muted, "abandoned".into()),
-        };
-        let mut head = row()
-            .gap(8.0)
-            .center_y()
-            .child(text(glyph).font(k.ty.small_medium).color(color).w(14.0))
-            .child(
-                col()
-                    .grow(1.0)
-                    .shrink()
-                    .gap(2.0)
-                    .child(
-                        text(summary)
-                            .key(format!("query/result/{i}/summary"))
-                            .font(k.ty.small_medium)
-                            .color(if e.is_error() {
-                                k.c.danger.fg
-                            } else {
-                                k.c.text_base
-                            })
-                            .wrap(),
-                    )
-                    .child(
-                        text(first_line.to_owned())
-                            .font(k.ty.mono)
-                            .color(k.c.text_faint),
-                    ),
-            );
-        if e.is_error()
-            && let Some(err) = &e.error
-            && wb_query::chctl::refused_auto_enable(err)
-        {
-            head = head.child(
-                Button::new("Enable Query API…")
-                    .control_size(ControlSize::Small)
-                    .variant(ButtonVariant::Warning)
-                    .on_press(move |s: &mut AppState| ask_enable_api(s, id))
-                    .build(k)
-                    .key("query/enable-query-api"),
-            );
-        }
-        let mut entry = col()
-            .key(format!("query/result/{i}"))
-            .w_full()
-            .gap(4.0)
-            .padding(8.0)
-            .radius(k.radius.md)
-            .fill(if e.is_error() {
-                k.c.danger.bg
-            } else {
-                k.c.layer_01
-            })
-            .child(head);
-        if e.is_error() && tab.error_mark.is_some() {
-            let mark = tab.error_mark.clone();
-            entry = entry.on_press(move |s: &mut AppState| {
-                if let (Some(m), Some(t)) = (mark.clone(), s.query.tabs.get_mut(&id)) {
-                    t.edit.set_selection(m.start, m.end);
-                    t.edit.focused = true;
-                }
-            });
-        }
-        let cols = e.rows.schema().columns.len();
-        if cols > 0 && !e.rows.is_empty() {
-            let mut lines: Vec<Vec<String>> = vec![
-                e.rows
-                    .schema()
-                    .columns
-                    .iter()
-                    .map(|c| c.name.clone())
-                    .collect(),
-            ];
-            for r in 0..e.rows.len().min(5) {
-                lines.push((0..cols).map(|c| cell_text(e.rows.cell(r, c))).collect());
-            }
-            let widths: Vec<usize> = (0..cols)
-                .map(|c| {
-                    lines
-                        .iter()
-                        .map(|l| l[c].chars().count())
-                        .max()
-                        .unwrap_or(0)
-                })
-                .collect();
-            let mut preview = col().gap(1.0);
-            for (n, l) in lines.iter().enumerate() {
-                let cells: Vec<String> = l
-                    .iter()
-                    .zip(&widths)
-                    .map(|(v, w)| format!("{v:<w$}"))
-                    .collect();
-                let ink = if n == 0 {
-                    k.c.text_muted
-                } else {
-                    k.c.text_base
-                };
-                preview = preview.child(text(cells.join("  ")).font(k.ty.mono).color(ink));
-            }
-            entry = entry.child(preview);
-        }
-        list = list.child(entry);
-    }
-    list
+    crate::features::results::view(s, id, vcx)
 }
 
-fn ask_enable_api(s: &mut AppState, id: TabId) {
+/// "Enable Query API…" (on the Messages sub-tab of a refused statement): asks first.
+pub(crate) fn ask_enable_api(s: &mut AppState, id: TabId) {
     let Some(target) = s.query.tabs.get(&id).and_then(|t| t.target.clone()) else {
         return;
     };
