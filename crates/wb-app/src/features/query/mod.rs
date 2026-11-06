@@ -9,8 +9,10 @@
 //! Keys: `query/tab/<id>`, `query/header`, `query/target` (+ `query/target-chip`,
 //! `query/target-name`), `query/database`, `query/route`, `query/run`, `query/run-all`,
 //! `query/fix`, `query/not-ready`, `query/editor` (field `query/editor-input`),
-//! `query/status-bar`, `query/error-mark`, `query/enable-query-api` (on the results' Messages), `query/enable-dialog`, `query/overwrite-dialog`.
+//! `query/status-bar`, `query/error-mark`, WB-027's status line and cancel (`status.rs`, `status_view.rs`,
+//! `cancel.rs`), `query/enable-query-api` (on the results' Messages), `query/enable-dialog`, `query/overwrite-dialog`.
 
+pub mod cancel;
 pub mod conn;
 pub mod editor;
 pub mod files;
@@ -20,6 +22,11 @@ pub mod scenes;
 pub mod side_pane;
 pub mod side_panes;
 pub mod state;
+pub mod status;
+pub mod status_scenes;
+#[cfg(test)]
+mod status_tests;
+pub mod status_view;
 pub mod target_chip;
 #[cfg(test)]
 mod tests;
@@ -255,6 +262,7 @@ fn view(s: &AppState, id: TabId, _cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) 
                 .a11y_hidden(),
         )
         .child(editor_area)
+        .child(status::line(s, id, vcx))
         .child(results(s, id, vcx));
     col()
         .key(format!("query/tab/{}", id.key()))

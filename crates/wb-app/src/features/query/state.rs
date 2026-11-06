@@ -138,6 +138,8 @@ pub struct QueryTab {
     pub route: Option<Route>,
     /// "Nothing to run" in the status bar until this app time.
     pub flash_until: Option<f64>,
+    /// WB-027: the status line's live handles and the run's cancel switch.
+    pub status: super::status::TabStatus,
 }
 
 impl Default for QueryTab {
@@ -157,6 +159,7 @@ impl Default for QueryTab {
             side: SideState::default(),
             route: None,
             flash_until: None,
+            status: super::status::TabStatus::default(),
         }
     }
 }
@@ -267,6 +270,8 @@ pub enum Msg {
         run: u64,
         session: Option<Session>,
     },
+    /// WB-027: progress source, final numbers and cancel outcomes.
+    Status(super::status::StatusMsg),
     /// `SHOW DATABASES` answered for a target.
     Databases {
         target: TargetId,

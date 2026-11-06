@@ -1,0 +1,13 @@
+# Query API hang (WB-027): `cloud service query` on `analytics` (m0-demo's running Cloud service
+# without a password) starts and never answers, so ⌘. has a running Query API statement to
+# abandon. Dropping the stream kills the child (FakeChctl sees the tracker dropped unfinished).
+#
+# Argv is chctl 0.5.0's `cloud service query <id> --org-id O --queries-file - --no-auto-enable
+# --format JSONCompactEachRowWithNamesAndTypes` (WB-024-c); the SQL arrives on stdin. Only the
+# query answers; tests take the inventory from `m0-demo.toml`.
+name = "query-api-hang"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["cloud", "service", "query", "00000000-0000-4000-8000-000000000002", "**"]
+hang = true

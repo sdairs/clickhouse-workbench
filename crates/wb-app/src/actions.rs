@@ -49,6 +49,7 @@ pub static ACTIONS: &[&Action] = &[
     &crate::features::projects::INIT,
     &crate::features::projects::OPEN,
     &crate::features::projects::SWITCH,
+    &crate::features::query::cancel::CANCEL,
     &crate::features::query::NEW_TAB,
     &crate::features::query::OPEN,
     &crate::features::query::RUN,

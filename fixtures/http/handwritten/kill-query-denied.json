@@ -1,0 +1,27 @@
+{
+  "server_version": "handwritten",
+  "case": "kill-query-denied",
+  "note": "KILL QUERY refused: the user may not kill another user's query (497).",
+  "request": {
+    "sql_regex": "KILL QUERY "
+  },
+  "response": {
+    "status": 500,
+    "headers": [
+      [
+        "Content-Type",
+        "text/plain; charset=UTF-8"
+      ],
+      [
+        "X-ClickHouse-Exception-Code",
+        "497"
+      ]
+    ],
+    "chunks": [
+      {
+        "delay_ms": 0,
+        "body": "Code: 497. DB::Exception: default: Not enough privileges. To execute this query, it's necessary to have the grant KILL QUERY ON *.*. (ACCESS_DENIED) (version 26.9.1.1312 (official build))\n"
+      }
+    ]
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "server_version": "handwritten",
+  "case": "processes-poll",
+  "note": "The run's system.processes row (shape from 24.10/26.9 system.processes; 64-bit integers unquoted as on 25.12+).",
+  "request": {
+    "sql_regex": "FROM (clusterAllReplicas\\(default, )?system\\.processes\\)? WHERE query_id = \\{qid:String\\}"
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "Content-Type",
+        "text/plain; charset=UTF-8"
+      ],
+      [
+        "X-ClickHouse-Query-Id",
+        "00000000-0000-4000-8000-000000000000"
+      ],
+      [
+        "X-ClickHouse-Format",
+        "JSONCompactEachRowWithNamesAndTypes"
+      ],
+      [
+        "X-ClickHouse-Timezone",
+        "UTC"
+      ]
+    ],
+    "chunks": [
+      {
+        "delay_ms": 0,
+        "body": "[\"elapsed\",\"read_rows\",\"read_bytes\",\"total_rows_approx\",\"written_rows\",\"memory_usage\",\"peak_memory_usage\"]\n[\"Float64\",\"UInt64\",\"UInt64\",\"UInt64\",\"UInt64\",\"Int64\",\"Int64\"]\n[1.204,1200000,9600000,0,0,8388608,12582912]\n"
+      }
+    ]
+  }
+}

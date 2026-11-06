@@ -86,6 +86,8 @@ pub struct ResultEntry {
     pub last_sort: Option<(String, rune_kit::SortDir)>,
     pub sort_generation: u64,
     pub sort_job: Option<sort::SortJob>,
+    /// WB-027: the status line's numbers and cancel outcome.
+    pub status: crate::features::query::status::EntryStatus,
 }
 
 impl std::fmt::Debug for ResultEntry {
@@ -128,6 +130,7 @@ impl ResultEntry {
             last_sort: None,
             sort_generation: 0,
             sort_job: None,
+            status: Default::default(),
         }
     }
 
