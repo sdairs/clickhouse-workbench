@@ -77,6 +77,9 @@ pub struct Services {
     waker: Option<Waker>,
     handle: Option<AppHandle<AppState>>,
     driver: Option<Box<dyn Driver>>,
+    /// A second driver on the same chctl for the job runner (WB-010), which drains its own
+    /// completions: `Inventory::tick` drops ids it doesn't know.
+    pub jobs_driver: Option<Box<dyn Driver>>,
     /// Set when the app runs on a fake (headless, or `WB_FAKE_CHCTL`).
     fake: Option<Arc<FakeChctl>>,
     runtime: Option<tokio::runtime::Runtime>,
@@ -90,6 +93,11 @@ pub struct Services {
 }
 
 impl Services {
+    /// Whether the app runs on a fake chctl (headless, or `WB_FAKE_CHCTL`).
+    pub fn is_fake(&self) -> bool {
+        self.fake.is_some()
+    }
+
     fn visibility(&self) -> Visibility {
         match &self.handle {
             // Headless, or before the window is ready.
@@ -123,6 +131,7 @@ pub fn setup(s: &mut AppState, waker: Waker) {
 /// Starts on `fake` with an [`InlineDriver`]: headless runs, scenes and tests.
 pub fn start_inline(s: &mut AppState, fake: Arc<FakeChctl>) {
     s.services.driver = Some(Box::new(InlineDriver::new(fake.clone())));
+    s.services.jobs_driver = Some(Box::new(InlineDriver::new(fake.clone())));
     s.services.fake = Some(fake);
     start_watching(s);
 }
@@ -177,6 +186,8 @@ fn start_window(s: &mut AppState, handle: AppHandle<AppState>) {
     if let Some(f) = take_preloaded() {
         let f = Arc::new(f);
         let chctl: Arc<dyn Chctl> = f.clone();
+        let jobs = TokioDriver::new(rt.handle().clone(), chctl.clone(), wake.clone());
+        s.services.jobs_driver = Some(Box::new(jobs));
         s.services.driver = Some(Box::new(TokioDriver::new(rt.handle().clone(), chctl, wake)));
         s.services.fake = Some(f);
     } else {
@@ -245,6 +256,8 @@ fn land_locate(s: &mut AppState) -> bool {
             let runner: Arc<dyn Chctl> =
                 Arc::new(ChctlRunner::new(located, RunnerConfig::default(), sink()));
             let wake = wake(&s.services);
+            let jobs = TokioDriver::new(rt.handle().clone(), runner.clone(), wake.clone());
+            s.services.jobs_driver = Some(Box::new(jobs));
             s.services.driver = Some(Box::new(TokioDriver::new(
                 rt.handle().clone(),
                 runner,

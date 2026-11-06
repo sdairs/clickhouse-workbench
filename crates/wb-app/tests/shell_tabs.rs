@@ -85,7 +85,8 @@ fn shell_empty_shows_every_empty_state() {
         "shell/sidebar/empty",
         "shell/main/empty",
         "shell/inspector/empty",
-        "shell/dock/none",
+        // Jobs (WB-010) always docks, so the dock is never without items.
+        "shell/dock/tab/jobs",
     ] {
         assert!(all.iter().any(|e| key(e) == k), "no {k}");
     }

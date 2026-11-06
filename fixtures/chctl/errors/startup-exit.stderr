@@ -1,0 +1,19 @@
+debug: starting server 'dev'
+{
+  "error": {
+    "code": "startup_exit",
+    "message": "ClickHouse server 'dev' exited during startup",
+    "details": "Code: 210. DB::Exception: Listen [::]:8123 failed: Address already in use. (NETWORK_ERROR)",
+    "guidance": [
+      {
+        "action": "list_project_servers",
+        "message": "See which servers in this project hold their ports",
+        "command": "clickhousectl local clickhouse list"
+      },
+      {
+        "action": "choose_other_ports",
+        "message": "Start it on free ports with --http-port and --tcp-port"
+      }
+    ]
+  }
+}

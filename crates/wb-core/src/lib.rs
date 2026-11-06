@@ -6,6 +6,7 @@
 pub mod driver;
 pub mod env_tags;
 pub mod inventory;
+pub mod jobs;
 pub mod map;
 pub mod model;
 pub mod persist;
@@ -17,6 +18,7 @@ pub mod target_id;
 pub use driver::{Completion, Driver, InlineDriver, Request, TokioDriver, Wake};
 pub use env_tags::{EnvTags, Suggestion, suggest};
 pub use inventory::InventoryStore;
+pub use jobs::{Job, JobEvent, JobId, JobRunner, JobSpec, JobState};
 pub use model::{
     AppTime, Changes, Endpoint, Engine, EnvTag, Location, Protocol, Scope, ScopeHealth, Source,
     Status, Target, TargetFacts, Update,

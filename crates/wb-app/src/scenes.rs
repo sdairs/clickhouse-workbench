@@ -4,6 +4,7 @@
 //! per scene, sorted after `empty`. A scene is a plain `fn(&mut AppState)` applied to the initial
 //! state before setup; it cannot await, so prime chctl data synchronously (WB-005).
 
+pub mod jobs;
 pub mod shell;
 pub mod theme_gallery;
 
@@ -22,6 +23,10 @@ pub static SCENES: &[Scene] = &[
     ("env-tags-error", crate::features::env_tags::scenes::error),
     ("env-tags-menu", crate::features::env_tags::scenes::menu),
     ("env-tags-remove-prod", crate::features::env_tags::scenes::remove_prod),
+    ("jobs-empty", jobs::empty),
+    ("jobs-finished", jobs::finished),
+    ("jobs-running", jobs::running),
+    ("jobs-toasts", jobs::toasts),
     ("shell-collapsed", shell::collapsed),
     ("shell-dock", shell::dock),
     ("shell-empty", shell::empty),
