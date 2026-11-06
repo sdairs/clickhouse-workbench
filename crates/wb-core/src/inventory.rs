@@ -9,7 +9,8 @@ use std::collections::BTreeMap;
 
 use wb_chctl::ChctlError;
 
-use crate::model::{AppTime, Changes, Scope, ScopeHealth, Status, Target, Update};
+use crate::env_tags::EnvTags;
+use crate::model::{AppTime, Changes, EnvTag, Scope, ScopeHealth, Status, Target, Update};
 use crate::target_id::TargetId;
 
 /// Consecutive failures after which a local scope's statuses turn `Unknown`.
@@ -25,6 +26,8 @@ struct HealthEntry {
 pub struct InventoryStore {
     targets: BTreeMap<TargetId, Target>,
     health: BTreeMap<Scope, HealthEntry>,
+    /// Environment tags (WB-022), applied to every target that lands, so `Target.env` is current.
+    env: BTreeMap<TargetId, EnvTag>,
     generation: u64,
     health_generation: u64,
 }
@@ -39,7 +42,8 @@ impl InventoryStore {
     pub fn apply(&mut self, u: Update) -> Changes {
         let mut changes = Changes::default();
         let mut seen = Vec::with_capacity(u.targets.len());
-        for t in u.targets {
+        for mut t in u.targets {
+            t.env = self.env.get(&t.id).cloned();
             if let Some(old) = self.targets.get_mut(&t.id) {
                 if !u.scope.contains(old) && u.scope == Scope::LocalGlobal {
                     // Project-owned: the project list is the better record.
@@ -103,6 +107,24 @@ impl InventoryStore {
             }
         }
         self.set_health(s.clone(), health, failures);
+        if !changes.is_empty() {
+            self.generation += 1;
+        }
+        changes
+    }
+
+    /// Takes the environment tags (WB-022) and re-applies them to every target; tags of targets
+    /// not in the store are kept for when they come back. Never runs chctl.
+    pub fn set_env_tags(&mut self, tags: &EnvTags) -> Changes {
+        self.env = tags.resolved();
+        let mut changes = Changes::default();
+        for t in self.targets.values_mut() {
+            let env = self.env.get(&t.id).cloned();
+            if t.env != env {
+                t.env = env;
+                changes.changed.push(t.id.clone());
+            }
+        }
         if !changes.is_empty() {
             self.generation += 1;
         }

@@ -1,0 +1,40 @@
+# Environment tags (WB-022): one project (the `/fixture/acme` stand-in) with the populated local
+# ClickHouse and Postgres lists, and one org whose four services have names a tag can be suggested
+# from (`prod-eu` also carries the Cloud tag Environment=production; `product-analytics` must not
+# match prod). Nothing is tagged until someone clicks.
+#
+#   WB_FAKE_CHCTL=fixtures/scenarios/env-tags-basic.toml cargo run -p wb-app
+name = "env-tags-basic"
+chctl_version = "0.5.0"
+initial_flags = ["signed-in"]
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--global", "--json"]
+stdout = "chctl/local-clickhouse-list.empty.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+stdout = "chctl/local-clickhouse-list.populated.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.populated.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+when = "signed-in"
+stdout = "chctl/cloud-auth-status.api-key.json"
+
+[[rule]]
+argv = ["cloud", "org", "list", "--json"]
+when = "signed-in"
+stdout = "chctl/cloud-org-list.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "**"]
+when = "signed-in"
+stdout = "chctl/cloud-service-list.env-tags.json"

@@ -1,0 +1,17 @@
+# env-tags.toml (WB-022), hand-written: keys are TargetId::key() with /fixture paths and fake UUIDs.
+# Holds every TargetId variant, an unknown top-level key, an unknown value ("qa-eu") and a key that is
+# not a TargetId; the tests check all three survive a load and save.
+version = 1
+theme_hint = "keep me"
+
+[tags]
+"local-clickhouse:%2Ffixture%2Fodd%3Adir%2F100%25:default" = "dev"
+"local-postgres:%2Ffixture%2Facme:default-pg17" = "dev"
+"cloud-service:00000000-0000-4000-8000-000000000001:00000000-0000-4000-8000-000000000002" = "prod"
+"cloud-postgres:00000000-0000-4000-8000-000000000001:00000000-0000-4000-8000-000000000003" = "prod"
+"remote:00000000-0000-0000-0000-000000000007" = "custom:perf"
+"remote:00000000-0000-0000-0000-000000000008" = "qa-eu"
+"future-kind:abc" = "prod"
+
+[dismissed]
+"cloud-service:00000000-0000-4000-8000-000000000001:00000000-0000-4000-8000-000000000004" = ["prod"]

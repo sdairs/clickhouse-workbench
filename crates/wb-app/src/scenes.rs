@@ -15,6 +15,13 @@ pub type Scene = (&'static str, fn(&mut AppState));
 #[rustfmt::skip]
 pub static SCENES: &[Scene] = &[
     ("empty", |_| {}),
+    ("env-tags-badges", crate::features::env_tags::scenes::badges),
+    ("env-tags-basic", crate::features::env_tags::scenes::basic),
+    ("env-tags-confirm-typed", crate::features::env_tags::scenes::confirm_typed),
+    ("env-tags-empty", crate::features::env_tags::scenes::empty),
+    ("env-tags-error", crate::features::env_tags::scenes::error),
+    ("env-tags-menu", crate::features::env_tags::scenes::menu),
+    ("env-tags-remove-prod", crate::features::env_tags::scenes::remove_prod),
     ("shell-collapsed", shell::collapsed),
     ("shell-dock", shell::dock),
     ("shell-empty", shell::empty),

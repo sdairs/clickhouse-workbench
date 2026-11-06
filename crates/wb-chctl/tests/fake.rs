@@ -455,7 +455,7 @@ fn every_scenario_loads_with_its_fixtures() {
         }
     }
     names.sort();
-    assert_eq!(names, ["empty", "errors", "m0-demo"]);
+    assert_eq!(names, ["empty", "env-tags-basic", "errors", "m0-demo"]);
     let missing = Scenario::parse(
         &format!("{HEAD}[[rule]]\nargv = [\"x\"]\nstdout = \"chctl/nope.json\"\n"),
         &fake::fixtures_dir(),
