@@ -14,6 +14,11 @@ use crate::shell::actions as shell;
 
 #[rustfmt::skip]
 pub static ACTIONS: &[&Action] = &[
+    &crate::features::env_tags::CLEAR,
+    &crate::features::env_tags::SET,
+    &crate::features::jobs::CANCEL_SELECTED,
+    &crate::features::jobs::DEMO,
+    &crate::features::jobs::SHOW,
     &palette::OPEN,
     &shell::CLOSE_TAB,
     &shell::NEXT_TAB,

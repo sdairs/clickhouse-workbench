@@ -273,8 +273,11 @@ fn slow_tables(_: &AppState, q: &str) -> Option<AsyncJob> {
     }
     let q = q.to_owned();
     Some(Box::new(move || {
-        if q == "slow" {
-            std::thread::sleep(Duration::from_millis(300));
+        match q.as_str() {
+            "slow" => std::thread::sleep(Duration::from_millis(300)),
+            // Longer than a keystroke burst takes to type, so the request is still out after it.
+            "mid" => std::thread::sleep(Duration::from_millis(150)),
+            _ => {}
         }
         vec![PaletteItem {
             id: q.clone(),
@@ -342,6 +345,67 @@ fn async_rows_land_in_a_later_poll_and_a_superseded_answer_never_shows() {
         rt.find("palette/pending").is_none(),
         "the pending row stayed"
     );
+}
+
+#[test]
+fn async_answers_wake_through_the_app_waker_not_a_16_ms_poll() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let wakes = Arc::new(AtomicUsize::new(0));
+    let w = wakes.clone();
+    let mut s = AppState::default();
+    s.palette.providers = WITH_TABLES;
+    s.services.set_waker(Arc::new(move || {
+        w.fetch_add(1, Ordering::SeqCst);
+    }));
+    let mut rt = runtime(s);
+    cmd_k(&mut rt);
+    // Keys without `settle`: the debounce and the answer run in real time, so the request is
+    // still pending right after the keystrokes even on a loaded machine.
+    for c in "#mid".chars() {
+        rt.key(KeyEvent {
+            key: Key::Text(c.to_string()),
+            mods: Mods::default(),
+        });
+    }
+    rt.frame(DT);
+    assert!(rt.state.palette.is_pending());
+    // Let the open and typing animations finish; '#mid' answers after the debounce plus 150 ms.
+    settle(&mut rt);
+    // Without a waker the palette polls every 16 ms while work is out; with one it asks for no
+    // frame of its own. The caret's blink still asks for one at a fixed logical time, so step just
+    // past the next blink, then hold the logical clock with zero-length frames: any deadline due
+    // soon after that is the palette's.
+    let soon = |rt: &Runtime<AppState>| rt.wake_deadline().is_some_and(|d| d - rt.clock < 0.05);
+    for _ in 0..60 {
+        if !soon(&rt) {
+            break;
+        }
+        rt.frame(DT);
+    }
+    let mut asked = false;
+    let end = Instant::now() + Duration::from_millis(400);
+    while Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(5));
+        rt.frame(0.0);
+        asked |= rt.state.palette.is_pending() && soon(&rt);
+    }
+    assert!(!asked, "a pending provider asked for timed frames");
+    assert!(
+        rt.find("palette/item/tables/mid").is_some(),
+        "the answer never landed"
+    );
+    assert_eq!(wakes.load(Ordering::SeqCst), 1, "one wake per answer");
+
+    // The control: no waker, so it falls back to polling while pending.
+    let mut s = AppState::default();
+    s.palette.providers = WITH_TABLES;
+    let mut rt = runtime(s);
+    cmd_k(&mut rt);
+    type_text(&mut rt, "#slow");
+    rt.frame(DT);
+    assert!(rt.state.palette.is_pending() && soon(&rt));
 }
 
 #[test]

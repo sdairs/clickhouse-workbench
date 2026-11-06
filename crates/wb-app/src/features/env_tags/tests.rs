@@ -4,8 +4,10 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use std::cell::Cell;
+use std::sync::Arc;
 
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
+use wb_core::persist::{DiskStore, FileKind, MemoryStore, Paths, RawStore};
 use wb_core::{Confirmation, Engine, EnvTag, TargetId};
 
 use super::confirm::{self, ConfirmRequest};
@@ -64,7 +66,7 @@ fn scene(f: fn(&mut AppState)) -> AppState {
     let mut s = AppState::default();
     f(&mut s);
     // Tests never touch the person's files.
-    s.env_tags.use_file(None);
+    s.env_tags.use_store(None);
     s
 }
 
@@ -196,8 +198,12 @@ fn prod_to_dev_asks_first_and_cancel_leaves_it_prod() {
 fn the_menu_tags_saves_and_the_row_shows_the_badge() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("env-tags.toml");
+    let disk = Arc::new(DiskStore::open(Paths {
+        root: dir.path().to_owned(),
+    }));
     let mut s = scene(scenes::basic);
-    s.env_tags.use_file(Some(file.clone()));
+    s.env_tags.use_store(Some(disk.clone()));
+    assert!(s.env_tags.persists());
     let mut rt = runtime(s);
     let orders = id(&rt.state, "orders-prod");
     let row = super::page::row_key(&orders);
@@ -213,6 +219,7 @@ fn the_menu_tags_saves_and_the_row_shows_the_badge() {
         rt.state.inventory.store.get(&orders).unwrap().env,
         Some(EnvTag::Prod)
     );
+    disk.flush();
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(
         text.contains(&format!("\"{}\" = \"prod\"", orders.key())),
@@ -242,6 +249,7 @@ fn the_menu_tags_saves_and_the_row_shows_the_badge() {
         rt.state.env_tags.tags.get(&orders),
         Some(&EnvTag::Custom("perf".into()))
     );
+    disk.flush();
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(text.contains("\"custom:perf\""), "{text}");
 }
@@ -276,6 +284,56 @@ fn headless_and_tests_never_write_without_a_file() {
     let dev = id(&rt.state, "staging-eu");
     rt.update(|s, _| super::set(s, &dev, Some(EnvTag::Test)));
     settle(&mut rt);
-    assert!(rt.state.env_tags.file().is_none());
-    assert!(rt.state.env_tags.save_error.is_none());
+    assert!(!rt.state.env_tags.persists());
+}
+
+#[test]
+fn without_a_store_of_its_own_tags_go_to_the_apps_store() {
+    let app = Arc::new(MemoryStore::default());
+    let mut s = AppState::default();
+    crate::persist::start(&mut s, app.clone());
+    scenes::basic(&mut s);
+    let mut rt = runtime(s);
+    assert!(
+        !rt.state.env_tags.persists(),
+        "a memory store is this run only"
+    );
+    let dev = id(&rt.state, "dev");
+    rt.update(|s, _| super::set(s, &dev, Some(EnvTag::Test)));
+    settle(&mut rt);
+    let text = String::from_utf8(app.read(FileKind::EnvTags).unwrap().unwrap()).unwrap();
+    assert!(
+        text.contains(&format!("\"{}\" = \"test\"", dev.key())),
+        "{text}"
+    );
+}
+
+#[test]
+fn the_palette_actions_set_and_clear_the_selected_target() {
+    let set = crate::action::find("env.set").unwrap();
+    let clear = crate::action::find("env.clear").unwrap();
+    let mut rt = runtime(scene(scenes::basic));
+    assert!((set.enabled)(&rt.state).is_err(), "nothing is selected");
+    let dev = id(&rt.state, "dev");
+    rt.update(|s, _| {
+        s.shell.selection = crate::feature::Selection::Item {
+            feature: "palette",
+            id: dev.key(),
+        };
+    });
+    assert!((set.enabled)(&rt.state).is_ok());
+    assert!((clear.enabled)(&rt.state).is_err(), "dev has no tag yet");
+    rt.update(|s, tx| (set.run)(s, tx));
+    settle(&mut rt);
+    let anchor = format!("{}/set-env", super::page::row_key(&dev));
+    assert_eq!(
+        rt.state.env_tags.menu.as_ref().map(|m| m.anchor.as_str()),
+        Some(anchor.as_str())
+    );
+    click(&mut rt, "env_tags/menu/staging");
+    assert_eq!(rt.state.env_tags.tags.get(&dev), Some(&EnvTag::Staging));
+    assert!((clear.enabled)(&rt.state).is_ok());
+    rt.update(|s, tx| (clear.run)(s, tx));
+    settle(&mut rt);
+    assert_eq!(rt.state.env_tags.tags.get(&dev), None);
 }

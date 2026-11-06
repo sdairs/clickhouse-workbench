@@ -139,7 +139,8 @@ impl Scheduler {
 pub struct Lane { pub kind: RefreshKind, pub engine: Option<Engine> /* LocalProject lanes only */ }
 pub struct Request { pub id: u64, pub inv: Invocation }
 pub struct Completion { pub id: u64, pub result: Result<Output, ChctlError> }
-pub trait Driver: Send { fn submit(&mut self, r: Request); fn drain(&mut self) -> Vec<Completion>; }
+pub trait Driver: Send { fn submit(&mut self, r: Request); fn drain(&mut self) -> Vec<Completion>;
+                         fn cancel(&mut self, id: u64) {} /* TokioDriver aborts the task, killing the child (FU-02) */ }
 pub struct Inventory { pub store: InventoryStore, pub scheduler: Scheduler, pub orgs: Vec<Org>, pub orgs_health: ScopeHealth,
                        pub cloud_cwd: Option<PathBuf> /* + in-flight map */ }
 impl Inventory { pub fn tick(&mut self, now: AppTime, d: &mut dyn Driver) -> bool;  // submit due, drain, map, apply

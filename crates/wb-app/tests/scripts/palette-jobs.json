@@ -1,0 +1,4 @@
+{"events": [
+  {"t": 0.2, "type": "key", "name": "k", "cmd": true, "code": "k"},
+  {"t": 0.4, "type": "type", "text": ">jobs"}
+]}

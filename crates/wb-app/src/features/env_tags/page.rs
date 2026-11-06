@@ -184,10 +184,10 @@ fn notice(vcx: &ViewCtx<'_>, key: &str, line: String) -> El {
 pub fn view(s: &AppState, _: TabId, _: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) -> El {
     let k = vcx.th.kit;
     let st = &s.env_tags;
-    let storage = match (st.file(), &st.error) {
+    let storage = match (st.persists(), &st.error) {
         (_, Some(_)) => "Changes aren't saved until the file is fixed.".to_owned(),
-        (Some(_), None) => format!("Saved in {}.", wb_core::env_tags::FILE),
-        (None, None) => "Kept in memory for this run.".to_owned(),
+        (true, None) => format!("Saved in {}.", wb_core::env_tags::FILE),
+        (false, None) => "Kept in memory for this run.".to_owned(),
     };
     let mut page = col()
         .key("env_tags/page")
@@ -222,9 +222,6 @@ pub fn view(s: &AppState, _: TabId, _: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>)
         );
     if let Some(e) = &st.error {
         page = page.child(notice(vcx, "env_tags/error", e.clone()));
-    }
-    if let Some(e) = &st.save_error {
-        page = page.child(notice(vcx, "env_tags/save-error", e.clone()));
     }
     let mut targets: Vec<&Target> = s.inventory.store.iter().collect();
     if targets.is_empty() {

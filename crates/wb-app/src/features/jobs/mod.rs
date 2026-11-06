@@ -6,12 +6,13 @@
 //! `jobs/row/<id>/commands`, `jobs/empty`, `jobs/indicator`, `jobs/inspector`,
 //! `jobs/inspector/details`, `toast/<key>`, `toast/<key>/close`, `toast/more`.
 //!
-//! Actions (palette ids for WB-009's `ACTIONS`; until that registry lands they are plain fns,
-//! the seam is [`ACTIONS`]): `jobs.demo` runs [`demo`] (enabled only on a fake chctl),
-//! `jobs.show` opens the dock on Jobs, `jobs.cancel-selected` cancels the selected job.
+//! Actions (registered in `actions.rs`): `jobs.demo` ([`DEMO`]) runs [`demo`] (enabled only on a
+//! fake chctl), `jobs.show` ([`SHOW`]) opens the dock on Jobs, `jobs.cancel-selected`
+//! ([`CANCEL_SELECTED`]) cancels the selected job, killing its in-flight command.
 //!
-//! The runner has its own driver (`Services::jobs_driver`); `jobs.json` is not wired until
-//! WB-007 gives the app a store (`JobRunner::new(None)`; see `wb_core::jobs::persist`).
+//! The runner has its own driver (`Services::jobs_driver`). `persist::start` builds it on the
+//! app's store, so `jobs.json` is read at start (pending jobs resume) and written on every
+//! change.
 
 mod dock;
 mod indicator;
@@ -24,6 +25,7 @@ use rune::{El, Icon, Tx, el, icon};
 use wb_core::jobs::{Check, InvocationSpec, POLL_TIMEOUT_SECS, StepSpec};
 use wb_core::{Driver, JobId, JobRunner, JobSpec, JobState, TargetId};
 
+use crate::action::Action;
 use crate::feature::{DockSpec, Feature, Selection, ToolbarSlot, ToolbarSpec};
 use crate::state::AppState;
 use crate::theme::{StatusHue, Theme};
@@ -62,31 +64,37 @@ pub struct State {
     pub now: f64,
 }
 
-/// An action as WB-009's registry will take it: id, title, enabled, run.
-pub type ActionEntry = (
-    &'static str,
-    &'static str,
-    fn(&AppState) -> Result<(), &'static str>,
-    fn(&mut AppState, &mut Tx),
-);
+/// `jobs.cancel-selected`.
+pub static CANCEL_SELECTED: Action = Action {
+    id: "jobs.cancel-selected",
+    title: "Cancel the selected job",
+    section: "Jobs",
+    keywords: &["jobs", "stop", "abort"],
+    enabled: cancel_selected_enabled,
+    run: cancel_selected,
+    ..Action::BASE
+};
 
-/// The feature's actions, for WB-009 to register as `static Action`s (one line each in
-/// `actions.rs`). Sorted by id.
-#[cfg_attr(not(test), allow(dead_code, reason = "WB-009's registry will read it"))]
-pub static ACTIONS: &[ActionEntry] = &[
-    (
-        "jobs.cancel-selected",
-        "Cancel the selected job",
-        cancel_selected_enabled,
-        cancel_selected,
-    ),
-    ("jobs.demo", "Debug: run a demo job", demo_enabled, demo),
-    ("jobs.show", "Show jobs", always, show),
-];
+/// `jobs.demo`.
+pub static DEMO: Action = Action {
+    id: "jobs.demo",
+    title: "Debug: run a demo job",
+    section: "Jobs",
+    keywords: &["jobs", "start", "events"],
+    enabled: demo_enabled,
+    run: demo,
+    ..Action::BASE
+};
 
-fn always(_: &AppState) -> Result<(), &'static str> {
-    Ok(())
-}
+/// `jobs.show`.
+pub static SHOW: Action = Action {
+    id: "jobs.show",
+    title: "Show jobs",
+    section: "Jobs",
+    keywords: &["jobs", "dock", "running"],
+    run: show,
+    ..Action::BASE
+};
 
 /// The m0-demo scenario's org and its `events` service (stopped → starting ×2 → running).
 pub const DEMO_ORG: &str = "00000000-0000-4000-8000-000000000001";

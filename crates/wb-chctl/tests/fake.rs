@@ -212,6 +212,41 @@ fn starting_twice_then_running_repeats() {
 }
 
 #[test]
+fn m0_service_list_follows_the_start() {
+    let f = load("m0-demo.toml");
+    let svc = "00000000-0000-4000-8000-000000000004";
+    let call = |verb: &str| {
+        let mut args = vec!["cloud", "service", verb];
+        if verb != "list" {
+            args.push(svc);
+        }
+        args.extend(["--org-id", "o"]);
+        f.respond_now(&inv(&args).json())
+    };
+    let listed = |r| {
+        let v: serde_json::Value = serde_json::from_str(&stdout(r)).unwrap();
+        let events = v
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["id"] == svc)
+            .unwrap()
+            .clone();
+        events["state"].as_str().unwrap().to_owned()
+    };
+    assert_eq!(listed(call("list")), "stopped");
+    call("start").unwrap();
+    assert_eq!(listed(call("list")), "starting");
+    for _ in 0..2 {
+        call("get").unwrap();
+        assert_eq!(listed(call("list")), "starting", "list ran ahead of get");
+    }
+    call("get").unwrap();
+    assert_eq!(listed(call("list")), "running");
+    assert!(f.unmatched().is_empty());
+}
+
+#[test]
 fn sequences_are_per_instance() {
     let text = format!(
         "{HEAD}[[rule]]\nargv = [\"x\"]\nsequence = [ {{ stdout_inline = \"1\" }}, {{ stdout_inline = \"2\" }} ]\n"
@@ -455,7 +490,10 @@ fn every_scenario_loads_with_its_fixtures() {
         }
     }
     names.sort();
-    assert_eq!(names, ["empty", "env-tags-basic", "errors", "m0-demo"]);
+    // Whatever scenarios exist load; the ones other tests name are among them.
+    for want in ["empty", "m0-demo"] {
+        assert!(names.iter().any(|n| n == want), "{want} missing: {names:?}");
+    }
     let missing = Scenario::parse(
         &format!("{HEAD}[[rule]]\nargv = [\"x\"]\nstdout = \"chctl/nope.json\"\n"),
         &fake::fixtures_dir(),
@@ -569,4 +607,44 @@ fn scrubber_scrubs_and_check_catches_leaks() {
         std::fs::write(&leak, bad).unwrap();
         assert!(!check().status.success());
     }
+}
+
+#[test]
+fn fixtures_dir_resolves_at_run_time() {
+    let here = fake::fixtures_dir();
+    assert!(
+        here.join("scenarios/m0-demo.toml").is_file(),
+        "{}",
+        here.display()
+    );
+    let workbench = here.parent().unwrap().to_owned();
+
+    // The override wins, as given.
+    let other = PathBuf::from("/fixture/elsewhere/fixtures");
+    let got = fake::fixtures_dir_from(Some(other.clone().into()), None, None);
+    assert_eq!(got, other);
+
+    // From inside the workbench (a crate dir, as `cargo test` runs), and from the checkout
+    // root above it.
+    let from_crate = fake::fixtures_dir_from(None, Some(workbench.join("crates/wb-chctl")), None);
+    assert_eq!(from_crate, workbench.join("fixtures"));
+    if let Some(root) = workbench.parent() {
+        let from_root = fake::fixtures_dir_from(None, Some(root.to_owned()), None);
+        assert_eq!(from_root, workbench.join("fixtures"));
+    }
+
+    // The cwd beats the executable, which beats the build-time path.
+    let dir = tempfile::tempdir().unwrap();
+    let copy = dir.path().join("checkout/workbench");
+    std::fs::create_dir_all(copy.join("fixtures/scenarios")).unwrap();
+    std::fs::create_dir_all(copy.join("crates/wb-chctl")).unwrap();
+    let exe = copy.join("target/debug/deps/fake-0123");
+    let got = fake::fixtures_dir_from(None, Some(dir.path().join("nowhere")), Some(exe.clone()));
+    assert_eq!(got, copy.join("fixtures"));
+    let got = fake::fixtures_dir_from(None, Some(workbench.clone()), Some(exe));
+    assert_eq!(got, workbench.join("fixtures"));
+
+    // Nothing found: the checkout this crate was built in.
+    let got = fake::fixtures_dir_from(None, Some(dir.path().join("nowhere")), None);
+    assert!(got.join("scenarios").is_dir(), "{}", got.display());
 }

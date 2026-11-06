@@ -52,7 +52,7 @@ pub struct ToastSpec {
     pub body: Option<String>,
     pub kind: ToastKind,
     /// A button: (label, action id). Ids this feature runs: `jobs.show` and `jobs.recheck` (on
-    /// the job a `job-<id>` key names). WB-009's registry will run the rest.
+    /// the job a `job-<id>` key names); any other id runs that registered action.
     pub action: Option<(&'static str, &'static str)>,
 }
 
@@ -187,7 +187,7 @@ pub fn on_event(s: &mut AppState, e: &JobEvent) {
 }
 
 /// Runs a toast's action.
-fn run_action(s: &mut AppState, key: &str, action: &str, _tx: &mut Tx) {
+fn run_action(s: &mut AppState, key: &str, action: &str, tx: &mut Tx) {
     let job = key
         .strip_prefix("job-")
         .and_then(|n| n.parse().ok())
@@ -198,8 +198,12 @@ fn run_action(s: &mut AppState, key: &str, action: &str, _tx: &mut Tx) {
             s.toasts.close(key);
         }
         ("jobs.show", Some(id)) => dock::reveal(s, id),
-        // Seam: WB-009's action registry runs every other id.
-        _ => super::open_dock(s),
+        // Any other id is a registered action (WB-009).
+        _ => match crate::action::find(action) {
+            Some(a) if (a.enabled)(s).is_ok() => (a.run)(s, tx),
+            Some(_) => {}
+            None => super::open_dock(s),
+        },
     }
 }
 

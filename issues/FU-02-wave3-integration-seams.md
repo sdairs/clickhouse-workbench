@@ -46,3 +46,15 @@ them are merged now; this issue joins them up. No new behaviour beyond what each
 The seam files: `wb-core/src/jobs/persist.rs`, `wb-core/src/env_tags.rs`, `wb-core/src/driver.rs`,
 `wb-app/src/services.rs`, `wb-app/src/persist.rs`, `wb-app/src/features/{jobs,env_tags,palette}/`, `wb-app/src/actions.rs`,
 `wb-chctl/src/fake/mod.rs`, `wb-chctl/tests/fake.rs`, `fixtures/scenarios/m0-demo.toml` and its fixtures.
+
+## Log
+
+
+- 2026-11-06 — merged. All 10 fixes: `jobs.json` is a versioned `FileKind::Jobs` file on WB-007's store (restart test:
+  a pending poll job is listed again); `env-tags.toml` uses the store (`EnvTags::load_from`/`save_to`); `env.*` and
+  `jobs.*` are `Action` literals and toast buttons run registered actions; persist notices show as sticky toasts;
+  `Services::waker()`/`set_waker()` and the palette's providers use `Latest::set_waker` (one wake per answer, no 16 ms
+  deadlines); `Driver::cancel` (TokioDriver aborts the task and kills the child); palette MRU in `workspace.json`;
+  m0-demo's list follows `start-requested`; the scenario test loads every file in `fixtures/scenarios/`; fixture paths
+  resolve at runtime. Verifier round 1 caught a flaky waker test racing the debounce and the caret blink; rewritten
+  and run 5× under load.

@@ -2,11 +2,10 @@
 //! menu and picker, suggestions, the prod-removal confirmation, and the typed-name confirmation
 //! dialog lifecycle features share (`confirm::request`).
 //!
-//! - Tags live in `env-tags.toml` under the workbench root (`$WB_HOME`, else
-//!   `~/.clickhouse/workbench/`), read on the first `poll` and again on focus when the file's
-//!   mtime changed, and written atomically on every change. Headless runs and tests keep them in
-//!   memory unless `WB_HOME` is set (WB-007's rule). The file I/O is `wb_core::env_tags`'s small
-//!   helper until WB-007's store replaces it.
+//! - Tags live in `env-tags.toml` on the app's store (WB-007, `Persist::store`: `$WB_HOME`, else
+//!   `~/.clickhouse/workbench/`; memory when headless without `WB_HOME`), read on the first
+//!   `poll` and again on focus when its bytes changed, and queued on every change (the store
+//!   writes atomically, 0600). A file that doesn't parse is shown and never overwritten.
 //! - `poll` hands the tags to the `InventoryStore`, so `Target.env` is always current. Tag changes
 //!   never run chctl.
 //! - Row builders (WB-012, WB-015, WB-017, WB-020, WB-021) call [`badge::row_badge`] /
@@ -26,14 +25,15 @@ pub mod picker;
 pub mod scenes;
 pub mod suggest_ui;
 
-use std::path::PathBuf;
-use std::time::SystemTime;
+use std::sync::Arc;
 
 use rune::{Cx, Tx};
-use wb_core::env_tags::{self as core_tags, EnvTags};
+use wb_core::env_tags::EnvTags;
+use wb_core::persist::{FileKind, RawStore};
 use wb_core::{Confirmation, EnvTag, SafetyPolicy, Target, TargetId, Visibility};
 
-use crate::feature::{Feature, TabSpec, ViewCtx};
+use crate::action::Action;
+use crate::feature::{Feature, Selection, TabSpec, ViewCtx};
 use crate::state::AppState;
 
 pub static FEATURE: Feature = Feature {
@@ -53,23 +53,76 @@ pub static FEATURE: Feature = Feature {
     ..Feature::NONE
 };
 
-/// The palette's actions (WB-009 registers them once its `Action` type lands): set a target's
-/// tag (opens the menu on the selected target), clear it.
-#[allow(dead_code, reason = "WB-009's registry reads these")]
-pub const ACTIONS: [&str; 2] = ["env.set", "env.clear"];
+/// `env.set`: opens the Environments tab with the tag menu on the selected target.
+pub static SET: Action = Action {
+    id: "env.set",
+    title: "Set environment…",
+    section: "Environments",
+    keywords: &["tag", "env", "prod", "staging", "dev"],
+    enabled: set_enabled,
+    run: run_set,
+    ..Action::BASE
+};
+
+/// `env.clear`: untags the selected target (taking prod away asks first).
+pub static CLEAR: Action = Action {
+    id: "env.clear",
+    title: "Clear environment tag",
+    section: "Environments",
+    keywords: &["tag", "env", "untag", "remove"],
+    enabled: clear_enabled,
+    run: run_clear,
+    ..Action::BASE
+};
+
+/// The selected target, whichever feature selected it (the Environments tab, the palette's `@`).
+pub fn selected_target(s: &AppState) -> Option<TargetId> {
+    let Selection::Item { id, .. } = &s.shell.selection else {
+        return None;
+    };
+    let id = TargetId::from_key(id)?;
+    target(s, &id).map(|_| id)
+}
+
+fn set_enabled(s: &AppState) -> Result<(), &'static str> {
+    selected_target(s)
+        .map(|_| ())
+        .ok_or("Select a target first")
+}
+
+fn run_set(s: &mut AppState, _tx: &mut Tx) {
+    let Some(id) = selected_target(s) else { return };
+    open_page(s);
+    let anchor = format!("{}/set-env", page::row_key(&id));
+    menu::open(s, id, anchor);
+}
+
+fn clear_enabled(s: &AppState) -> Result<(), &'static str> {
+    let id = selected_target(s).ok_or("Select a target first")?;
+    if s.env_tags.tags.get(&id).is_some() || s.env_tags.tags.unrecognised(&id).is_some() {
+        Ok(())
+    } else {
+        Err("The selected target has no tag")
+    }
+}
+
+fn run_clear(s: &mut AppState, _tx: &mut Tx) {
+    if let Some(id) = selected_target(s) {
+        set(s, &id, None);
+    }
+}
 
 /// `AppState::env_tags`.
 #[derive(Default)]
 pub struct State {
     pub tags: EnvTags,
     /// Where tags are saved; `None` keeps them in memory.
-    file: Option<PathBuf>,
+    store: Option<Arc<dyn RawStore>>,
     loaded: bool,
-    mtime: Option<SystemTime>,
+    /// The file's bytes as last read or written, to tell an outside edit on focus.
+    bytes: Option<Vec<u8>>,
     /// The file couldn't be read: shown, and the file is never overwritten.
     pub error: Option<String>,
-    /// The last save failed.
-    pub save_error: Option<String>,
     /// `tags.generation()` last handed to the inventory.
     applied: Option<u64>,
     last_visibility: Option<Visibility>,
@@ -82,30 +135,37 @@ pub struct State {
 }
 
 impl State {
-    /// Uses `file` for tags (`None`: in memory), loading it now. Scenes and tests call it.
-    pub fn use_file(&mut self, file: Option<PathBuf>) {
-        self.file = file;
+    /// Keeps tags on `store` (`None`: in memory only), loading them now. Scenes and tests call
+    /// it; the first `poll` uses the app's store otherwise.
+    pub fn use_store(&mut self, store: Option<Arc<dyn RawStore>>) {
+        self.store = store;
         self.loaded = true;
         self.reload();
     }
 
-    /// The tags file, if tags persist.
-    pub fn file(&self) -> Option<&PathBuf> {
-        self.file.as_ref()
+    /// Whether tags persist to a file (a disk store), rather than living for this run only.
+    pub fn persists(&self) -> bool {
+        self.store.as_ref().is_some_and(|s| s.root().is_some())
+    }
+
+    fn read_bytes(&self) -> Option<Vec<u8>> {
+        self.store
+            .as_ref()
+            .and_then(|s| s.read(FileKind::EnvTags).ok().flatten())
     }
 
     fn reload(&mut self) {
-        let Some(path) = &self.file else {
+        let Some(store) = &self.store else {
             return;
         };
-        self.mtime = mtime(path);
-        match EnvTags::load(path) {
+        match EnvTags::load_from(store.as_ref()) {
             Ok(tags) => {
                 self.tags = tags;
                 self.error = None;
             }
             Err(e) => self.error = Some(e.to_string()),
         }
+        self.bytes = self.read_bytes();
         // The inventory re-applies whatever was read.
         self.applied = None;
     }
@@ -114,18 +174,11 @@ impl State {
         if self.error.is_some() {
             return;
         }
-        let Some(path) = &self.file else {
+        let Some(store) = &self.store else {
             return;
         };
-        match self.tags.save(path) {
-            Ok(()) => {
-                self.save_error = None;
-                self.mtime = mtime(path);
-            }
-            Err(e) => {
-                self.save_error = Some(format!("{} could not be saved: {e}", core_tags::FILE))
-            }
-        }
+        self.tags.save_to(store.as_ref());
+        self.bytes = Some(self.tags.to_toml().into_bytes());
     }
 
     /// The safety policy over these tags.
@@ -138,39 +191,21 @@ impl State {
     }
 }
 
-fn mtime(p: &std::path::Path) -> Option<SystemTime> {
-    std::fs::metadata(p).and_then(|m| m.modified()).ok()
-}
-
-/// Where tags persist by default: `$WB_HOME/env-tags.toml`; else, in a window,
-/// `~/.clickhouse/workbench/env-tags.toml`; headless and tests keep them in memory.
-fn default_file() -> Option<PathBuf> {
-    let wb_home = std::env::var_os("WB_HOME").is_some_and(|h| !h.is_empty());
-    if !wb_home && (cfg!(test) || rune::is_headless()) {
-        return None;
-    }
-    core_tags::root_from_env().map(|r| r.join(core_tags::FILE))
-}
-
-/// The `FEATURE` poll: load once, re-read on focus when the file changed, and keep the
-/// inventory's tags current.
+/// The `FEATURE` poll: load once from the app's store, re-read on focus when the file changed,
+/// and keep the inventory's tags current.
 fn poll(s: &mut AppState, _now: f64, _tx: &mut Tx) -> bool {
     let mut changed = false;
-    let st = &mut s.env_tags;
-    if !st.loaded {
-        st.loaded = true;
-        st.file = default_file();
-        st.reload();
+    if !s.env_tags.loaded {
+        let store = s.store.store().clone();
+        s.env_tags.use_store(Some(store));
         changed = true;
     }
+    let st = &mut s.env_tags;
     let v = s.inventory.scheduler.visibility();
     if st.last_visibility != Some(v) {
         let refocused = v == Visibility::Focused && st.last_visibility.is_some();
         st.last_visibility = Some(v);
-        if refocused
-            && let Some(path) = &st.file
-            && mtime(path) != st.mtime
-        {
+        if refocused && st.store.is_some() && st.read_bytes() != st.bytes {
             st.reload();
             changed = true;
         }

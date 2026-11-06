@@ -22,7 +22,6 @@ use wb_chctl::ChctlError;
 
 use crate::model::AppTime;
 
-pub use persist::{JobStore, MemoryJobStore};
 pub use runner::{JobRunner, target_kind};
 pub use spec::{
     Backoff, CREATE_TIMEOUT_SECS, Check, InvocationSpec, JobSpec, LOCAL_START_TIMEOUT_SECS,
