@@ -1,0 +1,103 @@
+[
+  {
+    "id": "00000000-0000-4000-8000-0000000000a1",
+    "name": "events-kafka",
+    "serviceId": "00000000-0000-4000-8000-0000000000f0",
+    "state": "Running",
+    "createdAt": "2026-11-01T10:00:00Z",
+    "updatedAt": "2026-11-01T10:00:00Z",
+    "scaling": {
+      "replicas": 1,
+      "concurrency": 1
+    },
+    "source": {
+      "kafka": {
+        "type": "confluent",
+        "format": "JSONEachRow",
+        "brokers": "b0.kafka.invalid:9092,b1.kafka.invalid:9092",
+        "topics": "events",
+        "consumerGroup": "clickpipes-events",
+        "authentication": "FAKE-AUTH-SCRAM-SHA-512",
+        "caCertificate": "-----BEGIN CERTIFICATE-----\nFAKECERT\n-----END CERTIFICATE-----"
+      }
+    },
+    "destination": {
+      "database": "ingest",
+      "table": "events",
+      "managedTable": false,
+      "columns": [
+        {
+          "name": "ts",
+          "type": "DateTime"
+        },
+        {
+          "name": "user_id",
+          "type": "UInt64"
+        }
+      ]
+    },
+    "fieldMappings": [
+      {
+        "sourceField": "ts",
+        "destinationField": "ts"
+      }
+    ]
+  },
+  {
+    "id": "00000000-0000-4000-8000-0000000000a2",
+    "name": "logs-s3",
+    "serviceId": "00000000-0000-4000-8000-0000000000f0",
+    "state": "Stopped",
+    "source": {
+      "objectStorage": {
+        "type": "s3",
+        "format": "JSONEachRow",
+        "url": "https://wb-bucket.s3.invalid/landing/*.json?X-Amz-Credential=AKIAFAKEFAKEFAKE",
+        "authentication": "FAKE-AUTH-IAM-USER",
+        "iamRole": "arn:aws:iam::000000000000:role/fake-clickpipes",
+        "isContinuous": true
+      }
+    },
+    "destination": {
+      "database": "ingest",
+      "table": "logs",
+      "managedTable": false
+    }
+  },
+  {
+    "id": "00000000-0000-4000-8000-0000000000a3",
+    "name": "app-cdc",
+    "serviceId": "00000000-0000-4000-8000-0000000000f0",
+    "state": "Running",
+    "source": {
+      "postgres": {
+        "host": "pg.invalid",
+        "port": 5432,
+        "database": "app",
+        "authentication": "FAKE-AUTH-BASIC",
+        "type": "postgres",
+        "settings": {
+          "replicationMode": "cdc",
+          "syncIntervalSeconds": 60
+        },
+        "tableMappings": [
+          {
+            "sourceSchemaName": "public",
+            "sourceTable": "users",
+            "targetTable": "public_users",
+            "tableEngine": "ReplacingMergeTree"
+          },
+          {
+            "sourceSchemaName": "public",
+            "sourceTable": "orders",
+            "targetTable": "public_orders",
+            "tableEngine": "ReplacingMergeTree"
+          }
+        ]
+      }
+    },
+    "destination": {
+      "database": "ingest"
+    }
+  }
+]

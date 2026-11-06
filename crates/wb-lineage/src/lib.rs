@@ -1,16 +1,18 @@
 //! `wb-lineage`: lineage graphs (design/01-architecture.md, "Crates"; issue WB-034).
 //!
 //! Turns rows already fetched from `system.tables`, `system.databases`, `system.dictionaries`,
-//! `system.view_refreshes` and `clickhousectl cloud clickpipe list <SERVICE_ID> --json` into a typed [`Graph`].
-//! Pure: no IO, no UI, no SQL execution. WB-035 fetches the rows and draws the graph.
+//! `system.view_refreshes` and `clickhousectl cloud clickpipe list <SERVICE_ID> --json` into a typed [`Graph`],
+//! and lays it out left to right ([`layout()`], WB-035). Pure: no IO, no UI, no SQL execution. WB-035 fetches the rows and draws the graph.
 
 mod engines;
 mod extract;
 pub mod ids;
+pub mod layout;
 mod model;
 pub mod sql;
 
 pub use extract::extract;
+pub use layout::{EdgeRoute, Layout, LayoutOptions, NodeBox, RankBand, layout};
 pub use model::{
     ClickPipeRow, DatabaseRow, Diagnostic, DictionaryRow, Edge, EdgeId, EdgeKind, ExtractOptions,
     Graph, Inputs, Node, NodeFlags, NodeId, NodeKind, NodeState, NodeStats, PipeDatabase,
