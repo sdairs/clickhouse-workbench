@@ -1,0 +1,7 @@
+version = 1
+
+[[remote]]
+id = "8d6c3a52-1f0e-4a8e-9b51-0c2d6e5f7a10"
+name = "ch-shard-a"
+host = "ch-a.db.example.invalid
+http_port = 8443

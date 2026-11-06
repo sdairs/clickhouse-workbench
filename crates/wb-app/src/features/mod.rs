@@ -28,6 +28,7 @@ pub mod local_servers;
 pub mod palette;
 pub mod projects;
 pub mod query;
+pub mod remotes;
 pub mod results;
 pub mod schema;
 pub mod terminal;
@@ -52,6 +53,7 @@ pub static FEATURES: &[&Feature] = &[
     &palette::FEATURE,
     &projects::FEATURE,
     &query::FEATURE,
+    &remotes::FEATURE,
     &results::FEATURE,
     &schema::FEATURE,
     &terminal::FEATURE,

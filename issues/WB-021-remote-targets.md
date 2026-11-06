@@ -52,12 +52,15 @@ Cloud. chctl has no remote targets yet (D-08), so the app keeps a temporary regi
   `QueryError` variant, never from message text: `Connect { hint }` → DNS lookup failed / connection refused / TLS
   handshake failed (adds "Is the CA certificate right?") per `ConnectHint`; `Timeout` → timed out; `Auth`, or
   `Server` with `code == 516` (AUTHENTICATION_FAILED) → authentication failed; any other `Server` → "<code>:
-  <message>".
-- **Health probe**: WB-006's `RefreshKind::Remote(uuid)` per registered remote (`watch` on add, `unwatch` on
-  delete), driving the same query through WB-024's `ConnectionResolver::resolve(&TargetId::Remote { id })`,
-  every 30 s while the window is visible, 5 s timeout, at most 4 probes in flight; results go to
-  `Scope::Remote(uuid)`. Success → `Running`, version,
-  `facts.uptime`, `last_seen`. Failure → backoff 30 → 60 → 120 → 300 s cap, reset on success; Retry probes now.
+  <message>". (WB-024's `ConnectHint` has no DNS or refused hint for remotes, so only `TlsUntrusted` gets its own
+  class; every other `Connect` reads "Could not connect: <message>".)
+- **Health probe**: `wb_core::remotes::ProbeScheduler` per registered remote (`watch` on add, `unwatch` on
+  delete; WB-006's `Scheduler` has no remote cadence, backoff or in-flight cap), driving the same query over an
+  `HttpDirect` built from the registry entry with its CA bundle (WB-024's `ConnectionResolver` reads inventory
+  endpoints, which carry no CA path), every 30 s while the window is visible, 5 s timeout, at most 4 probes in
+  flight; results go to `Scope::Remote(uuid)`. Success → `Running`, version,
+  uptime, `last_seen`. Failure → backoff 30 → 60 → 120 → 240 → 300 s cap (after 1, 2, 3, 4, 5+ failures in a
+  row), reset on success; Retry probes now.
   All remotes probe on window focus. Paused while hidden.
 
 | Situation | `Status` | Row detail |
@@ -75,8 +78,8 @@ Cloud. chctl has no remote targets yet (D-08), so the app keeps a temporary regi
 - **Inspector**: host, ports, TLS and CA path (abbreviated), user, password "saved in keychain" / "none", version,
   uptime, last seen, and the probe SQL. There is no chctl command to show; the inspector says "Stored by Workbench
   in ~/.clickhouse/workbench/remotes.toml (until clickhousectl supports remotes, CHG-03)".
-- **File handling**: `remotes.toml` is read at start and re-read on window focus when its mtime changed (hand
-  edits are allowed). Written atomically (temp file + rename) with mode 0600. Unknown keys are preserved. A parse
+- **File handling**: `remotes.toml` is read at start and re-read on window focus when its bytes changed (hand
+  edits are allowed; as WB-022 does for `env-tags.toml`). Written atomically (temp file + rename) with mode 0600. Unknown keys are preserved. A parse
   error keeps the last good registry in memory and shows a toast with the line and column; the app never
   overwrites a file it could not parse.
 
@@ -110,11 +113,13 @@ added_at = "2026-11-06T12:00:00Z"
 pub struct RemoteTarget { pub id: Uuid, pub name: String, pub group: String, pub host: String,
                           pub http_port: u16, pub native_port: Option<u16>, pub tls: bool,
                           pub ca_path: Option<PathBuf>, pub user: String, pub secret_ref: Option<String>, pub database: Option<String>,
-                          pub added_at: DateTime<Utc>, extra: toml::Table }
+                          pub added_at: String /* RFC 3339 UTC; the workspace has no chrono */, extra: toml::Table }
 pub struct RemoteRegistry { /* load, save, add, update, remove, groups(), by_id() */ }
 pub fn parse_endpoint(input: &str) -> ParsedEndpoint;          // "https://h:8443/" → host, tls, port
 pub enum HealthState { Unknown, Ok { version: String, uptime: Duration, at: SystemTime },
-                       Failing { class: ProbeFailure, message: String, consecutive: u32, last_seen: Option<SystemTime> } }
+                       Failing { class: ProbeFailure, message: String, consecutive: u32, last_seen: Option<SystemTime>,
+                                 version: Option<String> /* kept for the "retrying" row */ } }
+pub struct ProbeScheduler { /* watch, unwatch, due(now), completed, retry, focused, set_visibility, next_wake */ }
 pub fn status_for(h: &HealthState) -> Status;                  // the table above
 pub fn next_probe_delay(h: &HealthState) -> Duration;          // 30 s, backoff to 300 s
 ```
@@ -140,7 +145,8 @@ pub fn next_probe_delay(h: &HealthState) -> Duration;          // 30 s, backoff 
       test reading the file.
 - [ ] Test connection with WB-024's `FakeClickHouse` returning `24.12.3.47`, `273000` shows "Connected · ClickHouse
       24.12.3.47 · up 3 d 3 h" on `remotes/dialog/test-result` — `rune::Runtime` test.
-- [ ] A fake TLS failure shows the TLS class and the CA hint; a fake exception 516 shows "authentication failed" —
+- [ ] A fake TLS failure (a connector returning `Connect { hint: TlsUntrusted }`: `FakeClickHouse` speaks plain
+      HTTP) shows the TLS class and the CA hint; a fake exception 516 shows "authentication failed" —
       `rune::Runtime` tests.
 - [ ] Scene `remotes-two-groups`: "Remote · k8s-onprem" with `ch-shard-a` green and `ch-shard-b` red
       "unreachable · 3m" — `--tree` assertion on `remotes/row/<key>`.
@@ -155,10 +161,11 @@ pub fn next_probe_delay(h: &HealthState) -> Duration;          // 30 s, backoff 
 
 ## Files
 
-- `workbench/crates/wb-core/src/remotes.rs` (new) and tests.
-- `workbench/crates/wb-app/src/features/remotes/` (new): `mod.rs`, `sidebar.rs`, `dialog.rs`, `probe.rs`,
-  `inspector.rs`, `scenes.rs`.
-- `workbench/fixtures/remotes/remotes.toml`, `remotes-bad.toml` (new; hosts under `example.invalid`).
+- `workbench/crates/wb-core/src/remotes.rs` and `remotes/health.rs` (new, split for the 800-line rule) and tests.
+- `workbench/crates/wb-app/src/features/remotes/` (new): `mod.rs`, `sidebar.rs`, `dialog.rs`, `form.rs`, `probe.rs`,
+  `inspector.rs`, `scenes.rs`, `tests.rs`.
+- `workbench/fixtures/remotes/remotes.toml`, `remotes-bad.toml`, `http-version-uptime.json` (new; hosts under
+  `example.invalid`).
 - Registration lines: `features/mod.rs`, `actions.rs`, `scenes.rs`.
 
 ## Notes
@@ -171,3 +178,13 @@ pub fn next_probe_delay(h: &HealthState) -> Duration;          // 30 s, backoff 
   path for remotes; check it does, and add it there if not.
 - WB-024's resolver reads "registry user + keychain" for remotes: it reads this issue's `RemoteRegistry`.
 - Fixture and scene hosts must not be real hostnames.
+
+## Log
+
+
+- 2026-11-06 — merged. Landed: `features/remotes/` — self-hosted remote servers using CHG-03's fallback
+  (`remotes.toml` under WB_HOME; passwords only in WB-048's SecretStore, never in the file or argv). Add/Edit
+  dialog with Test connection (FakeClickHouse in tests), Remote sidebar section in WB-012/017 row style with env
+  badges, retry and delete. Verifier round 1 asked for the row context menu (`remotes/menu`: Edit, Retry, Delete
+  with disabled reasons; Runtime test right-clicks a row and opens Edit) and a TLS label in the dialog's field-label
+  style; both done, passed round 2.

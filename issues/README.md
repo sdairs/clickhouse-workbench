@@ -36,7 +36,7 @@ Size: **S** ≤ half a day of agent work, **M** ≤ a day, **L** more (split it 
 | [WB-018](WB-018-cloud-create-wizard.md) | Cloud service create wizard (owns the one-time `secret_reveal` widget) | wb-app | M | 010, 017, 048 | done |
 | [WB-019](WB-019-cloud-service-lifecycle.md) | Cloud service start / stop / wake / scale / delete / reset password | wb-app | M | 010, 017, 018, 022, 048 | done |
 | [WB-020](WB-020-cloud-postgres.md) | Cloud Postgres services: list, detail, lifecycle | wb-app | M | 010, 017, 018, 022, 048 | done |
-| [WB-021](WB-021-remote-targets.md) | Remote self-hosted targets: register, test, health | wb-core, wb-app | M | 006, 024-b, 048 | todo |
+| [WB-021](WB-021-remote-targets.md) | Remote self-hosted targets: register, test, health | wb-core, wb-app | M | 006, 024-b, 048 | done |
 | [WB-022](WB-022-environment-tags.md) | Environment tags, `SafetyPolicy`, typed-name confirm dialog | wb-core, wb-app | S | 006 | done |
 | [WB-023](WB-023-fleet-dashboard.md) | Fleet dashboard (home) | wb-app | M | 012, 017, 021 | todo |
 

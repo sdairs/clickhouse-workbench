@@ -1,0 +1,39 @@
+# A hand-written remotes.toml (WB-021): two groups, an unknown top-level key and an unknown
+# per-remote key that must survive a round trip. Hosts are under example.invalid.
+version = 1
+note = "kept by Workbench"
+
+[[remote]]
+id = "8d6c3a52-1f0e-4a8e-9b51-0c2d6e5f7a10"
+name = "ch-shard-a"
+group = "k8s-onprem"
+host = "ch-a.db.example.invalid"
+http_port = 8443
+native_port = 9440
+tls = true
+ca_path = "/fixture/certs/onprem-ca.pem"
+user = "default"
+secret_ref = "password/remote:8d6c3a52-1f0e-4a8e-9b51-0c2d6e5f7a10"
+database = "analytics"
+added_at = "2026-11-06T12:00:00Z"
+owner = "platform-team"
+
+[[remote]]
+id = "8d6c3a52-1f0e-4a8e-9b51-0c2d6e5f7a11"
+name = "ch-shard-b"
+group = "k8s-onprem"
+host = "ch-b.db.example.invalid"
+http_port = 8443
+tls = true
+user = "default"
+added_at = "2026-11-06T12:01:00Z"
+
+[[remote]]
+id = "8d6c3a52-1f0e-4a8e-9b51-0c2d6e5f7a12"
+name = "warehouse"
+group = "dc-east"
+host = "10.0.0.12"
+http_port = 8123
+tls = false
+user = "analyst"
+added_at = "2026-11-06T12:02:00Z"
