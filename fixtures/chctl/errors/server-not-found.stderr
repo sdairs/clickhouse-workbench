@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "server_not_found",
+    "message": "Server 'nope' not found",
+    "command": "clickhousectl local clickhouse list"
+  }
+}

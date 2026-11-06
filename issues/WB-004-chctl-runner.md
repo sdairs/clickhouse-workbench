@@ -25,8 +25,8 @@ in one place.
 
 ## Behaviour
 
-- **Locate** (`locate`): in order, the `settings.chctl_path` value, `$CLICKHOUSECTL`, each `PATH` entry for
-  `clickhousectl` then `chctl`, then `extra_dirs` supplied by the caller (WB-050 passes the login-shell PATH and
+- **Locate** (`locate`): in order, the `settings.chctl_path` value, `$CLICKHOUSECTL`, every `PATH` entry for
+  `clickhousectl`, then every `PATH` entry for `chctl`, then `extra_dirs` (same two passes) supplied by the caller (WB-050 passes the login-shell PATH and
   well-known install dirs). The first existing executable file wins. None → `LocateError::NotFound { searched }`.
 - **Version gate**: run `<bin> --version` (timeout 5 s), parse `clickhousectl X.Y.Z` from stdout. Below
   `MIN_VERSION` (0.5.0, the release this design was checked against) → `LocateError::TooOld { found, min }`; the
