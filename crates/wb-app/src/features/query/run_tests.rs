@@ -98,7 +98,7 @@ fn edit_deltas() {
 #[test]
 fn readiness_by_status_and_location() {
     use std::path::PathBuf;
-    use wb_core::{Source, TargetFacts};
+    use wb_core::{Source, TargetFacts, TargetId};
     let t = |status, location, kind| Target {
         id: TargetId::LocalClickHouse {
             project: PathBuf::from("/fixture"),
@@ -144,6 +144,4 @@ fn readiness_by_status_and_location() {
         readiness_of(&t(Status::Running, local(), Engine::Postgres)),
         Readiness::Unsupported
     );
-    assert!(default_resolver(&t(Status::Stopped, local(), Engine::ClickHouse)).is_err());
-    assert!(default_resolver(&t(Status::Running, cloud(), Engine::ClickHouse)).is_ok());
 }

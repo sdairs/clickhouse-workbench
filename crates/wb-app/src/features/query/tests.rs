@@ -26,6 +26,13 @@ fn setup(t: Arc<ScriptedTransport>) -> (Runtime<AppState>, TabId) {
     let mut s = AppState::default();
     crate::services::prime(&mut s, "m0-demo.toml", "/home/user/acme")
         .unwrap_or_else(|e| panic!("m0-demo: {e}"));
+    // Runs spawn on Services' runtime, which a window starts; a test hands one over.
+    let workers = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap_or_else(|e| panic!("runtime: {e}"));
+    s.services.set_runtime(workers);
     s.query.resolver = Arc::new(move |_target| {
         Ok(Resolved {
             transport: t.clone(),
@@ -72,7 +79,7 @@ fn click(rt: &mut Runtime<AppState>, k: &str) {
     rt.frame(DT);
 }
 
-/// Frames until the tab's run is over (the worker runs on the query runtime's thread).
+/// Frames until the tab's run is over (the worker runs on Services' runtime).
 fn wait_idle(rt: &mut Runtime<AppState>, id: TabId) {
     for _ in 0..400 {
         rt.frame(DT);
@@ -103,7 +110,7 @@ fn cmd_return_runs_only_the_statement_under_the_caret() {
     assert_eq!(reqs[0].sql, "SELECT 2");
     assert_eq!(reqs[0].tag, None, "user SQL goes byte-identical");
     let tab = &rt.state.query.tabs[&id];
-    assert_eq!(reqs[0].session.as_ref(), Some(&tab.session.id));
+    assert_eq!(reqs[0].session.as_ref(), Some(tab.session.id()));
     assert_eq!(tab.results.entries.len(), 1);
     assert_eq!(
         tab.results.entries[0].state,
@@ -292,7 +299,7 @@ fn a_query_api_target_sends_no_session() {
     assert_eq!(reqs[1].database.as_deref(), Some("analytics"));
     let tab = &rt.state.query.tabs[&id];
     assert_eq!(tab.database.as_deref(), Some("analytics"));
-    assert_eq!(tab.session.recorded, ["USE analytics"]);
+    assert_eq!(tab.session.recorded(), ["USE analytics"]);
 }
 
 #[test]

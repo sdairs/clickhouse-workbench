@@ -1,8 +1,10 @@
 //! `query`: SQL editor tabs (WB-025). Tab kind `"query"`: a target chip and database over a
 //! ClickHouse-highlighted editor, run statement-under-caret / selection / all on WB-024's
-//! transports, `.sql` open and save, unsaved state, and the error position marked in the
-//! editor. Results show as a summary list until WB-026's grid; the finished-run log
-//! (`QueryFeatureState::finished`) is what history, schema and activity read.
+//! transports (installed by `conn::wire`: `HttpDirect`, or the Query API for a Cloud service
+//! without a password), `.sql` open and save, unsaved state, and the error position marked in
+//! the editor. Runs spawn on Services' runtime and wake the UI through its waker. Results show
+//! as a summary list until WB-026's grid; the finished-run log (`QueryFeatureState::finished`)
+//! is what history, schema and activity read.
 //!
 //! Keys: `query/tab/<id>`, `query/header`, `query/target` (+ `query/target-chip`,
 //! `query/target-name`), `query/database`, `query/route`, `query/run`, `query/run-all`,
@@ -10,6 +12,7 @@
 //! `query/status-bar`, `query/error-mark`, `query/results`, `query/result/<i>`,
 //! `query/enable-query-api`, `query/enable-dialog`, `query/overwrite-dialog`.
 
+pub mod conn;
 pub mod editor;
 pub mod files;
 pub mod highlight;
@@ -585,6 +588,7 @@ fn overlays(s: &AppState, _cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) {
 
 fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     s.query.now = now;
+    conn::wire(s);
     let mut changed = run::land(s);
     // Tabs the shell closed (a confirmed close) let go of their state here.
     let gone: Vec<TabId> = s
@@ -609,13 +613,15 @@ fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
             changed = true;
         }
     }
-    if busy
-        || s.query
-            .databases
-            .values()
-            .any(|d| *d == state::DbList::Loading)
+    // Workers wake the UI through Services' waker as each message lands. Only without one (a
+    // test runtime that never set it) does work in flight poll each frame.
+    if s.services.waker().is_none()
+        && (busy
+            || s.query
+                .databases
+                .values()
+                .any(|d| *d == state::DbList::Loading))
     {
-        // No waker from Services yet: look again next frame while work is in flight.
         tx.wake_after(std::time::Duration::from_millis(16));
     }
     changed

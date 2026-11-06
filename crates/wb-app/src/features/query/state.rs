@@ -16,8 +16,9 @@ use wb_core::{Status, Target, TargetId};
 use wb_query::error::{QueryError, ResolveError};
 use wb_query::progress::Progress;
 use wb_query::result::ResultSet;
+use wb_query::session::Session;
 use wb_query::split::StatementKind;
-use wb_query::transport::{Resolved, Route, SessionId};
+use wb_query::transport::{Resolved, Route};
 
 use crate::shell::TabId;
 
@@ -30,8 +31,9 @@ pub const OPEN_LIMIT: u64 = 5 << 20;
 /// The side pane's default width (points).
 pub const SIDE_WIDTH: f32 = 280.0;
 
-/// Resolves a target to a transport at run time (WB-024-b's `ConnectionResolver` plugs in
-/// here; tests install a `ScriptedTransport`).
+/// Resolves a target to a transport at run time: [`super::conn::wire`] installs WB-024-b's
+/// `ConnectionResolver` here; tests install a `ScriptedTransport`. Runs on the worker (a cache
+/// miss reads the keychain), never on the UI thread.
 pub type Resolver = Arc<dyn Fn(&Target) -> Result<Resolved, ResolveError> + Send + Sync>;
 
 /// A loaded or saved `.sql` file.
@@ -58,29 +60,6 @@ pub enum RunMode {
     Current,
     /// ⇧⌘↩: every statement in the buffer.
     All,
-}
-
-/// The tab's HTTP session: its id and the `SET` / `USE` statements that succeeded in it.
-///
-/// A stand-in for WB-024-b's `wb_query::session::Session` (built in parallel): same id and
-/// record; the replay-on-372 lives there and replaces this type when it merges.
-#[derive(Clone, Debug, Default)]
-pub struct TabSession {
-    pub id: SessionId,
-    pub recorded: Vec<String>,
-}
-
-impl TabSession {
-    pub fn new() -> Self {
-        TabSession::default()
-    }
-
-    /// Records a succeeded `SET` or `USE`.
-    pub fn record(&mut self, kind: StatementKind, sql: &str) {
-        if matches!(kind, StatementKind::Set | StatementKind::Use) {
-            self.recorded.push(sql.to_owned());
-        }
-    }
 }
 
 /// How one statement of a run ended.
@@ -191,7 +170,9 @@ pub struct QueryTab {
     pub file: Option<FileRef>,
     /// [`text_hash`] of the file's text as last loaded or saved.
     pub saved_text_hash: u64,
-    pub session: TabSession,
+    /// WB-024-b's session (`SET`/`USE` replay after code 372). The run's worker holds it while
+    /// a run is in flight and hands it back with `Msg::Done`.
+    pub session: Session,
     pub run: Option<RunState>,
     /// The failing token of the last error, in buffer bytes.
     pub error_mark: Option<Range<usize>>,
@@ -215,7 +196,7 @@ impl Default for QueryTab {
             edit: TextEdit::new(""),
             file: None,
             saved_text_hash: text_hash(""),
-            session: TabSession::new(),
+            session: Session::new(),
             run: None,
             error_mark: None,
             results: ResultsState::default(),
@@ -319,8 +300,21 @@ pub enum Msg {
         index: usize,
         ev: wb_query::transport::QueryEvent,
     },
-    /// The run is over (every statement ended, or it stopped at a failure).
-    Done { tab: TabId, run: u64 },
+    /// The worker resolved the run's target to this route.
+    Routed { tab: TabId, run: u64, route: Route },
+    /// The server had lost the tab's session: a new one replayed `replayed` statements.
+    SessionRenewed {
+        tab: TabId,
+        replayed: usize,
+        temporary_tables_lost: bool,
+    },
+    /// The run is over (every statement ended, or it stopped at a failure), with the tab's
+    /// session back (`None` from a scene's replay, which never took it).
+    Done {
+        tab: TabId,
+        run: u64,
+        session: Option<Session>,
+    },
     /// `SHOW DATABASES` answered for a target.
     Databases {
         target: TargetId,
@@ -405,26 +399,21 @@ pub struct QueryFeatureState {
     pub now: f64,
     pub tx: mpsc::Sender<Msg>,
     pub rx: mpsc::Receiver<Msg>,
-    pub exec: Option<Exec>,
-}
-
-/// The Tokio runtime the run pipeline spawns on. Its own small runtime until Services
-/// (WB-006) exposes its handle.
-pub struct Exec {
-    pub handle: tokio::runtime::Handle,
-    pub _runtime: Option<tokio::runtime::Runtime>,
+    /// What [`super::conn::wire`] installed in `resolver` / `enable_resolver`.
+    pub wiring: super::conn::Wiring,
 }
 
 impl Default for QueryFeatureState {
     fn default() -> Self {
         let (tx, rx) = mpsc::channel();
+        let wiring = super::conn::Wiring::default();
         QueryFeatureState {
             tabs: HashMap::new(),
             finished: VecDeque::new(),
             next_seq: 1,
             next_number: 1,
             next_run: 1,
-            resolver: Arc::new(crate::features::query::run::default_resolver),
+            resolver: wiring.resolver.clone(),
             enable_resolver: None,
             on_fix: None,
             active_target: None,
@@ -437,7 +426,7 @@ impl Default for QueryFeatureState {
             now: 0.0,
             tx,
             rx,
-            exec: None,
+            wiring,
         }
     }
 }
@@ -456,23 +445,6 @@ impl QueryFeatureState {
             self.finished.pop_front();
         }
         self.finished.push_back(run);
-    }
-
-    /// The runtime handle, starting the runtime on first use.
-    pub fn handle(&mut self) -> Option<tokio::runtime::Handle> {
-        if self.exec.is_none() {
-            let rt = tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(1)
-                .thread_name("chwb-query")
-                .enable_all()
-                .build()
-                .ok()?;
-            self.exec = Some(Exec {
-                handle: rt.handle().clone(),
-                _runtime: Some(rt),
-            });
-        }
-        self.exec.as_ref().map(|e| e.handle.clone())
     }
 }
 
