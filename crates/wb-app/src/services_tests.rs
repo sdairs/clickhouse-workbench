@@ -23,8 +23,8 @@ fn demo_state() -> (AppState, Arc<FakeChctl>) {
     let sc = Scenario::load(&scenarios_dir().join("m0-demo.toml")).expect("scenario");
     let mut s = AppState::default();
     let fake = Arc::new(FakeChctl::new(sc, sink(&s)));
-    s.services.project = Some(PathBuf::from("/home/user/acme"));
     start_inline(&mut s, fake.clone());
+    crate::features::projects::fixture(&mut s, "/home/user/acme");
     (s, fake)
 }
 

@@ -28,7 +28,7 @@ pub mod scenes;
 mod use_popover;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use rune::{Cx, TextEdit, Tx};
@@ -274,7 +274,7 @@ pub fn cwd(s: &AppState) -> Option<PathBuf> {
     s.inventory
         .cloud_cwd
         .clone()
-        .or_else(|| s.services.project.clone())
+        .or_else(|| s.projects.active_path().map(Path::to_path_buf))
 }
 
 /// Running local ClickHouse servers whose version is exactly `version` (`26.9.1.585` never

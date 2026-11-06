@@ -32,7 +32,7 @@ pub mod scenes;
 pub mod state;
 pub mod status;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use rune::{Cx, Tx};
@@ -227,7 +227,7 @@ fn follow_project(s: &mut AppState) {
             Some(status::Backend::Tokio { bin: Some(_), .. })
         );
         if real
-            && s.services.project.is_none()
+            && s.projects.active_path().is_none()
             && let Some(d) = &cwd
             && let Err(e) = std::fs::create_dir_all(d)
         {
@@ -235,7 +235,7 @@ fn follow_project(s: &mut AppState) {
         }
         s.inventory.cloud_cwd = cwd;
     }
-    let project = s.services.project.clone();
+    let project = s.projects.active_path().map(Path::to_path_buf);
     let ca = &mut s.cloud_auth;
     if ca.project_seen.as_ref() != Some(&project) {
         let switched = ca.project_seen.is_some();

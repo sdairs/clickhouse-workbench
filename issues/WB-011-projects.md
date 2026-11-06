@@ -33,7 +33,7 @@ where `.env` files go, or which saved Cloud API key is active (API keys are save
   canonical form) and re-key if it differs (symlinked folders). Inventory scopes are `Scope::LocalProject { project,
   engine }` and refresh kinds `RefreshKind::LocalProject(path)` (WB-006): opening a project `watch`es its kind, closing
   `unwatch`es it.
-- **Open**: toolbar project picker → "Open folder…" (⌘O) calls `tx.open_folder(FileDialogOptions { title:
+- **Open**: toolbar project picker → "Open folder…" (⇧⌘O; ⌘O is WB-025's "Open SQL file") calls `tx.open_folder(FileDialogOptions { title:
   "Open project".into(), .. }, cb)`. Cancel does nothing. A path that is not a directory or not readable shows
   an inline error in the picker. Opening an already-open project just activates it.
 - **Open projects** (several at once): each gets one sidebar section "Local · <display>" (rendered by WB-012).
@@ -65,8 +65,10 @@ where `.env` files go, or which saved Cloud API key is active (API keys are save
 
 ## Data and commands
 
-- `local init --json`, cwd = project path → `{ "paths": [".clickhouse/", ".clickhouse/.gitignore",
-  "clickhouse/", "postgres/"] }` (only the paths created by this run). Errors: `io_error` (envelope).
+- `local init --json`, cwd = project path → `{ "paths": [".clickhouse/", "clickhouse/", "postgres/"] }`
+  (only the top-level paths created by this run; captured from chctl 0.5.0). Errors: `io_error` (envelope,
+  `"Local I/O operation failed"`). WB-010's runner keeps no stdout, so the projects feature taps the jobs
+  driver for this command's output (and the refresh driver for `project_scope.path`).
 - No other chctl command is owned here; WB-012 runs the list commands with the cwd this issue provides.
 - Types (wb-core, `wb-core/src/projects.rs`):
 
@@ -96,9 +98,11 @@ pub fn abbreviate_home(path: &Path) -> String;      // "~/acme"
   folder…" item triggers `tx.open_folder`.
 - Keys: `projects/picker`, `projects/picker/item/<project-id>`, `projects/picker/recent/<project-id>`,
   `projects/picker/open-folder`, `projects/picker/init`, `projects/picker/close`, `projects/empty/open`.
-- Actions (palette, `actions.rs`): `projects.open` (⌘O), `projects.switch`, `projects.init`, `projects.close`.
+- Actions (palette, `actions.rs`): `projects.open` (⇧⌘O), `projects.switch`, `projects.init`, `projects.close`,
+  and `projects.copy-init-command` (the failed-init toast's "Copy command").
 - Scenes: `projects-none` (nothing open), `projects-one-active`, `projects-three-open-with-recents` (one
-  missing recent), `projects-init-done` (toast after init).
+  missing recent), `projects-picker-error` (a file chosen as a folder), `projects-init-running` (the job
+  queued), `projects-init-done` (toast after init).
 
 ## Acceptance criteria
 
@@ -106,7 +110,7 @@ pub fn abbreviate_home(path: &Path) -> String;      // "~/acme"
       opens as the same project as its target — unit test.
 - [ ] Opening the same folder twice yields one open project and moves it to the top of recents; recents cap
       at 10 — unit test on `Projects`.
-- [ ] ⌘O shows a folder dialog; resolving it with `/fixture/acme` adds a "Local · /fixture/acme" sidebar
+- [ ] ⇧⌘O shows a folder dialog; resolving it with `/fixture/acme` adds a "Local · /fixture/acme" sidebar
       section and activates it; cancelling changes nothing — `rune::Runtime` test using
       `Runtime::file_dialog()` / `resolve_file_dialog`.
 - [ ] Every local chctl invocation issued while `/fixture/acme` is active has `cwd = /fixture/acme` —

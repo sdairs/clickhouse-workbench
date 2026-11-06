@@ -8,7 +8,6 @@
 //!
 //! Everything is read and landed before the first frame, so `--tree` is the same on every run.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use wb_chctl::fake::{Scenario, ScenarioError, scenarios_dir};
@@ -31,8 +30,8 @@ pub fn start(
     sc.initial_flags
         .extend(flags.iter().map(|f| (*f).to_owned()));
     let fake = Arc::new(FakeChctl::new(sc, VecSink::new()));
-    s.services.project = Some(PathBuf::from(PROJECT));
     services::start_inline(s, fake.clone());
+    crate::features::projects::fixture(s, PROJECT);
     s.inventory.prime(&fake, 0.0);
     open_page(s);
     settle(s);

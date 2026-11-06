@@ -31,12 +31,12 @@ pub fn cloud_cwd(project: Option<&Path>, wb_root: Option<&Path>) -> Option<PathB
     }
 }
 
-/// [`cloud_cwd`] for the app as it is now. Until WB-011 the active project is the one
-/// `Services` watches (`services.project`); the root is `$WB_HOME`, else
+/// [`cloud_cwd`] for the app as it is now: the active project is WB-011's
+/// (`AppState::projects.active_path()`); the root is `$WB_HOME`, else
 /// `~/.clickhouse/workbench`.
 pub fn app_cloud_cwd(s: &AppState) -> Option<PathBuf> {
     let root = wb_core::persist::Paths::from_env().map(|p| p.root);
-    cloud_cwd(s.services.project.as_deref(), root.as_deref())
+    cloud_cwd(s.projects.active_path(), root.as_deref())
 }
 
 /// How this feature runs chctl: answered at once from the fake (headless, scenes, tests), or on

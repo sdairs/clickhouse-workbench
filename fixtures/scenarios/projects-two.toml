@@ -1,0 +1,55 @@
+# Two projects (WB-011): `/fixture/acme` with `default` (running) and `dev` (stopped), and
+# `/fixture/billing`, whose ClickHouse list answers one stopped server on its first call and two
+# servers (one running) from then on, so a refresh that runs when billing is activated shows at
+# once (the 5 s cadence would be too late for the walkthrough's mark). Postgres lists are empty;
+# `--global` sees acme's `default`, billing's and a server in `/fixture/scratch`; Cloud is
+# signed out with no organizations.
+#
+#   WB_FAKE_CHCTL=fixtures/scenarios/projects-two.toml cargo run -p wb-app
+name = "projects-two"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--global", "--json"]
+stdout = "chctl/local-clickhouse-list-global.projects.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+cwd = "/fixture/acme"
+stdout_inline = '''
+{"servers":[{"name":"default","running":true,"pid":4242,"version":"26.9.1.1312","http_port":8123,"tcp_port":9000,"engine":"clickhouse"},{"name":"dev","running":false,"engine":"clickhouse"}],"total_servers":2,"total_running_servers":1,"project_scope":{"kind":"exact_current_project","path":"/fixture/acme","parent_projects_searched":false}}
+'''
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+cwd = "/fixture/billing"
+
+[[rule.sequence]]
+stdout_inline = '''
+{"servers":[{"name":"billing","running":false,"engine":"clickhouse"}],"total_servers":1,"total_running_servers":0,"project_scope":{"kind":"exact_current_project","path":"/fixture/billing","parent_projects_searched":false}}
+'''
+
+[[rule.sequence]]
+stdout_inline = '''
+{"servers":[{"name":"billing","running":true,"pid":6262,"version":"26.9.1.1312","http_port":8125,"tcp_port":9002,"engine":"clickhouse"},{"name":"reports","running":false,"engine":"clickhouse"}],"total_servers":2,"total_running_servers":1,"project_scope":{"kind":"exact_current_project","path":"/fixture/billing","parent_projects_searched":false}}
+'''
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+stdout = "chctl/local-clickhouse-list.empty.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.signed-out.json"
+
+[[rule]]
+argv = ["cloud", "org", "list", "--json"]
+stdout_inline = "[]\n"

@@ -211,7 +211,7 @@ pub fn display_path(p: &Path) -> String {
 
 /// Where chctl saves a key for this app as it is now.
 pub fn where_saved(s: &AppState) -> String {
-    match &s.services.project {
+    match s.projects.active_path() {
         Some(p) => format!(
             "Saved by clickhousectl in {}/.clickhouse/credentials.json — this project only.",
             display_path(p)

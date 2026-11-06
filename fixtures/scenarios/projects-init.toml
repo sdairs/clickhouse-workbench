@@ -1,0 +1,54 @@
+# `local init` (WB-011): `/fixture/acme` has no `.clickhouse/` yet; `local init --json` there
+# creates `.clickhouse/`, `clickhouse/` and `postgres/` on its first run and nothing after
+# (it is idempotent). In `/fixture/readonly` it fails with chctl's `io_error` envelope. Every
+# project has no servers; Cloud is signed out with no organizations.
+#
+#   WB_FAKE_CHCTL=fixtures/scenarios/projects-init.toml cargo run -p wb-app
+name = "projects-init"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "init", "--json"]
+cwd = "/fixture/acme"
+
+[[rule.sequence]]
+stdout = "chctl/local-init.created.json"
+
+[[rule.sequence]]
+stdout = "chctl/local-init.already.json"
+
+[[rule]]
+argv = ["local", "init", "--json"]
+cwd = "/fixture/readonly"
+exit = 1
+stderr = "chctl/errors/local-init-io-error.stderr"
+
+[[rule]]
+argv = ["local", "init", "--json"]
+stdout = "chctl/local-init.already.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--global", "--json"]
+stdout_inline = '''
+{"servers":[],"total_servers":0,"total_running_servers":0}
+'''
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+stdout = "chctl/local-clickhouse-list.empty.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.signed-out.json"
+
+[[rule]]
+argv = ["cloud", "org", "list", "--json"]
+stdout_inline = "[]\n"

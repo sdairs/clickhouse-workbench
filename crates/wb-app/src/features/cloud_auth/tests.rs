@@ -4,7 +4,7 @@
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
@@ -74,8 +74,8 @@ fn app(scenario: &str, sink: Arc<dyn CommandSink>) -> (AppState, Arc<FakeChctl>)
     let fake = Arc::new(FakeChctl::new(sc, sink));
     let mut s = AppState::default();
     s.env_tags.use_store(None);
-    s.services.project = Some(PathBuf::from(PROJECT));
     crate::services::start_inline(&mut s, fake.clone());
+    crate::features::projects::fixture(&mut s, PROJECT);
     (s, fake)
 }
 
