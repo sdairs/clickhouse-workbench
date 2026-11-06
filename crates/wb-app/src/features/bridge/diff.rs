@@ -35,7 +35,7 @@ pub fn open(
     s.bridge.diffs.insert(
         id,
         DiffTab {
-            title: format!("Diff: {l} ↔ {r}"),
+            title: format!("Diff: {l} → {r}"),
             state,
         },
     );

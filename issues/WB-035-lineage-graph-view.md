@@ -47,7 +47,9 @@ once if the tab is visible). Results land via
    reversed for ranking only (`EdgeRoute::reversed`), drawn in their real direction.
 3. Rank: `Endpoint`, `TableFunction`, `ExternalDatabase` and `ClickPipe` nodes with no predecessors sit in rank 0;
    everything else gets longest-path rank. A rank's column header is the `Role` shared by at least 60% of its
-   real nodes (SOURCES, LANDING, TRANSFORMS, TARGETS, SERVING as in the wireframe), else blank.
+   real nodes (SOURCES, LANDING, TRANSFORMS, TARGETS, SERVING as in the wireframe), else blank. The canvas
+   (FU-05) is stricter: a header only over a rank whose nodes all share one role, and one header per run of
+   adjacent ranks with that role.
 4. Edges spanning more than one rank get dummy nodes.
 5. Order within ranks: initial order by DFS discovery; then `sweeps` (default 8) alternating down/up median
    sweeps; ties by previous position, then id; keep the ordering with the fewest crossings (counted per adjacent
@@ -71,7 +73,8 @@ strokes have no dash pattern. Edge colour by kind group from the theme: flow (`T
 - Above 1 500 nodes, cards outside the viewport plus one viewport of margin are not built; a pan handler that
   moves the camera past that margin skips `live_only` so the view re-culls.
 - ⌘0 fits the bounds (95%, zoom ≤ 1.5); ⌘= / ⌘- step zoom by 1.25 about the centre. The first layout of a tab
-  fits; later refetches keep the camera unless the user has not moved it.
+  fits; when that fit would be below zoom 0.4 (FU-05) it opens at zoom 0.75 instead, centred on the densest
+  viewport's worth of cards; later refetches keep the camera unless the user has not moved it.
 
 **Node cards** (auto width 160–260 pt, 56 pt tall): kind glyph and kind tint, name (`.truncate_middle()`),
 second line engine or summary (`Kafka · events`, `every 1h`, `Distributed · wb_local`), right-aligned size chip,

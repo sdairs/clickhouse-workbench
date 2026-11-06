@@ -304,7 +304,7 @@ pub fn grid<E: EntrySource>(opts: GridOptions, s: &AppState, vcx: &mut ViewCtx<'
             .w(total)
             .child(table.h(TableStyle::from_kit(k).header_height + 2.0))
             .child(
-                text("0 rows")
+                text("No rows")
                     .key("results/empty-rows")
                     .font(k.ty.small)
                     .color(k.c.text_muted)

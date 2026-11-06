@@ -132,10 +132,12 @@ pub fn https_url(e: &ServiceEndpoint) -> Option<String> {
     (e.protocol == "https").then(|| format!("https://{}:{}", e.host, e.port))
 }
 
-/// "12 s ago", "3 min ago", "2 h ago".
+/// "just now", "12 s ago", "3 min ago", "2 h ago".
 pub fn age(secs: f64) -> String {
     let s = secs.max(0.0);
-    if s < 60.0 {
+    if s < 1.0 {
+        "just now".into()
+    } else if s < 60.0 {
         format!("{} s ago", s.floor() as i64)
     } else if s < 3600.0 {
         format!("{} min ago", (s / 60.0).floor() as i64)

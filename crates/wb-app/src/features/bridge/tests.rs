@@ -66,7 +66,7 @@ fn request(
             .actions_tx
             .try_send(ActionRequest {
                 session: SessionId("3f6c1e2a-claude".into()),
-                label: "claude · acme".into(),
+                label: "Claude Code · acme".into(),
                 action,
                 reply: tx,
             })

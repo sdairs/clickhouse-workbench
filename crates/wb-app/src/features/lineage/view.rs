@@ -476,7 +476,7 @@ fn toolbar(s: &AppState, id: TabId, tab: &LineageTab, cache: Option<&Cached>, th
         bar = bar.child(
             el().key("lineage/databases/scroll")
                 .scroll_x()
-                .scroll_edge_fade(16.0)
+                .scroll_edge_fade(48.0)
                 .shrink()
                 .min_w(0.0)
                 .child(chips),
@@ -698,8 +698,8 @@ fn loading(s: &AppState, tab: &LineageTab, th: &Theme) -> El {
 fn error(id: TabId, tab: &LineageTab, e: &super::source::LineageError, th: &Theme) -> El {
     let k = th.kit;
     let mut card = Card::new()
-        .title("Couldn't read lineage", None)
-        .description(e.message().to_owned());
+        .title("Couldn't read lineage", Some(k.glyph.circle_x))
+        .description(e.summary());
     if let Some(details) = e.details() {
         card = card.child(
             Collapsible::new("Details", tab.details_open)

@@ -351,7 +351,9 @@ pub fn view(s: &AppState, id: TabId, vcx: &mut ViewCtx<'_>) -> El {
             text("Results appear here. ⌘↩ runs the statement under the caret, ⇧⌘↩ runs them all.")
                 .key("results/empty")
                 .font(k.ty.small)
-                .color(k.c.text_faint),
+                .color(k.c.text_faint)
+                .wrap()
+                .w_full(),
         );
     };
     let mut area = area

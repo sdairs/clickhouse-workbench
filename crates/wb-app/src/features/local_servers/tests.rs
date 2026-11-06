@@ -322,9 +322,16 @@ fn selecting_a_running_row_fills_the_inspector() {
     assert!(rt.find("local_servers/inspector/persists").is_some());
     let els = rt.elements();
     assert!(
-        els.iter().any(|e| e.text.as_deref()
-            == Some("$ cd /fixture/acme && clickhousectl local clickhouse list --json")),
-        "the command behind it"
+        els.iter()
+            .any(|e| e.text.as_deref() == Some("$ clickhousectl local clickhouse list --json")),
+        "the command behind it, clickhousectl first"
+    );
+    assert!(
+        !els.iter().any(|e| e
+            .text
+            .as_deref()
+            .is_some_and(|t| t.contains("cd /fixture/acme"))),
+        "one line: the directory is not shown ahead of clickhousectl"
     );
     click(&mut rt, "local_servers/inspector/url/copy");
     let copied = rt

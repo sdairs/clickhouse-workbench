@@ -15,14 +15,8 @@ const DT: f64 = 1.0 / 60.0;
 
 fn runtime(scene: fn(&mut AppState)) -> Runtime<AppState> {
     let mut s = AppState::default();
+    // WB-029's schema pane stays open, as in the app: the grid scrolls sideways beside it (FU-05).
     scene(&mut s);
-    // WB-029's schema pane opens by default and narrows the grid; these tests drive the grid alone.
-    if let Some(id) = s.shell.tabs.active() {
-        let pane = &mut s.query.tab_mut(id).side.pane;
-        if pane.is_open() {
-            pane.toggle();
-        }
-    }
     let env = Env {
         system_dark: true,
         scale: 2.0,
@@ -55,6 +49,37 @@ fn click(rt: &mut Runtime<AppState>, k: &str) {
     rt.frame(DT);
     rt.pointer_up(x, y);
     rt.frame(DT);
+}
+
+fn rect(rt: &Runtime<AppState>, k: &str) -> [f32; 4] {
+    rt.presented(k).unwrap_or_else(|| panic!("no {k}")).0
+}
+
+/// Scrolls the grid sideways until `k`'s centre lies inside it, and checks the grid stays inside the main
+/// column (it did not widen it).
+fn scroll_into_view(rt: &mut Runtime<AppState>, k: &str) {
+    let main = rect(rt, "query/main");
+    let grid = rect(rt, "results/grid-scroll");
+    assert!(
+        grid[0] + grid[2] <= main[0] + main[2] + 0.5,
+        "the grid {grid:?} overflows query/main {main:?}"
+    );
+    let (gx, gy) = (grid[0] + grid[2] / 2.0, grid[1] + grid[3] / 2.0);
+    // Off-screen columns are not built, so `k` may not exist until the grid scrolls to it.
+    for _ in 0..40 {
+        if let Some((x, _)) = rt.find(k)
+            && x > grid[0]
+            && x < grid[0] + grid[2]
+        {
+            return;
+        }
+        rt.wheel_xy(gx, gy, -80.0, 0.0);
+        rt.frame(DT);
+    }
+    panic!(
+        "{k} never scrolled into the grid {grid:?}: {:?}",
+        rt.find(k)
+    );
 }
 
 fn copied(rt: &mut Runtime<AppState>) -> Option<String> {
@@ -97,7 +122,13 @@ fn page_down_twenty_times_then_cmd_c_copies_the_cursor_row_and_a_resort_keeps_it
         "{with:?}"
     );
 
-    // Sort by `hits` (a worker, at 100 000 rows): the same row keeps the cursor.
+    // Sort by `hits` (a worker, at 100 000 rows): the same row keeps the cursor. The side pane is
+    // open, so the header sits past the grid's right edge until the grid scrolls sideways.
+    assert!(
+        rt.find("query/side/schema").is_some(),
+        "the side pane is open"
+    );
+    scroll_into_view(&mut rt, "header/c3");
     click(&mut rt, "header/c3");
     let end = Instant::now() + Duration::from_secs(20);
     while entry(&rt).sorting() {

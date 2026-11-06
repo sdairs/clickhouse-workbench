@@ -58,7 +58,7 @@ fn session(s: &mut AppState, id: &str, label: &str, connected: bool, calls: u64)
 
 pub fn listening(s: &mut AppState) {
     base(s, Status::Listening(PathBuf::from(SOCKET)));
-    session(s, "3f6c1e2a-claude", "claude · acme", true, 14);
+    session(s, "3f6c1e2a-claude", "Claude Code · acme", true, 14);
     let codex = session(s, "8b0d4c7e-codex", "codex · acme", false, 3);
     s.bridge.sessions.set_prod_rows(&codex, true);
     // The switch shows on; nothing is written by a scene (no poll runs before the snap's).
@@ -96,7 +96,7 @@ pub fn error(s: &mut AppState) {
 /// shows with Undo, and the terminal still has the keyboard.
 pub fn action_toast(s: &mut AppState) {
     base(s, Status::Listening(PathBuf::from(SOCKET)));
-    session(s, "3f6c1e2a-claude", "claude · acme", true, 6);
+    session(s, "3f6c1e2a-claude", "Claude Code · acme", true, 6);
     crate::features::terminal::scenes::claude(s);
     if let Some(v) = s.terminal.view_mut() {
         v.focused = true;
@@ -109,7 +109,7 @@ pub fn action_toast(s: &mut AppState) {
     };
     let _ = super::drain::apply(
         s,
-        "claude · acme",
+        "Claude Code · acme",
         BridgeAction::OpenQueryTab {
             target,
             sql: "-- Hourly rollup the agent proposes\nCREATE TABLE analytics.events_hourly\n(\n    h DateTime,\n    n UInt64\n)\nENGINE = SummingMergeTree\nORDER BY h;\n".into(),
@@ -122,7 +122,7 @@ pub fn diff(s: &mut AppState) {
     base(s, Status::Listening(PathBuf::from(SOCKET)));
     let _ = super::drain::apply(
         s,
-        "claude · acme",
+        "Claude Code · acme",
         BridgeAction::ShowDiff(DiffRequest {
             left: DiffSide::Text {
                 text: "CREATE TABLE analytics.events\n(\n    id UInt64,\n    ts DateTime,\n    payload String\n)\nENGINE = MergeTree\nORDER BY id;\n".into(),
