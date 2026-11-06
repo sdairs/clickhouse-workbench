@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "server_running",
+    "message": "Version 26.8.1.1760 is in use by running server(s), in this project or another: 'dev' in /fixture/shop (PID 5151). Stop them first (`clickhousectl local server stop --global <name>`), or pass --force to stop them and remove the version.",
+    "command": "clickhousectl local server list --global"
+  }
+}

@@ -16,6 +16,7 @@ pub mod jobs;
 pub mod palette;
 pub mod query;
 pub mod terminal;
+pub mod versions;
 
 #[rustfmt::skip]
 pub static FEATURES: &[&Feature] = &[
@@ -28,4 +29,5 @@ pub static FEATURES: &[&Feature] = &[
     &query::FEATURE,
     &crate::services::FEATURE,
     &terminal::FEATURE,
+    &versions::FEATURE,
 ];

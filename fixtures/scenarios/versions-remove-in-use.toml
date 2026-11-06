@@ -1,0 +1,47 @@
+# Versions (WB-014): removing 26.8.1.1760, which `dev` in `/fixture/shop` runs on. The first
+# attempt answers `server_running`; only `--force` removes it (and would stop `dev`).
+#
+#   WB_FAKE_CHCTL=fixtures/scenarios/versions-remove-in-use.toml cargo run -p wb-app
+name = "versions-remove-in-use"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--global", "--json"]
+stdout = "chctl/local-clickhouse-list-global.versions.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+stdout = "chctl/local-clickhouse-list.populated.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.signed-out.json"
+
+[[rule]]
+argv = ["local", "which", "--json"]
+stdout = "chctl/local-which.json"
+
+[[rule]]
+argv = ["local", "list", "--remote", "--json"]
+stdout = "chctl/local-list-remote.json"
+
+[[rule]]
+argv = ["local", "list", "--json"]
+stdout = "chctl/local-list.json"
+
+[[rule]]
+argv = ["local", "remove", "26.8.1.1760", "--force", "--json"]
+stdout = "chctl/local-remove.json"
+
+[[rule]]
+argv = ["local", "remove", "26.8.1.1760", "--json"]
+exit = 1
+stderr = "chctl/errors/server-running.version.stderr"

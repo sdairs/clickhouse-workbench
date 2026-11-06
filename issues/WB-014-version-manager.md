@@ -120,11 +120,14 @@ the page makes the current state visible and stops the common mistakes (removing
 
 ## Files
 
-- `workbench/crates/wb-app/src/features/versions/` (new): `mod.rs`, `page.rs`, `jobs.rs`, `remove.rs`, `scenes.rs`.
+- `workbench/crates/wb-app/src/features/versions/` (new): `mod.rs`, `page.rs`, `jobs.rs`, `remove.rs`, `scenes.rs`,
+  `reads.rs` (the page's reads on the jobs driver), `use_popover.rs`, `tests.rs`; `wb-app/tests/versions.rs` and
+  `tests/scripts/versions-install-ok.json`.
 - `workbench/crates/wb-chctl/src/models/local_versions.rs` (new) + one line in `models/mod.rs`.
 - Fixtures (new, under `fixtures/chctl/`): `local-list-remote.json`, `local-install.json`, `local-use.json`,
   `local-remove.json`, `local-list.after-install.json`, `errors/version-is-default.stderr`,
-  `errors/server-running.version.stderr`, `errors/network-error.stderr`, `errors/version-selection-required.stderr`.
+  `errors/server-running.version.stderr`, `errors/network-error.stderr`, `errors/version-selection-required.stderr`,
+  `local-list.empty.json`, `local-clickhouse-list-global.versions.json`.
 - Scenarios (new): `versions-basic`, `versions-install-ok`, `versions-remove-in-use`, `versions-remove-default`,
   `versions-remote-error`.
 - Registration lines: `features/mod.rs`, `actions.rs`, `scenes.rs`.

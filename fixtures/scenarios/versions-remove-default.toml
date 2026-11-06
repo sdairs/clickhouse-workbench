@@ -1,0 +1,47 @@
+# Versions (WB-014): removing 26.9.1.1312, the default. The first attempt answers
+# `version_is_default`; only `--force` removes it (clearing the default and the symlink).
+#
+#   WB_FAKE_CHCTL=fixtures/scenarios/versions-remove-default.toml cargo run -p wb-app
+name = "versions-remove-default"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--global", "--json"]
+stdout = "chctl/local-clickhouse-list-global.versions.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+stdout = "chctl/local-clickhouse-list.populated.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.signed-out.json"
+
+[[rule]]
+argv = ["local", "which", "--json"]
+stdout = "chctl/local-which.json"
+
+[[rule]]
+argv = ["local", "list", "--remote", "--json"]
+stdout = "chctl/local-list-remote.json"
+
+[[rule]]
+argv = ["local", "list", "--json"]
+stdout = "chctl/local-list.json"
+
+[[rule]]
+argv = ["local", "remove", "26.9.1.1312", "--force", "--json"]
+stdout_inline = '{"version":"26.9.1.1312","was_default":true}'
+
+[[rule]]
+argv = ["local", "remove", "26.9.1.1312", "--json"]
+exit = 1
+stderr = "chctl/errors/version-is-default.stderr"

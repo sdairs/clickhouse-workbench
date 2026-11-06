@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "network_error",
+    "message": "HTTP request failed"
+  }
+}

@@ -1,0 +1,50 @@
+# Versions (WB-014): installing 26.10 from the Available list. `local install 26.10 --json`
+# answers after 2 s (`delay_ms`; scenes pace the inline driver the same way) and sets
+# `installed`, after which `local list` includes 26.10.1.1023.
+#
+#   WB_FAKE_CHCTL=fixtures/scenarios/versions-install-ok.toml cargo run -p wb-app
+name = "versions-install-ok"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--global", "--json"]
+stdout = "chctl/local-clickhouse-list-global.versions.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+stdout = "chctl/local-clickhouse-list.populated.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.signed-out.json"
+
+[[rule]]
+argv = ["local", "which", "--json"]
+stdout = "chctl/local-which.json"
+
+[[rule]]
+argv = ["local", "list", "--remote", "--json"]
+stdout = "chctl/local-list-remote.json"
+
+[[rule]]
+argv = ["local", "list", "--json"]
+when = "installed"
+stdout = "chctl/local-list.after-install.json"
+
+[[rule]]
+argv = ["local", "list", "--json"]
+stdout = "chctl/local-list.json"
+
+[[rule]]
+argv = ["local", "install", "26.10", "--json"]
+set = ["installed"]
+stdout = "chctl/local-install.json"
+delay_ms = 2000

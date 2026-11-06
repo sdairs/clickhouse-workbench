@@ -67,4 +67,11 @@ pub static SCENES: &[Scene] = &[
     ("terminal-tui-altscreen", crate::features::terminal::scenes::tui_altscreen),
     ("terminal-wide-chars", crate::features::terminal::scenes::wide_chars),
     ("theme-gallery", theme_gallery::scene),
+    ("versions-install-ok", crate::features::versions::scenes::install_ok),
+    ("versions-installing", crate::features::versions::scenes::installing),
+    ("versions-none-installed", crate::features::versions::scenes::none_installed),
+    ("versions-populated", crate::features::versions::scenes::populated),
+    ("versions-remote-offline", crate::features::versions::scenes::remote_offline),
+    ("versions-remove-default", crate::features::versions::scenes::remove_default),
+    ("versions-remove-in-use", crate::features::versions::scenes::remove_in_use),
 ];

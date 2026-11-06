@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "version_is_default",
+    "message": "Version 26.9.1.1312 is the current default (~/.clickhouse/default) and is linked as ~/.local/bin/clickhouse; removing it would clear both, and the exact build may not be re-downloadable.\nSwitch the default first with `clickhousectl local use 26.9.1.585`, or pass --force to remove it and clear the default marker and the global symlink.",
+    "command": "clickhousectl local use 26.9.1.585"
+  }
+}
