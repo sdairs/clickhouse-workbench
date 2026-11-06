@@ -13,6 +13,7 @@ pub mod persist;
 pub mod refresh;
 pub mod safety;
 pub mod scheduler;
+pub mod secrets;
 pub mod target_id;
 
 pub use driver::{Completion, Driver, InlineDriver, Request, TokioDriver, Wake};

@@ -69,17 +69,20 @@ pub trait SecretStore: Send + Sync {
     fn get(&self, id: &TargetId, kind: SecretKind) -> Result<Option<Secret>, SecretError>;
     fn set(&self, id: &TargetId, kind: SecretKind, value: &Secret) -> Result<(), SecretError>;
     fn delete(&self, id: &TargetId, kind: SecretKind) -> Result<(), SecretError>;
+    fn backend(&self) -> Backend;   // Keychain | Memory, so the UI says "Saved in Keychain" only when true
 }
-pub struct KeyringStore { service: String }   // "com.clickhouse.workbench"
+pub struct KeyringStore { service: String, /* platform store, built on first use */ }   // "com.clickhouse.workbench"
 pub struct MemoryStore { /* Mutex<HashMap> */ }
 pub fn account(id: &TargetId, kind: SecretKind) -> String;   // "password/<key>"
 pub fn store_from_env(headless: bool) -> Arc<dyn SecretStore>;
+pub fn store_for(headless: bool, env: Option<&str>, keychain: impl FnOnce() -> Arc<dyn SecretStore>) -> Arc<dyn SecretStore>;
 pub struct CachedSecrets { /* store + Mutex<HashMap<String, Secret>> */ }
-impl CachedSecrets { pub fn new(store: Arc<dyn SecretStore>) -> Self; pub fn invalidate(&self, id: &TargetId); }
+impl CachedSecrets { pub fn new(store: Arc<dyn SecretStore>) -> Self; pub fn invalidate(&self, id: &TargetId);
+                     /* get, set, delete, delete_target, get_async (spawn_blocking) */ }
 // impl wb_query::conn::SecretSource for CachedSecrets lives in wb-query (the trait's crate; orphan rule)
 
 // wb-core/src/secrets/redact.rs
-pub struct Redactor { /* RwLock<Vec<String>> sorted longest-first */ }
+pub struct Redactor { /* RwLock<Vec<Secret>> sorted longest-first */ }
 impl Redactor {
     pub fn global() -> &'static Redactor;
     pub fn register(&self, s: &Secret); pub fn forget(&self, s: &Secret);
@@ -89,8 +92,11 @@ impl Redactor {
 pub struct RedactingWriter<W: std::io::Write>(pub W);       // for the logger
 ```
 
-`KeyringStore` wraps `keyring::Entry::new(service, account)` (`get_password`, `set_password`, `delete_credential`);
-add the crate with `cargo add -p wb-core keyring --features apple-native` (latest version).
+`KeyringStore` builds a `keyring_core::Entry` for `(service, account)` from a `CredentialStore`
+(`get_password`, `set_password`, `delete_credential`). keyring 4 split the crate: apps link `keyring-core` plus the
+platform store (`cargo add -p wb-core keyring-core`, and `apple-native-keyring-store --features keychain` under
+`cfg(target_os = "macos")`), and tests pass `keyring_core::mock::Store` to `KeyringStore::with_backend`. The
+`keyring` crate's own `v1` mode always installs the real platform store, so it can't be mocked.
 
 ## UI
 
@@ -128,3 +134,13 @@ Postgres `.pgpass`, encrypting app files.
 - `keyring` on macOS uses the login keychain; ad hoc signed rebuilds (WB-050) are a new code identity each time,
   so each rebuild can re-prompt for access. Signing later fixes that.
 - Cloud API secrets for `cloud auth login` are never stored by the app; see WB-004's note on argv.
+
+## Log
+
+
+- 2026-11-06 — merged. Landed: wb-core `secrets/` — keychain storage via `keyring` under `password/<TargetId key>`
+  (automated tests use an in-memory backend; the real-keychain check is an ignored test for a person), `CachedSecrets`,
+  and redaction by value plus by secret-looking key. Verifier round 1 fixes: usernames are never redacted; deleting one
+  target keeps a password another target shares redacted; key matching works on whole segments (`max_tokens` stays,
+  `api_secret`/`X-ClickHouse-Key` match). Known limits: the word after "password:" in free text is redacted; a shared
+  password whose other holder was only invalidated can stop being redacted.

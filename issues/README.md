@@ -89,7 +89,7 @@ those land, so they are not hard dependencies.
 
 | ID | Title | Crate | Size | Depends on | Status |
 | --- | --- | --- | --- | --- | --- |
-| [WB-048](WB-048-secrets.md) | Secrets in the OS keychain; redaction by value | wb-core | S | 006 | todo |
+| [WB-048](WB-048-secrets.md) | Secrets in the OS keychain; redaction by value | wb-core | S | 006 | done |
 | [WB-049](WB-049-prod-safety.md) | Prod safety: `readonly=2`, unlock per tab, write detection | wb-core, wb-query, wb-app | M | 022, 025 | todo |
 | [WB-050](WB-050-packaging.md) | macOS app bundle and locating chctl | wb-app | S | 003, 004, 007 | todo |
 | [WB-051](WB-051-headless-e2e.md) | Headless scenes and scripted end-to-end walkthroughs | wb-app | M | all M1–M4 | todo |
