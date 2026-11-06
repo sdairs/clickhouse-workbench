@@ -11,6 +11,7 @@ name = "chwb"
 path = "src/main.rs"
 
 [dependencies]
+log = "0.4.35"
 rune = { workspace = true, features = ["native-file-dialog"] }
 rune-kit.workspace = true
 rune-mac.workspace = true
@@ -26,3 +27,6 @@ wb-term.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+tempfile = "3.27.0"

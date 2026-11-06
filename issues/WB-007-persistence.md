@@ -126,8 +126,11 @@ Each owner's struct for remotes, env tags, jobs, history and commands (WB-021, 0
 
 ## Files
 
-`wb-core/src/persist/{mod,paths,atomic,writer,versioned,jsonl,settings,workspace}.rs`, `wb-app/src/persist.rs`.
-Registration point: `state.rs` (+1: `pub store`).
+`wb-core/src/persist/{mod,paths,atomic,writer,versioned,jsonl,settings,workspace}.rs`, `wb-app/src/persist.rs`,
+`wb-app/tests/persist_home.rs`.
+Registration points: `state.rs` (+1: `pub store`), `features/mod.rs` (+1: `persist::FEATURE`, the save `poll`),
+`wb-core/src/lib.rs` (+1: `pub mod persist`), `main.rs` (`mod persist`, `persist::initial` as the initial state,
+`persist::install` for `on_close`).
 
 ## Notes
 

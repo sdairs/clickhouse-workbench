@@ -3947,11 +3947,13 @@ dependencies = [
 name = "wb-app"
 version = "0.0.1"
 dependencies = [
+ "log",
  "rune",
  "rune-kit",
  "rune-mac",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "wb-bridge",
  "wb-chctl",
@@ -3989,9 +3991,12 @@ dependencies = [
 name = "wb-core"
 version = "0.0.1"
 dependencies = [
+ "blake3",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
+ "toml",
  "uuid",
  "wb-chctl",
 ]
