@@ -47,7 +47,9 @@ principle 7 says status comes from chctl, refreshed, not remembered.
   `Scope` (targets in the scope but not in the update are removed; targets outside it are untouched) and returns
   `Changes { added, removed, changed }`. A target whose visible fields are equal is not "changed", and
   `last_refreshed` alone never counts, so an unchanged refresh returns empty `Changes` and `poll` returns false.
-  `generation()` increments only on non-empty changes.
+  `generation()` increments only on non-empty changes (`health_generation()` on any scope-health change).
+  Ownership between overlapping lists: a project's lists own that project's targets; `--global` owns only what it
+  alone found, never overwrites a project-owned target, and a project list adopts a global one with the same id.
 - **Failures**: `apply_failure(scope, &ChctlError, now)` keeps the scope's targets and data and sets
   `ScopeHealth::Stale { since, code }`. `AuthRequired` on a Cloud scope sets `ScopeHealth::AuthRequired` and the
   scope's statuses to Unknown ("? auth needed"). Three consecutive failures of a local scope set its statuses to
@@ -114,12 +116,13 @@ pub enum ScopeHealth { Fresh, Stale { since: AppTime, code: String }, AuthRequir
 impl InventoryStore {
     pub fn apply(&mut self, u: Update) -> Changes; pub fn apply_failure(&mut self, s: &Scope, e: &ChctlError, now: AppTime) -> Changes;
     pub fn get(&self, id: &TargetId) -> Option<&Target>; pub fn iter(&self) -> impl Iterator<Item = &Target>;
-    pub fn health(&self, s: &Scope) -> ScopeHealth; pub fn generation(&self) -> u64;
+    pub fn health(&self, s: &Scope) -> ScopeHealth; pub fn generation(&self) -> u64; pub fn health_generation(&self) -> u64;
 }
 pub mod map { pub fn local(project: &Path, l: &ServerList, at: AppTime) -> Vec<Target>;
               pub fn pg_key(name: &str, version: &str) -> String;
               pub fn local_global(l: &ServerList, at: AppTime) -> Vec<Target>;
-              pub fn cloud_service(org: &str, s: &Service, at: AppTime) -> Option<Target>; }
+              pub fn cloud_service(org: &str, s: &Service, at: AppTime) -> Option<Target>;
+              pub fn cloud_service_get(org: &str, s: &Service, at: AppTime) -> Option<Target>; /* Source::CloudServiceGet */ }
 
 pub enum RefreshKind { LocalProject(PathBuf), LocalGlobal, CloudOrgs, CloudServices { org: String }, Remote(Uuid) }
 pub enum Visibility { Focused, Visible, Hidden }
@@ -130,18 +133,26 @@ impl Scheduler {
     pub fn set_visibility(&mut self, v: Visibility, now: AppTime); pub fn boost(&mut self, k: RefreshKind, until: AppTime);
     pub fn due(&mut self, now: AppTime) -> Vec<RefreshKind>; pub fn completed(&mut self, k: &RefreshKind, ok: Result<(), &ChctlError>, now: AppTime);
     pub fn refresh_now(&mut self, k: &RefreshKind); pub fn resume_cloud(&mut self); pub fn next_wake(&self, now: AppTime) -> Option<AppTime>;
+    // A kind runs one Lane per command (a project: ClickHouse and Postgres), each with its own in-flight flag and backoff.
+    pub fn due_lanes(&mut self, now: AppTime) -> Vec<Lane>; pub fn completed_lane(&mut self, l: &Lane, ok: Result<(), &ChctlError>, now: AppTime);
 }
+pub struct Lane { pub kind: RefreshKind, pub engine: Option<Engine> /* LocalProject lanes only */ }
 pub struct Request { pub id: u64, pub inv: Invocation }
 pub struct Completion { pub id: u64, pub result: Result<Output, ChctlError> }
 pub trait Driver: Send { fn submit(&mut self, r: Request); fn drain(&mut self) -> Vec<Completion>; }
-pub struct Inventory { pub store: InventoryStore, pub scheduler: Scheduler /* + in-flight map */ }
-impl Inventory { pub fn tick(&mut self, now: AppTime, d: &mut dyn Driver) -> bool; } // submit due, drain, map, apply
+pub struct Inventory { pub store: InventoryStore, pub scheduler: Scheduler, pub orgs: Vec<Org>, pub orgs_health: ScopeHealth,
+                       pub cloud_cwd: Option<PathBuf> /* + in-flight map */ }
+impl Inventory { pub fn tick(&mut self, now: AppTime, d: &mut dyn Driver) -> bool;  // submit due, drain, map, apply
+                 pub fn prime(&mut self, fake: &Arc<FakeChctl>, now: AppTime) -> bool; } // tick on an InlineDriver (scenes)
 ```
 
 ## UI
 
-None directly; `AppState` gains `pub inventory: wb_core::Inventory` and `pub services: Services` (registration
-point `state.rs`). Scenes that need targets prime the store from `m0-demo.toml` with `respond_now` + `map`.
+None visible; `AppState` gains `pub inventory: wb_core::Inventory` and `pub services: Services` (registration
+point `state.rs`). Scenes that need targets call `services::prime(s, "m0-demo.toml", "/home/user/acme")`, which
+lands the scenario through `respond_now` + `map` before the first frame. Until the sidebar rows exist (WB-012,
+WB-017) the inventory shows only as a zero-size polite live region, `services/status` (role `status`), labelled
+e.g. "Inventory: 6 targets, 3 running · Cloud: Acme Example": read by screen readers and asserted in `--tree`.
 
 ## Acceptance criteria
 
@@ -172,7 +183,9 @@ Projects UI (WB-011), env tags (WB-022), Cloud Postgres mapping (WB-020), remote
 ## Files
 
 `wb-core/src/{model,target_id,inventory,scheduler,driver,map}.rs`, `wb-chctl/src/models/{local_servers,cloud_orgs,cloud_services}.rs`,
-`wb-app/src/services.rs`. Registration points: `wb-chctl/src/models/mod.rs` (+3), `state.rs` (+2).
+`wb-core/src/refresh.rs` (`Inventory`), `wb-app/src/services.rs`. Registration points: `wb-chctl/src/models/mod.rs` (+3),
+`state.rs` (+2), `features/mod.rs` (+1: `services::FEATURE`, whose `poll` steps the inventory), and `main.rs`
+(`mod services`, `setup`, `services::preflight()` → exit 2, `services::install(App::new(spec))`).
 
 ## Notes
 

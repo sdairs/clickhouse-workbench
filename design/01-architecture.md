@@ -135,7 +135,7 @@ pub struct Target {
     env: Option<EnvTag> /* dev | test | staging | prod | custom; untagged allowed */, status: Status, version: Option<String>,
     endpoints: Vec<Endpoint> /* protocol, host, port, tls, username */,
     facts: TargetFacts /* replicas, memory, profile, idle, raw_state… — Cloud emits no `tier` */,
-    last_refreshed: Instant, source: Source /* which chctl command produced it */,
+    last_refreshed: AppTime /* seconds from poll */, source: Source /* which chctl command produced it */,
 }
 
 pub enum Status { Running, Stopped, Starting, Stopping, Idle, Awaking, Provisioning, Degraded, Failed, Unknown, Unreachable }

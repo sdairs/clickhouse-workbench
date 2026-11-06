@@ -8,5 +8,7 @@
 #[derive(Default)]
 pub struct AppState {
     pub demo: crate::features::demo::State,
+    pub inventory: wb_core::Inventory,
+    pub services: crate::services::Services,
     pub shell: crate::shell::ShellState,
 }

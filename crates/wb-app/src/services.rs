@@ -1,0 +1,302 @@
+//! The app's chctl services (WB-006): which chctl the app runs (real, or the fake from
+//! `WB_FAKE_CHCTL`), the Tokio runtime and the driver, and the inventory `poll`.
+//!
+//! - `main` calls [`preflight`] first: an invalid `WB_FAKE_CHCTL` scenario prints why and exits 2.
+//! - [`setup`] keeps the Rune waker. Headless runs (`--snap`, `--tree`, `--script`) start at once
+//!   on an [`InlineDriver`] over the fake (`scenarios/empty.toml` when the variable is unset), so
+//!   every run sees the same tree; they never spawn real chctl.
+//! - A window starts in `App::on_ready`, after the first frame (D-11): a multi-thread Tokio
+//!   runtime (2 workers), then `locate` and a [`ChctlRunner`] (or the fake) behind a
+//!   [`TokioDriver`] that wakes the UI when a result lands.
+//! - [`FEATURE`]'s `poll` steps the inventory and asks for a wake at the next due refresh.
+//!   `App::on_focus` and `AppHandle::is_visible` feed the scheduler's visibility.
+//!
+//! Until WB-011 the app watches `LocalGlobal`, `CloudOrgs` (then each org's services) and the
+//! process cwd as a project. Until the sidebar rows exist (WB-012, WB-017), the inventory shows
+//! only as the screen-reader status `services/status`.
+
+use std::path::PathBuf;
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use rune::{App, AppHandle, Cx, El, LiveRegion, Tx, Waker, el};
+use wb_chctl::fake::{self, ScenarioError};
+use wb_chctl::{
+    Chctl, ChctlRunner, CommandRecord, CommandSink, FakeChctl, LocateError, Located, RunnerConfig,
+};
+use wb_core::{Driver, InlineDriver, RefreshKind, ScopeHealth, Status, TokioDriver, Visibility};
+
+use crate::feature::{Feature, ViewCtx};
+use crate::state::AppState;
+
+/// Registered in `features::FEATURES`: the inventory `poll` and its status element.
+pub static FEATURE: Feature = Feature {
+    id: "services",
+    poll: Some(poll),
+    overlays: Some(overlays),
+    ..Feature::NONE
+};
+
+/// Tokio workers for subprocesses, HTTP and the bridge (01-architecture "Threading").
+pub const WORKERS: usize = 2;
+
+/// Drops records until the command log (WB-008) has a store.
+struct DropSink;
+
+impl CommandSink for DropSink {
+    fn record(&self, _r: &CommandRecord) {}
+}
+
+fn sink() -> Arc<dyn CommandSink> {
+    Arc::new(DropSink)
+}
+
+/// The fake `preflight` loaded from `WB_FAKE_CHCTL`, taken by whichever start runs.
+static PRELOADED: Mutex<Option<FakeChctl>> = Mutex::new(None);
+
+fn take_preloaded() -> Option<FakeChctl> {
+    PRELOADED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take()
+}
+
+/// Loads `WB_FAKE_CHCTL` before the app starts. `Err` (print it, exit 2) when it names an invalid
+/// scenario.
+pub fn preflight() -> Result<(), ScenarioError> {
+    if let Some(r) = fake::from_env(sink()) {
+        *PRELOADED.lock().unwrap_or_else(PoisonError::into_inner) = Some(r?);
+    }
+    Ok(())
+}
+
+/// Which chctl the app is on.
+#[derive(Default)]
+pub struct Services {
+    waker: Option<Waker>,
+    handle: Option<AppHandle<AppState>>,
+    driver: Option<Box<dyn Driver>>,
+    /// Set when the app runs on a fake (headless, or `WB_FAKE_CHCTL`).
+    fake: Option<Arc<FakeChctl>>,
+    runtime: Option<tokio::runtime::Runtime>,
+    locating: Option<mpsc::Receiver<Result<Located, LocateError>>>,
+    /// The project watched until WB-011; `None` uses the process cwd.
+    pub project: Option<PathBuf>,
+    unfocused: bool,
+    started: bool,
+    /// Why chctl isn't available (no binary, too old, no runtime). WB-004's update flow reads it.
+    pub error: Option<String>,
+}
+
+impl Services {
+    fn visibility(&self) -> Visibility {
+        match &self.handle {
+            // Headless, or before the window is ready.
+            None => Visibility::Focused,
+            Some(h) if !h.is_visible() => Visibility::Hidden,
+            Some(_) if self.unfocused => Visibility::Visible,
+            Some(_) => Visibility::Focused,
+        }
+    }
+}
+
+/// `AppSpec::setup`: keeps the waker; headless runs start here, on the inline fake.
+pub fn setup(s: &mut AppState, waker: Waker) {
+    s.services.waker = Some(waker);
+    // A scene that primed the store (`prime`) already started.
+    if rune::is_headless() && !s.services.started {
+        let fake = match take_preloaded()
+            .map(Ok)
+            .unwrap_or_else(|| fake::headless_default(sink()))
+        {
+            Ok(f) => Arc::new(f),
+            Err(e) => {
+                s.services.error = Some(format!("headless fake: {e}"));
+                return;
+            }
+        };
+        start_inline(s, fake);
+    }
+}
+
+/// Starts on `fake` with an [`InlineDriver`]: headless runs, scenes and tests.
+pub fn start_inline(s: &mut AppState, fake: Arc<FakeChctl>) {
+    s.services.driver = Some(Box::new(InlineDriver::new(fake.clone())));
+    s.services.fake = Some(fake);
+    start_watching(s);
+}
+
+/// For scenes that need targets: starts on `scenario` (under `fixtures/scenarios/`) with
+/// `project` as the watched project, and lands everything due at time 0 synchronously.
+#[cfg_attr(not(test), allow(dead_code))] // the first callers are WB-012's and WB-017's scenes
+pub fn prime(s: &mut AppState, scenario: &str, project: &str) -> Result<(), ScenarioError> {
+    let sc = fake::Scenario::load(&fake::scenarios_dir().join(scenario))?;
+    s.services.project = Some(PathBuf::from(project));
+    start_inline(s, Arc::new(FakeChctl::new(sc, sink())));
+    if let Some(d) = s.services.driver.as_deref_mut() {
+        s.inventory.tick(0.0, d);
+    }
+    Ok(())
+}
+
+/// Adds the window hooks: focus feeds visibility, `on_ready` starts the services.
+pub fn install(app: App<AppState>) -> App<AppState> {
+    let handle = app.handle();
+    app.on_focus(on_focus).on_ready(move |_| {
+        let h = handle.clone();
+        handle.update(move |s, _| start_window(s, h));
+    })
+}
+
+fn on_focus(s: &mut AppState, focused: bool, _tx: &mut Tx) {
+    s.services.unfocused = !focused;
+    let v = s.services.visibility();
+    s.inventory.scheduler.set_visibility(v, 0.0);
+}
+
+/// After the first frame: the runtime, then the fake or `locate` + the runner.
+fn start_window(s: &mut AppState, handle: AppHandle<AppState>) {
+    if s.services.started {
+        return;
+    }
+    s.services.handle = Some(handle);
+    let rt = match tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(WORKERS)
+        .thread_name("chwb-worker")
+        .enable_all()
+        .build()
+    {
+        Ok(rt) => rt,
+        Err(e) => {
+            s.services.error = Some(format!("could not start the worker runtime: {e}"));
+            return;
+        }
+    };
+    let wake = wake(&s.services);
+    if let Some(f) = take_preloaded() {
+        let f = Arc::new(f);
+        let chctl: Arc<dyn Chctl> = f.clone();
+        s.services.driver = Some(Box::new(TokioDriver::new(rt.handle().clone(), chctl, wake)));
+        s.services.fake = Some(f);
+    } else {
+        let (tx, rx) = mpsc::channel();
+        rt.spawn(async move {
+            // Dropped only if the app is quitting.
+            let _ = tx.send(wb_chctl::locate(None, &[]).await);
+            wake();
+        });
+        s.services.locating = Some(rx);
+    }
+    s.services.runtime = Some(rt);
+    start_watching(s);
+}
+
+fn wake(sv: &Services) -> Arc<dyn Fn() + Send + Sync> {
+    match &sv.waker {
+        Some(w) => w.clone(),
+        None => Arc::new(|| {}),
+    }
+}
+
+/// What the app watches until WB-011 opens projects.
+fn start_watching(s: &mut AppState) {
+    s.services.started = true;
+    let project = s
+        .services
+        .project
+        .clone()
+        .or_else(|| std::env::current_dir().ok());
+    let sched = &mut s.inventory.scheduler;
+    sched.watch(RefreshKind::LocalGlobal);
+    sched.watch(RefreshKind::CloudOrgs);
+    if let Some(p) = project {
+        sched.watch(RefreshKind::LocalProject(p));
+    }
+}
+
+/// The `FEATURE` poll: land `locate`, follow visibility, tick, schedule the next wake.
+pub fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
+    let mut changed = land_locate(s);
+    let v = s.services.visibility();
+    if s.inventory.scheduler.visibility() != v {
+        s.inventory.scheduler.set_visibility(v, now);
+    }
+    let Some(driver) = s.services.driver.as_deref_mut() else {
+        return changed;
+    };
+    changed |= s.inventory.tick(now, driver);
+    if let Some(at) = s.inventory.scheduler.next_wake(now) {
+        tx.wake_after(Duration::from_secs_f64((at - now).max(0.0)));
+    }
+    changed
+}
+
+fn land_locate(s: &mut AppState) -> bool {
+    let Some(rx) = &s.services.locating else {
+        return false;
+    };
+    let Ok(found) = rx.try_recv() else {
+        return false;
+    };
+    s.services.locating = None;
+    match (found, &s.services.runtime) {
+        (Ok(located), Some(rt)) => {
+            let runner: Arc<dyn Chctl> =
+                Arc::new(ChctlRunner::new(located, RunnerConfig::default(), sink()));
+            let wake = wake(&s.services);
+            s.services.driver = Some(Box::new(TokioDriver::new(
+                rt.handle().clone(),
+                runner,
+                wake,
+            )));
+        }
+        (Err(e), _) => s.services.error = Some(e.to_string()),
+        (Ok(_), None) => {}
+    }
+    true
+}
+
+/// The screen-reader summary of the inventory, e.g. "Inventory: 6 targets, 3 running · Cloud:
+/// Acme Example".
+pub fn summary(s: &AppState) -> String {
+    let inv = &s.inventory;
+    let n = inv.store.len();
+    let running = inv
+        .store
+        .iter()
+        .filter(|t| t.status == Status::Running)
+        .count();
+    let mut out = format!(
+        "Inventory: {n} target{}, {running} running",
+        if n == 1 { "" } else { "s" }
+    );
+    if !inv.orgs.is_empty() {
+        let names: Vec<&str> = inv.orgs.iter().map(|o| o.name.as_str()).collect();
+        out.push_str(&format!(" · Cloud: {}", names.join(", ")));
+    }
+    if inv.orgs_health == ScopeHealth::AuthRequired {
+        out.push_str(" · Cloud auth needed");
+    }
+    if let Some(e) = &s.services.error {
+        out.push_str(&format!(" · {e}"));
+    }
+    out
+}
+
+fn overlays(s: &AppState, _cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) {
+    vcx.layer.push(status(s));
+}
+
+/// A zero-size, polite live region: no pixels, read by screen readers and `--tree`.
+fn status(s: &AppState) -> El {
+    el().key("services/status")
+        .role("status")
+        .label(summary(s))
+        .live_region(LiveRegion::Polite)
+        .size(0.0, 0.0)
+}
+
+#[cfg(test)]
+#[path = "services_tests.rs"]
+mod tests;
