@@ -103,6 +103,7 @@ Small fixes from the post-wave snapshot reviews, built in the next wave like any
 | --- | --- | --- | --- | --- | --- |
 | [FU-01](FU-01-shell-theme-polish.md) | Shell and theme-gallery polish (review of waves 1–2) | wb-app | S | 002, 003 | done |
 | [FU-02](FU-02-wave3-integration-seams.md) | Wire the wave-3 seams together (jobs/env-tags persistence, palette actions, waker, cancel) | wb-core, wb-app, wb-chctl | S | 006, 007, 009, 010, 022 | done |
+| [FU-03](FU-03-wave4-integration-seams.md) | Wire the wave-4 seams together (real query transports, one runtime and waker, sessions) | wb-app, wb-query | S | 024-b, 024-c, 025, 041-B, FU-02 | todo |
 
 ## clickhousectl gaps
 
