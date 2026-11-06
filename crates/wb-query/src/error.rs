@@ -15,8 +15,9 @@ use std::fmt;
 
 /// Why a query did not produce (all of) its result.
 ///
-/// WB-024-c adds `Chctl(wb_chctl::ChctlError)` once WB-004's `ChctlError` exists.
-#[derive(Debug, PartialEq)]
+/// `PartialEq` is by hand: `Chctl` errors compare by their command-log outcome and message,
+/// because `ChctlError` holds `io::Error`s and has no equality of its own.
+#[derive(Debug)]
 pub enum QueryError {
     /// The server rejected or aborted the query.
     Server(ServerError),
@@ -43,7 +44,82 @@ pub enum QueryError {
         line: u64,
         message: String,
     },
+    /// `ChctlQueryApi` (WB-024-c): clickhousectl itself failed and no ClickHouse code was found
+    /// in its stderr or stdout. Until CHG-07 an exit 1 here is `Runtime { code: "unparsed" }`.
+    Chctl(wb_chctl::ChctlError),
 }
+
+impl PartialEq for QueryError {
+    fn eq(&self, other: &Self) -> bool {
+        use QueryError as E;
+        match (self, other) {
+            (E::Server(a), E::Server(b)) => a == b,
+            (E::Auth { message: a }, E::Auth { message: b }) => a == b,
+            (
+                E::Connect {
+                    message: a,
+                    hint: ha,
+                },
+                E::Connect {
+                    message: b,
+                    hint: hb,
+                },
+            ) => a == b && ha == hb,
+            (E::Timeout, E::Timeout) => true,
+            (E::Cancelled { may_complete: a }, E::Cancelled { may_complete: b }) => a == b,
+            (E::Truncated { rows: a }, E::Truncated { rows: b }) => a == b,
+            (
+                E::Decode {
+                    line: la,
+                    message: a,
+                },
+                E::Decode {
+                    line: lb,
+                    message: b,
+                },
+            ) => la == lb && a == b,
+            (E::Chctl(a), E::Chctl(b)) => {
+                a.outcome() == b.outcome() && a.to_string() == b.to_string()
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Why a target cannot be given a transport (`ConnectionResolver::resolve`, WB-024-b), so the
+/// UI (WB-025) can say what fixes it before any query runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResolveError {
+    /// Not running, stopped, or no HTTP port yet; the status names the fix (start, wait, …).
+    NotReady(wb_core::Status),
+    /// No transport for this kind of target (Postgres until `PsqlTransport`).
+    Unsupported,
+}
+
+impl fmt::Display for ResolveError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        use wb_core::Status as S;
+        match self {
+            ResolveError::Unsupported => {
+                f.write_str("queries are not supported on this target yet")
+            }
+            ResolveError::NotReady(s) => f.write_str(match s {
+                S::Stopped => "stopped: start it to run queries",
+                S::Starting | S::Awaking | S::Provisioning => {
+                    "starting: wait until it is running to run queries"
+                }
+                S::Stopping => "stopping: start it again to run queries",
+                S::Idle => "idle: the first query wakes it",
+                S::Degraded | S::Failed => "failed: check its status before running queries",
+                S::Unreachable => "unreachable: refresh to check it again",
+                S::Unknown => "status unknown: refresh to check it",
+                S::Running => "running, but no query endpoint is known yet: refresh",
+            }),
+        }
+    }
+}
+
+impl std::error::Error for ResolveError {}
 
 /// A guess at why a connection failed, for the hint the UI shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -136,6 +212,7 @@ impl fmt::Display for QueryError {
             QueryError::Decode { line, message } => {
                 write!(f, "cannot decode line {line} of the response: {message}")
             }
+            QueryError::Chctl(e) => write!(f, "clickhousectl: {e}"),
         }
     }
 }

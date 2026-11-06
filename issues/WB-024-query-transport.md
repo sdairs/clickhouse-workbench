@@ -250,6 +250,7 @@ pub mod error   { pub enum QueryError { Server(ServerError), Auth { message: Str
     Connect { message: String, hint: ConnectHint }, Timeout, Cancelled { may_complete: bool },
     Truncated { rows: usize }, Decode { line: u64, message: String },
     Chctl(wb_chctl::ChctlError) /* added by WB-024-c */ }
+    pub enum ResolveError { NotReady(wb_core::Status), Unsupported }   // WB-024-c; `conn` re-exports it
     pub struct ServerError { pub code: i32, pub name: Option<String>, pub message: String,
         pub position: Option<ErrorPosition>, pub during: Phase, pub raw: String }
     pub struct ErrorPosition { pub byte: usize, pub line: Option<u32>, pub col: Option<u32> }
@@ -290,6 +291,13 @@ pub mod transport {
     pub struct Resolved { pub transport: Arc<dyn QueryTransport>, pub route: Route, pub wakes: bool }
     /// Run a request to completion and collect its rows; past `max_rows`, `ResultSet::is_capped()` is true.
     pub async fn collect(t: &dyn QueryTransport, q: QueryRequest) -> Result<ResultSet, QueryError>; }
+pub mod chctl   { pub struct ChctlQueryApi; impl ChctlQueryApi {                                     // Part C
+    pub fn new(c: Arc<dyn wb_chctl::Chctl>, org: impl Into<String>, service: impl Into<String>) -> Self;
+    pub fn for_target(c: Arc<dyn wb_chctl::Chctl>, t: &TargetId) -> Result<Self, ResolveError>;
+    pub fn cwd(self, dir: Option<PathBuf>) -> Self;      // WB-016's cloud_cwd()
+    pub fn allow_auto_enable(self) -> Self;              // the one confirmed "Enable Query API" re-run
+    pub fn invocation(&self, q: &QueryRequest) -> wb_chctl::Invocation; }
+    pub fn refused_auto_enable(e: &QueryError) -> bool; }   // text check on the flag name until CHG-07
 pub mod conn    { pub trait SecretSource: Send + Sync { fn password(&self, t: &TargetId) -> Option<wb_chctl::Secret>; }
     pub struct ConnectionResolver; impl ConnectionResolver {
         pub fn resolve(&self, t: &TargetId) -> Result<Resolved, ResolveError>; }
@@ -365,7 +373,8 @@ export file writing (WB-032); catalog queries (WB-029); `PsqlTransport`; native 
   `src/decode/cells.rs` (per-column builders, split out to keep `decode.rs` under 800 lines),
   `wb-query/Cargo.toml` (serde_json `raw_value`). Part B: `src/{conn,session}.rs`, `src/http/{mod,request,exception}.rs`,
   `src/fake/{mod,cassette}.rs` (adds reqwest with `stream`, `rustls-tls`, `gzip`, `zstd`; hyper + hyper-util for the
-  fake). Part C: `src/chctl.rs`.
+  fake). Part C: `src/chctl.rs`, plus `QueryError::Chctl` and
+  `ResolveError` in `src/error.rs` and the `wb-chctl` dependency in `wb-query/Cargo.toml`.
 - `impl conn::SecretSource for wb_core::secrets::CachedSecrets` in `conn.rs` (WB-048's type; the orphan rule puts
   the impl here), called off the UI thread because a cache miss reads the keychain.
 - `wb-query/tests/{decode,split,http,session,chctl}.rs`; `wb-query/examples/capture_http.rs` (fixture capture).
