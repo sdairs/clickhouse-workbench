@@ -1,0 +1,7 @@
+{"events": [
+  {"t": 0.5, "type": "mark", "name": "idle"},
+  {"t": 1.0, "type": "tap", "key": "cloud_services/inspector/action/cloud.wake"},
+  {"t": 1.5, "type": "mark", "name": "waking"},
+  {"t": 12.0, "type": "mark", "name": "running"},
+  {"t": 12.5, "type": "mark", "name": "end"}
+]}

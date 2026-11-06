@@ -35,7 +35,8 @@ the app must follow the state itself.
 | Reset password | `running`, `idle`, `stopped` | `cloud service reset-password ID` | — (response has the password) | — | 60 s | simple; typed if prod |
 | Delete | any except `terminating`, `softdeleting` | stop step if needed, then `cloud service delete ID` | `get` → `resource_not_found`, or `state` `terminated`/`softdeleted` | `failed` | 20 min | typed name, always |
 
-- **Where actions appear**: WB-009 `Action`s in section `"Target"`, each `enabled` checking the selected target's
+- **Where actions appear**: WB-009 `Action`s in section `"Cloud service"` (not `"Target"`: WB-012's local menu
+  lists every `"Target"` action, so seven disabled Cloud items would join it), each `enabled` checking the selected target's
   kind and `state` per the table, `destructive` for stop, delete and reset. The Service page header (WB-017) shows
   Start, Wake, Stop and Scale (this issue appends their ids to WB-017's `HEADER_ACTIONS`); the sidebar context menu,
   the inspector and the palette show every applicable action.
@@ -54,10 +55,10 @@ the app must follow the state itself.
   job result ("Requested 32 GiB, service reports 16 GiB"), not a failure.
 - **Scale dialog**: prefilled from the current service — autoscaling mode, vertical memory min/max and
   `numReplicas`, or horizontal `minReplicas`/`maxReplicas` and per-replica memory, idle scaling and idle timeout,
-  instance profile (only when the service has one; options from `cloud service profile list --region R`).
-  Validation as in WB-018 (memory multiples of 4, ≥ 8; replicas 1–50). Only changed fields become flags
+  and the instance profile shown read-only when the service has one (`cloud service scale` has no `--profile` at
+  0.5.x). Validation as in WB-018 (memory multiples of 4, ≥ 8; replicas 1–50). Only changed fields become flags
   (`--min-replica-memory-gb`, `--max-replica-memory-gb`, `--num-replicas`, `--min-replicas`, `--max-replicas`,
-  `--autoscaling-mode`, `--idle-scaling`, `--idle-timeout-minutes`, `--profile`); no change → Apply disabled.
+  `--autoscaling-mode`, `--idle-scaling`, `--idle-timeout-minutes`); no change → Apply disabled.
 - **Update dialog**: rename (`--new-name`), add IP allow rows (`--add-ip-allow CIDR[=DESC]`), remove existing
   entries (checkbox per `ipAccessList` entry → `--remove-ip-allow SOURCE`), release channel (`--release-channel`),
   add tags (`--add-tag`) or remove tags (`--remove-tag`) — not both in one update (chctl rejects it; the dialog
@@ -105,8 +106,9 @@ the app must follow the state itself.
 - Keys: `cloud_lifecycle/start`, `/stop`, `/wake`, `/scale`, `/update`, `/reset-password`, `/delete` (buttons and
   menu items share the action id); `cloud_lifecycle/scale-dialog`, `/scale-dialog/{mode,min-mem,max-mem,replicas,
   min-replicas,max-replicas,idle,idle-timeout,profile,apply}`; `cloud_lifecycle/update-dialog`,
-  `/update-dialog/{name,ip-add,ip-remove/<i>,channel,tag-add,tag-remove,mysql,apply}`;
-  `cloud_lifecycle/delete-dialog`, `/delete-dialog/typed`, `/delete-dialog/confirm`; `cloud_lifecycle/job/<target>`.
+  `/update-dialog/{name,ip-add,ip-add/description,ip-remove/<i>,channel,tag-add,tag-remove/<i>,mysql,apply}`;
+  the delete (and every other) confirmation is WB-022's dialog, keyed `env_tags/confirm` (`…/typed`, `…/ok`);
+  `cloud_lifecycle/job/<target>`.
 - Scenes: `cloud-lifecycle-actions-running`, `-idle`, `-stopped`, `cloud-scale-dialog`, `cloud-update-dialog`,
   `cloud-delete-confirm`, `cloud-job-waking`, `cloud-job-unknown`.
 
@@ -156,3 +158,38 @@ the app must follow the state itself.
   widget. Keychain writes use WB-048.
 - chctl's own `delete --force` treats `stopped` or `idle` as stopped before deleting; this issue mirrors that.
 - An idle service also wakes on its own when queried; Wake is the explicit path.
+
+## As built
+
+- Action ids `cloud.start`, `cloud.wake`, `cloud.stop`, `cloud.scale`, `cloud.update`, `cloud.reset-password`,
+  `cloud.delete`. The Cloud row's context menu (`cloud_lifecycle/menu`, right-click or ⇧F10) is this feature's
+  overlay; WB-017's `sidebar.rs` gained the one `on_secondary_press` line that opens it. Inspector buttons are keyed
+  `cloud_lifecycle/inspector/<verb>` (rune-kit `MenuItem`s take no keys), shown for every applicable action WB-017's
+  inspector row doesn't already show; disabled ones carry their reason as `help`.
+- `job_for(op, org, &Service, flags, cwd)`: the org is a parameter (a `Service` doesn't carry it), and `scale_args` /
+  `update_args` take it too. Delete reads the state when the confirmation resolves.
+- The mutation's JSON reaches the inventory through a tap on the jobs driver (`jobs::Tap`, as WB-013's), which also
+  keeps each service's last `get` for the scale check.
+- chctl's own `timeout`/`transport` envelopes (exit 1) end a WB-010 `Run` as `Failed { maybe_applied }`, not
+  `Unknown`; the job panel shows those as "Unknown — re-check". Re-check is WB-010's (one `get`); when it reads an
+  accepted state (`starting`, `stopping`, `awaking`, …) this feature starts a poll-only job that keeps watching.
+- `secret_reveal` gained `replacing` ("Replace saved password" when the keychain already holds one).
+- Extra fixtures: `cloud-service-stop.analytics.json`, `cloud-service-get.analytics-{stopping,stopped}.json`,
+  `cloud-service-list.{staging-awaking,staging-running,prod-eu-stopping,prod-eu-scaled,analytics-stopping,
+  analytics-deleted}.json`. Extra scenes: `cloud-lifecycle-readonly`, `cloud-reset-password`.
+
+## Log
+
+
+- 2026-11-06 — merged. Landed: `features/cloud_lifecycle/` — start, wake, stop, scale, update, reset-password and
+  delete for Cloud services, each disabled with a reason (OAuth read-only first, then a running job, then the state
+  rule). `job_for` builds every job; delete stops a running/idle/starting service first and never passes `--force`.
+  Pure `scale_args`/`update_args`/`scale_mismatch` (mismatch is a warning). Timeout/transport mutations show
+  "Unknown — re-check" and block further actions until one `get` re-check. Reset password opens WB-018's
+  `secret_reveal` (new "Replace saved password" mode). Cloud row context menu (`cloud_lifecycle/menu`), inspector
+  actions and job panel. `PasswordReset`/`DeleteResponse` models, 8 FakeChctl scenarios; no Cloud command run for
+  real. Doc drift fixed: action section is "Cloud service" (not "Target", which WB-012's local menu lists);
+  `cloud service scale` has no `--profile` at 0.5.x, so the profile is read-only; delete polls `get`; contract
+  rows for `delete`/`reset-password` output. Left: WB-010's runner maps chctl's own `timeout`/`transport` envelope
+  to `Failed`, so the Jobs dock row shows ✕ where this feature shows Unknown (FU-07); `jobs.recheck` toast action
+  still unregistered (FU-02). Verifier passed round 1.

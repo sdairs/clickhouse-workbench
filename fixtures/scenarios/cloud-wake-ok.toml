@@ -1,0 +1,74 @@
+# WB-019: wake the idle `staging`: `wake` answers awaking (flag `woke`), then `get` answers
+# awaking twice and running for good (`w1` → `w2` → `running`); the org's list follows the flags.
+name = "cloud-wake-ok"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "**"]
+stdout = "chctl/local-clickhouse-list.empty.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.api-key.json"
+
+[[rule]]
+argv = ["cloud", "org", "list", "--json"]
+stdout = "chctl/cloud-org-list.json"
+
+[[rule]]
+argv = ["cloud", "service", "wake", "00000000-0000-4000-8000-000000000007", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+stdout = "chctl/cloud-service-wake.json"
+set = ["woke"]
+
+[[rule]]
+argv = ["cloud", "service", "get", "00000000-0000-4000-8000-000000000007", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+when = "running"
+stdout = "chctl/cloud-service-get.staging-running.json"
+
+[[rule]]
+argv = ["cloud", "service", "get", "00000000-0000-4000-8000-000000000007", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+when = "w2"
+stdout = "chctl/cloud-service-get.staging-running.json"
+set = ["running"]
+
+[[rule]]
+argv = ["cloud", "service", "get", "00000000-0000-4000-8000-000000000007", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+when = "w1"
+stdout = "chctl/cloud-service-get.awaking.json"
+set = ["w2"]
+
+[[rule]]
+argv = ["cloud", "service", "get", "00000000-0000-4000-8000-000000000007", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+when = "woke"
+stdout = "chctl/cloud-service-get.awaking.json"
+set = ["w1"]
+
+[[rule]]
+argv = ["cloud", "service", "get", "00000000-0000-4000-8000-000000000007", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+stdout = "chctl/cloud-service-get.staging-idle.json"
+
+[[rule]]
+argv = ["cloud", "service", "get", "00000000-0000-4000-8000-000000000005", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+stdout = "chctl/cloud-service-get.prod-eu.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+when = "running"
+stdout = "chctl/cloud-service-list.staging-running.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+when = "woke"
+stdout = "chctl/cloud-service-list.staging-awaking.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+stdout = "chctl/cloud-service-list.mixed.json"

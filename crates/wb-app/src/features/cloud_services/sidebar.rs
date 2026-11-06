@@ -120,7 +120,11 @@ fn section(s: &AppState, org: &str, name: &str, vcx: &mut ViewCtx<'_>) -> Sideba
                 page::open(s, &on_dbl);
                 tx.wake_after(Duration::ZERO);
             });
-        let mut el = shell::sidebar_row(th, r.build(k), is_sel).key(key);
+        let mut el = shell::sidebar_row(th, r.build(k), is_sel)
+            .key(key)
+            .on_secondary_press(crate::features::cloud_lifecycle::actions::open_menu(
+                t.id.clone(),
+            ));
         if stale {
             el = el.opacity(0.55);
         }

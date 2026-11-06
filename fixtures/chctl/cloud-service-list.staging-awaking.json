@@ -1,0 +1,271 @@
+[
+  {
+    "id": "00000000-0000-4000-8000-000000000005",
+    "name": "prod-eu",
+    "provider": "aws",
+    "region": "eu-west-1",
+    "state": "running",
+    "clickhouseVersion": "25.8.1.8909",
+    "endpoints": [
+      {
+        "protocol": "https",
+        "host": "prod-eu.eu-west-1.aws.example.invalid",
+        "port": 8443,
+        "username": "default"
+      },
+      {
+        "protocol": "nativesecure",
+        "host": "prod-eu.eu-west-1.aws.example.invalid",
+        "port": 9440,
+        "username": "default"
+      }
+    ],
+    "autoscalingMode": "vertical",
+    "minReplicaMemoryGb": 8,
+    "maxReplicaMemoryGb": 16,
+    "replicaMemoryGb": 8,
+    "numReplicas": 3,
+    "minReplicas": 3,
+    "maxReplicas": 3,
+    "idleScaling": false,
+    "idleTimeoutMinutes": 15,
+    "ipAccessList": [
+      {
+        "source": "203.0.113.0/24",
+        "description": "Office"
+      }
+    ],
+    "createdAt": "2026-03-04T09:30:00Z",
+    "isPrimary": true,
+    "isReadonly": false,
+    "releaseChannel": "default",
+    "dataWarehouseId": "00000000-0000-4000-8000-000000000005",
+    "privateEndpointIds": [],
+    "tags": [
+      {
+        "key": "env",
+        "value": "prod"
+      }
+    ]
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000006",
+    "name": "prod-eu-reader",
+    "provider": "aws",
+    "region": "eu-west-1",
+    "state": "running",
+    "clickhouseVersion": "25.8.1.8909",
+    "endpoints": [
+      {
+        "protocol": "https",
+        "host": "prod-eu-reader.eu-west-1.aws.example.invalid",
+        "port": 8443,
+        "username": "default"
+      },
+      {
+        "protocol": "nativesecure",
+        "host": "prod-eu-reader.eu-west-1.aws.example.invalid",
+        "port": 9440,
+        "username": "default"
+      }
+    ],
+    "autoscalingMode": "vertical",
+    "minReplicaMemoryGb": 8,
+    "maxReplicaMemoryGb": 16,
+    "replicaMemoryGb": 8,
+    "numReplicas": 3,
+    "minReplicas": 3,
+    "maxReplicas": 3,
+    "idleScaling": false,
+    "idleTimeoutMinutes": 15,
+    "ipAccessList": [
+      {
+        "source": "203.0.113.0/24",
+        "description": "Office"
+      }
+    ],
+    "createdAt": "2026-03-04T09:30:00Z",
+    "isPrimary": false,
+    "isReadonly": true,
+    "releaseChannel": "default",
+    "dataWarehouseId": "00000000-0000-4000-8000-000000000005",
+    "privateEndpointIds": [],
+    "tags": []
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000007",
+    "name": "staging",
+    "provider": "gcp",
+    "region": "europe-west4",
+    "state": "awaking",
+    "clickhouseVersion": "25.8.1.8909",
+    "endpoints": [
+      {
+        "protocol": "https",
+        "host": "staging.europe-west4.gcp.example.invalid",
+        "port": 8443,
+        "username": "default"
+      },
+      {
+        "protocol": "nativesecure",
+        "host": "staging.europe-west4.gcp.example.invalid",
+        "port": 9440,
+        "username": "default"
+      }
+    ],
+    "autoscalingMode": "vertical",
+    "minReplicaMemoryGb": 8,
+    "maxReplicaMemoryGb": 16,
+    "replicaMemoryGb": 8,
+    "numReplicas": 3,
+    "minReplicas": 3,
+    "maxReplicas": 3,
+    "idleScaling": true,
+    "idleTimeoutMinutes": 10,
+    "ipAccessList": [
+      {
+        "source": "203.0.113.0/24",
+        "description": "Office"
+      }
+    ],
+    "createdAt": "2026-03-04T09:30:00Z",
+    "isPrimary": true,
+    "isReadonly": false,
+    "releaseChannel": "default",
+    "dataWarehouseId": "00000000-0000-4000-8000-000000000007",
+    "privateEndpointIds": [],
+    "tags": []
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000008",
+    "name": "archive",
+    "provider": "aws",
+    "region": "us-east-1",
+    "state": "stopped",
+    "clickhouseVersion": "24.12.1.27",
+    "endpoints": [
+      {
+        "protocol": "https",
+        "host": "archive.us-east-1.aws.example.invalid",
+        "port": 8443,
+        "username": "default"
+      },
+      {
+        "protocol": "nativesecure",
+        "host": "archive.us-east-1.aws.example.invalid",
+        "port": 9440,
+        "username": "default"
+      }
+    ],
+    "autoscalingMode": "vertical",
+    "minReplicaMemoryGb": 8,
+    "maxReplicaMemoryGb": 16,
+    "replicaMemoryGb": 8,
+    "numReplicas": 3,
+    "minReplicas": 3,
+    "maxReplicas": 3,
+    "idleScaling": true,
+    "idleTimeoutMinutes": 15,
+    "ipAccessList": [
+      {
+        "source": "203.0.113.0/24",
+        "description": "Office"
+      }
+    ],
+    "createdAt": "2026-03-04T09:30:00Z",
+    "isPrimary": true,
+    "isReadonly": false,
+    "releaseChannel": "default",
+    "dataWarehouseId": "00000000-0000-4000-8000-000000000008",
+    "privateEndpointIds": [],
+    "tags": []
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000009",
+    "name": "new-ingest",
+    "provider": "aws",
+    "region": "us-east-1",
+    "state": "provisioning",
+    "clickhouseVersion": "25.8.1.8909",
+    "endpoints": [
+      {
+        "protocol": "https",
+        "host": "new-ingest.us-east-1.aws.example.invalid",
+        "port": 8443,
+        "username": "default"
+      },
+      {
+        "protocol": "nativesecure",
+        "host": "new-ingest.us-east-1.aws.example.invalid",
+        "port": 9440,
+        "username": "default"
+      }
+    ],
+    "autoscalingMode": "vertical",
+    "minReplicaMemoryGb": 8,
+    "maxReplicaMemoryGb": 16,
+    "replicaMemoryGb": 8,
+    "numReplicas": 3,
+    "minReplicas": 3,
+    "maxReplicas": 3,
+    "idleScaling": true,
+    "idleTimeoutMinutes": 15,
+    "ipAccessList": [
+      {
+        "source": "203.0.113.0/24",
+        "description": "Office"
+      }
+    ],
+    "createdAt": "2026-03-04T09:30:00Z",
+    "isPrimary": true,
+    "isReadonly": false,
+    "releaseChannel": "default",
+    "dataWarehouseId": "00000000-0000-4000-8000-000000000009",
+    "privateEndpointIds": [],
+    "tags": []
+  },
+  {
+    "id": "00000000-0000-4000-8000-00000000000a",
+    "name": "legacy",
+    "provider": "aws",
+    "region": "us-east-1",
+    "state": "hibernating",
+    "clickhouseVersion": "24.8.4.13",
+    "endpoints": [
+      {
+        "protocol": "https",
+        "host": "legacy.us-east-1.aws.example.invalid",
+        "port": 8443,
+        "username": "default"
+      },
+      {
+        "protocol": "nativesecure",
+        "host": "legacy.us-east-1.aws.example.invalid",
+        "port": 9440,
+        "username": "default"
+      }
+    ],
+    "autoscalingMode": "vertical",
+    "minReplicaMemoryGb": 8,
+    "maxReplicaMemoryGb": 16,
+    "replicaMemoryGb": 8,
+    "numReplicas": 3,
+    "minReplicas": 3,
+    "maxReplicas": 3,
+    "idleScaling": true,
+    "idleTimeoutMinutes": 15,
+    "ipAccessList": [
+      {
+        "source": "203.0.113.0/24",
+        "description": "Office"
+      }
+    ],
+    "createdAt": "2026-03-04T09:30:00Z",
+    "isPrimary": true,
+    "isReadonly": false,
+    "releaseChannel": "default",
+    "dataWarehouseId": "00000000-0000-4000-8000-00000000000a",
+    "privateEndpointIds": [],
+    "tags": []
+  }
+]

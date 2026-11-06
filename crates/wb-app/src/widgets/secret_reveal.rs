@@ -64,6 +64,8 @@ pub struct SecretReveal {
     pub save: Save,
     /// Done was pressed without Save or Copy: asking.
     pub confirming: bool,
+    /// The keychain already holds a password for the target: Save replaces it (WB-019's reset).
+    pub replacing: bool,
 }
 
 impl SecretReveal {
@@ -86,6 +88,7 @@ impl SecretReveal {
             copied: false,
             save: Save::Idle,
             confirming: false,
+            replacing: false,
         }
     }
 
@@ -302,6 +305,8 @@ pub fn overlay(r: &SecretReveal, access: Access, vcx: &mut ViewCtx<'_>) {
             keychain = keychain.child(
                 Button::new(if busy {
                     "Saving…"
+                } else if r.replacing {
+                    "Replace saved password"
                 } else {
                     "Save to keychain"
                 })
