@@ -5,6 +5,7 @@
 //! state before setup; it cannot await, so prime chctl data synchronously (WB-005).
 
 pub mod jobs;
+pub mod palette;
 pub mod shell;
 pub mod theme_gallery;
 
@@ -27,6 +28,10 @@ pub static SCENES: &[Scene] = &[
     ("jobs-finished", jobs::finished),
     ("jobs-running", jobs::running),
     ("jobs-toasts", jobs::toasts),
+    ("palette-actions", palette::actions),
+    ("palette-no-results", palette::no_results),
+    ("palette-open-empty", palette::open_empty),
+    ("palette-targets", palette::targets),
     ("shell-collapsed", shell::collapsed),
     ("shell-dock", shell::dock),
     ("shell-empty", shell::empty),

@@ -35,7 +35,7 @@ everything, and it teaches the CLI (principle 2).
   identical behaviour.
 - **Palette** opens on ⌘K (`palette.open`) as a modal overlay (`.modal(true, close)`), top-centre, 640 pt wide,
   over a scrim; Escape or clicking outside closes and restores focus (Rune restores the opener). A `TextInput`
-  (`palette/input`) and a result list (`rune_kit::PopupList` anchored under the input, `palette/list`).
+  (`palette/input`) and a result list (`palette/list`) of the palette's own rows, styled as `rune_kit::PopupList`'s.
 - **Query syntax**: empty query shows recent picks (MRU, max 8) then all enabled actions by section. A prefix
   narrows providers: `>` actions only, `@` targets, `#` tables, `:` open tabs, `?` recent queries.
 - **Ranking** (`palette::fuzzy::score`): case-insensitive subsequence match over `title` then `keywords`;
@@ -145,7 +145,9 @@ Registration points: `actions.rs` (creates `ACTIONS` and `PROVIDERS` and adds th
 
 ## Notes
 
-- `rune_kit::Combobox` has its own private fuzzy scorer and owns its trigger, so it doesn't fit; `PopupList` is
-  used for rendering and keyboard movement only, with pre-ranked items. Check Rune for whether `PopupList`
-  needs `animate_filtering(false)` to land a keystroke's rows in the same frame (the default per its docs).
+- `rune_kit::Combobox` has its own private fuzzy scorer and owns its trigger, so it doesn't fit. `PopupList`
+  doesn't either at the pinned rev: it anchors into the overlay layer outside the modal (which makes it inert),
+  its rows are one 28 pt line (no room for the command preview) and its row keys are `<key>-option-<id>`. The
+  palette draws its own rows inside the modal panel, with `instant_changes()` so a keystroke's rows land at once.
+- The sidebar action binds ⇧⌘B only; rune-kit's alternative ⌃⌘S (`is_sidebar_toggle`) is not bound.
 - Shortcuts that conflict with text editing (⌘A, ⌘C) are never registered as actions.

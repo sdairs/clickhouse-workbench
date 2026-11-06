@@ -1,4 +1,40 @@
-//! Action ids for the command palette (WB-009 defines the `Action` type).
+//! The action and palette-provider registry (WB-009; the types are in `action.rs` and
+//! `features/palette/`).
 //!
-//! Registration point (design/06-swarm-playbook.md): append one action line per action, sorted,
-//! as `"<feature>/<action>"` ids. Struct literals end with `..Action::BASE`.
+//! Registration point (design/06-swarm-playbook.md): append one `&<path>::<ACTION>,` line per
+//! action to `ACTIONS`, sorted by id (`<feature>.<verb>[-<object>]`), and one
+//! `&<path>::<PROVIDER>,` line per palette provider to `PROVIDERS`, in provider order (actions,
+//! tabs, targets, tables, queries: ties rank in this order). Action literals end with
+//! `..Action::BASE`. A unit test enforces unique sorted ids, parseable shortcuts and no shared
+//! chord.
+
+use crate::action::Action;
+use crate::features::palette::{self, PaletteProvider, providers};
+use crate::shell::actions as shell;
+
+#[rustfmt::skip]
+pub static ACTIONS: &[&Action] = &[
+    &palette::OPEN,
+    &shell::CLOSE_TAB,
+    &shell::NEXT_TAB,
+    &shell::PREV_TAB,
+    &shell::TAB_1,
+    &shell::TAB_2,
+    &shell::TAB_3,
+    &shell::TAB_4,
+    &shell::TAB_5,
+    &shell::TAB_6,
+    &shell::TAB_7,
+    &shell::TAB_8,
+    &shell::TAB_9,
+    &shell::TOGGLE_DOCK,
+    &shell::TOGGLE_INSPECTOR,
+    &shell::TOGGLE_SIDEBAR,
+];
+
+#[rustfmt::skip]
+pub static PROVIDERS: &[&PaletteProvider] = &[
+    &providers::ACTIONS,
+    &providers::TABS,
+    &providers::TARGETS,
+];

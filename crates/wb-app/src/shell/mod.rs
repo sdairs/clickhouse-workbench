@@ -9,6 +9,7 @@
 //! `shell/dock/body`, `shell/close-confirm`. The panes themselves are rune-kit's
 //! `sidebar-pane` and `inspector-pane`.
 
+pub mod actions;
 mod dock;
 mod inspector;
 mod keys;

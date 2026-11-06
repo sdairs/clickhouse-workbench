@@ -1,5 +1,6 @@
 //! `chwb`, ClickHouse Workbench: a native ClickHouse IDE and agent companion (design/00-vision.md).
 
+mod action;
 mod actions;
 mod feature;
 mod features;
