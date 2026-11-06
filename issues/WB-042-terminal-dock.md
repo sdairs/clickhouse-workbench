@@ -103,7 +103,7 @@ Element keys: `terminal/tabs`, `terminal/tab/<session-id>`, `terminal/tab/<sessi
 `terminal/new-menu`, `terminal/profile/<profile-id>`, `terminal/find`, `terminal/find/input`,
 `terminal/find/count`, `terminal/find/next`, `terminal/find/prev`, `terminal/close-dialog`,
 `terminal/dormant/<session-id>/start`, `terminal/link-hover`. Components: rune-kit `Menu`, `Dialog`, `TextInput`,
-`IconButton`, `Badge`, `Toast`. Scenes (replayed fixtures, light/dark): `dock-terminal-tabs` (three tabs, one with
+`IconButton`, `Badge`, `Toast`. Scenes (replayed fixtures): `dock-terminal-tabs` (three tabs, one with
 activity dot, one exited), `dock-new-menu`, `dock-find` (matches highlighted), `dock-link-hover`,
 `dock-close-confirm`, `dock-dormant-agent`, `dock-spawn-failed`.
 
@@ -123,7 +123,7 @@ activity dot, one exited), `dock-new-menu`, `dock-find` (matches highlighted), `
       don't spawn until Start. Check: unit test + `--tree` assertion on `dock-dormant-agent`.
 - [ ] Focus-scoped shortcuts: ⌘T in a focused terminal opens a terminal tab; ⌘T in the editor opens a query tab.
       Check: `rune::Runtime`.
-- [ ] Scenes render and are reviewed (`--snap`, light and dark).
+- [ ] Scenes render and are reviewed (`--snap`).
 
 ## Out of scope
 

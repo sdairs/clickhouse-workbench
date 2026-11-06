@@ -126,7 +126,7 @@ Keys: `query/status`, `query/status/elapsed`, `query/status/rows`, `query/status
       (`rt` commit count) while `query/status/elapsed` text advances (`--tree` text at two times).
 - [ ] `rune::Runtime` test: ⌘. on a `ChctlQueryApi` run (FakeChctl scenario with a hanging stream) shows
       `query/cancel-notice` with the "may still complete" text and `query/show-running`.
-- [ ] `--snap` reviewed: every scene, light and dark; the bar and numbers do not shift width as digits change.
+- [ ] `--snap` reviewed: every scene; the bar and numbers do not shift width as digits change.
 
 ## Out of scope
 

@@ -98,7 +98,7 @@ runs it in Docker per project; the app should show it in the same place as the C
 - Keys: `local_postgres/row/<target-key>`, `local_postgres/docker/<project-id>`, `local_postgres/start`,
   `local_postgres/start/{name,version,tag,port,user,database,env,wait,submit}`, `local_postgres/password`,
   `local_postgres/password/keychain`, `local_postgres/remove`, `local_postgres/dotenv`.
-- Scenes: `local-pg-mixed`, `local-pg-docker-down`, `local-pg-start-dialog`, `local-pg-password-once`. Light and dark.
+- Scenes: `local-pg-mixed`, `local-pg-docker-down`, `local-pg-start-dialog`, `local-pg-password-once`.
 
 ## Acceptance criteria
 
@@ -114,7 +114,7 @@ runs it in Docker per project; the app should show it in the same place as the C
       `rune::Runtime` test with a fake keychain.
 - [ ] Stop, remove and dotenv always pass `--version <major>` — unit test on argv.
 - [ ] Remove is disabled on running instances — `rune::Runtime` test.
-- [ ] Scenes reviewed in light and dark — `--snap`.
+- [ ] Scenes reviewed — `--snap`.
 
 ## Out of scope
 

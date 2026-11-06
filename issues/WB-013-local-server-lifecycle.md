@@ -109,7 +109,7 @@ Milestone M1's demo starts a local server on `latest`. The Builder wants the sam
   set for stop and remove): `local.start`, `local.start-with-options`, `local.stop`, `local.stop-all`,
   `local.stop-all-global`, `local.remove`, `local.dotenv`; each has a `command_preview`.
 - Scenes: `local-start-dialog`, `local-start-port-in-use`, `local-start-running-job`, `local-remove-confirm`,
-  `local-dotenv-done`, `local-stop-all-partial`. Light and dark.
+  `local-dotenv-done`, `local-stop-all-partial`.
 
 ## Acceptance criteria
 
@@ -131,7 +131,7 @@ Milestone M1's demo starts a local server on `latest`. The Builder wants the sam
       over scenario `local-dotenv-ok`; scenario `local-dotenv-not-running` shows "Start dev first".
 - [ ] One-click Start reuses the last `--config` the app used for that target — unit test.
 - [ ] Every action appears in the command log with its exact argv — `rune::Runtime` test reading WB-008's log.
-- [ ] Scenes reviewed in light and dark — `--snap`.
+- [ ] Scenes reviewed — `--snap`.
 
 ## Out of scope
 

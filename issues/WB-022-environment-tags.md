@@ -119,7 +119,7 @@ impl SafetyPolicy<'_> {
   `env_tags/confirm/cancel`.
 - Actions: `env.set` (with a target), `env.clear`.
 - Scenes: `env-tags-badges` (all four hues, a custom tag and a suggestion), `env-tags-menu`,
-  `env-tags-confirm-typed`, `env-tags-remove-prod`. Light and dark.
+  `env-tags-confirm-typed`, `env-tags-remove-prod`.
 
 ## Acceptance criteria
 
@@ -134,7 +134,7 @@ impl SafetyPolicy<'_> {
       walkthrough over scenario `env-tags-basic` with a `--tree` assertion on `<row key>/env`.
 - [ ] Changing prod → dev shows the "Remove prod protections" confirmation; Cancel leaves it prod — `rune::Runtime` test.
 - [ ] Nothing is ever tagged without a click: loading targets with prod-looking names writes no tags — unit test.
-- [ ] Scenes reviewed in light and dark — `--snap`.
+- [ ] Scenes reviewed — `--snap`.
 
 ## Out of scope
 

@@ -250,6 +250,6 @@ auth, and the app sees the result through refresh and the journal.
 | Non-UI crates | Unit tests on fixtures; property tests for the splitter and decoder; lineage extraction on recorded `system.tables` |
 | chctl models | Decode test per fixture; fixtures re-captured by `scripts/capture-fixtures.sh` against a real local server |
 | UI logic | `rune::Runtime` in-process tests: `find(key)`, pointer and key events, assertions on state and `presented` rects |
-| Screens | Every screen has named scenes (`AppSpec::scenes`) over `FakeChctl` scenarios; `--snap` PNGs in light and dark checked by a reviewer agent; `--tree` JSON asserted for keys, roles and text |
+| Screens | Every screen has named scenes (`AppSpec::scenes`) over `FakeChctl` scenarios; `--snap` PNGs  checked by a reviewer agent; `--tree` JSON asserted for keys, roles and text |
 | Flows | `--script` JSON walkthroughs (create server → run query → see results) over scenarios, asserted by tree at marks |
 | Live | A manual checklist per milestone against a real local server and a real Cloud org; never in automated runs |

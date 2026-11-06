@@ -108,7 +108,7 @@ the app must follow the state itself.
   `/update-dialog/{name,ip-add,ip-remove/<i>,channel,tag-add,tag-remove,mysql,apply}`;
   `cloud_lifecycle/delete-dialog`, `/delete-dialog/typed`, `/delete-dialog/confirm`; `cloud_lifecycle/job/<target>`.
 - Scenes: `cloud-lifecycle-actions-running`, `-idle`, `-stopped`, `cloud-scale-dialog`, `cloud-update-dialog`,
-  `cloud-delete-confirm`, `cloud-job-waking`, `cloud-job-unknown`. Light and dark.
+  `cloud-delete-confirm`, `cloud-job-waking`, `cloud-job-unknown`.
 
 ## Acceptance criteria
 
@@ -129,7 +129,7 @@ the app must follow the state itself.
 - [ ] Scenario `cloud-lifecycle-readonly` (OAuth): every action is disabled with the API-key tooltip — `--tree`.
 - [ ] While a job runs on a target its other actions are disabled; "Stop watching" ends the job without any chctl
       call — `rune::Runtime` test.
-- [ ] Scenes reviewed in light and dark — `--snap`.
+- [ ] Scenes reviewed — `--snap`.
 
 ## Out of scope
 

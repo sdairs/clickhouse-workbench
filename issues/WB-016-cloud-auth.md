@@ -108,7 +108,7 @@ chctl's. The Operator needs to know before clicking "Stop" that their session is
   `cloud_auth/key/secret`, `cloud_auth/key/submit`, `cloud_auth/key/error`, `cloud_auth/logout`.
 - Actions: `cloud.sign-in`, `cloud.use-api-key`, `cloud.sign-out`, `cloud.auth-status`.
 - Scenes: `cloud-auth-signed-out`, `cloud-auth-oauth`, `cloud-auth-api-key`, `cloud-auth-rejected`,
-  `cloud-auth-oauth-dialog`, `cloud-auth-key-dialog-error`. Light and dark.
+  `cloud-auth-oauth-dialog`, `cloud-auth-key-dialog-error`.
 
 ## Acceptance criteria
 
@@ -129,7 +129,7 @@ chctl's. The Operator needs to know before clicking "Stop" that their session is
 - [ ] Every Cloud invocation's cwd is the active project, or `~/.clickhouse/workbench/home/` with none — unit test.
 - [ ] The secret never appears in the command log, `--tree` output or any file under `~/.clickhouse/workbench/` —
       test that greps them after the key-login scenario.
-- [ ] Scenes reviewed in light and dark — `--snap`.
+- [ ] Scenes reviewed — `--snap`.
 
 ## Out of scope
 

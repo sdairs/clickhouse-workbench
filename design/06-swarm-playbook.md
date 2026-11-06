@@ -49,7 +49,7 @@ lead agent) owns this file.
 - [ ] Every acceptance criterion in the issue is met and its named check exists.
 - [ ] `cargo fmt --all` and `cargo clippy --workspace --all-targets -- -D warnings` clean in `workbench/`.
 - [ ] `cargo test --workspace` passes in `workbench/`.
-- [ ] New screens: a scene per state (empty, loading, populated, error) in light and dark; `--snap` PNGs written
+- [ ] New screens: a scene per state (empty, loading, populated, error); `--snap` PNGs written
       to `workbench/target/snaps/WB-NNN/` and looked at by the agent itself.
 - [ ] New interactive behaviour: a `rune::Runtime` test or a `--script` with `--tree` assertions.
 - [ ] New chctl usage: a fixture captured or hand-written from real output shape, a decode test, and the command
@@ -75,7 +75,7 @@ cd workbench
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo run -p wb-app --release -- --snap-all target/snaps/all   # app flag from WB-001: every scene, light and dark
+cargo run -p wb-app --release -- --snap-all target/snaps/all   # app flag from WB-001: every scene
 ```
 
 Plus, after each wave, one reviewer looks at all snapshots side by side for consistency (spacing, type, colour,

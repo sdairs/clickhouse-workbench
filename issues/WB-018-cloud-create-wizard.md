@@ -104,7 +104,7 @@ still teaches the CLI.
   `/tag/<i>`, `/mysql`, `/password-mode`, `/dotenv-file`, `/preview`, `/create`, `/error`, `/readonly-banner`;
   `secret_reveal`, `secret_reveal/value`, `/reveal`, `/copy`, `/keychain`, `/done`.
 - Scenes: `cloud-create-basics`, `cloud-create-size-horizontal`, `cloud-create-network-anywhere`,
-  `cloud-create-review`, `cloud-create-readonly`, `cloud-create-password`, `cloud-create-job-provisioning`. Light and dark.
+  `cloud-create-review`, `cloud-create-readonly`, `cloud-create-password`, `cloud-create-job-provisioning`.
 
 ## Acceptance criteria
 
@@ -125,7 +125,7 @@ still teaches the CLI.
 - [ ] Scenario `cloud-create-timeout`: no Create button until "Refresh list" has run; no second `create` is issued
       — test on recorded argv.
 - [ ] Scenario `cloud-create-readonly` (OAuth): Create disabled with `cloud_create/readonly-banner` — `--tree`.
-- [ ] Scenes reviewed in light and dark — `--snap`.
+- [ ] Scenes reviewed — `--snap`.
 
 ## Out of scope
 

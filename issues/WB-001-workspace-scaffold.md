@@ -19,7 +19,7 @@ must work from the first merge. Keeping the workspace separate is [D-04](../desi
 ## User stories
 
 - As a build agent, I clone the branch, run `workbench/scripts/check.sh`, and get a green result and PNGs.
-- As the orchestrator, I add a scene with one line in `scenes.rs` and `--snap-all` renders it in light and dark.
+- As the orchestrator, I add a scene with one line in `scenes.rs` and `--snap-all` renders it.
 
 ## Behaviour
 
@@ -45,12 +45,12 @@ must work from the first merge. Keeping the workspace separate is [D-04](../desi
   `keep_running`). `AppSpec::new("ClickHouse Workbench", (1280.0, 800.0), AppState::default, view)` with
   `min_size: Some((900.0, 560.0))` and `scenes: scenes::SCENES`.
 - The view draws one centred placeholder: text "ClickHouse Workbench" keyed `app/placeholder` on a
-  `rune_kit::Kit::neutral(cx.system_dark())` background (WB-002 replaces the kit). Wrapped in `rune_kit::root`.
+  `rune_kit::Kit::neutral(true)` (dark) background (WB-002 replaces the kit). Wrapped in `rune_kit::root`.
 - Scene list: `scenes.rs` holds `pub static SCENES: &[(&str, fn(&mut AppState))]`, starting with
   `("empty", |_| {})`. Rune's own `--scene`, `--list-scenes`, `--snap`, `--tree`, `--theme` flags work unchanged.
 - **`--snap-all DIR [--only PREFIX]`** (an app flag read from `rune::extra_args()` before `App::run`): for every
-  scene whose name starts with `PREFIX` (all when absent), for `light` and `dark`, spawn `current_exe()` with
-  `--snap DIR/<scene>-<theme>.png --scene <scene> --theme <theme> --size 1280x800`, sequentially, inheriting
+  scene whose name starts with `PREFIX` (all when absent), spawn `current_exe()` with
+  `--snap DIR/<scene>.png --scene <scene> --theme dark --size 1280x800` (the app is dark-only, D-16), sequentially, inheriting
   the environment. Print one line per PNG; exit 1 if any child fails (after running the rest), listing failures.
   Rune has no multi-scene snapshot flag, which is why the app runs itself once per scene.
   Each child gets `WB_HOME` set to a fresh temp dir (persistence, WB-007) unless the caller set one.
@@ -85,12 +85,12 @@ One placeholder element, key `app/placeholder`. Scene: `empty`.
 - [ ] `cargo build --workspace` in `workbench/` succeeds; `cargo metadata` in the repo root lists no `wb-*`
       package (check: command output in the PR notes).
 - [ ] `cargo fmt --all --check`, clippy with `-D warnings` and `cargo test --workspace` pass in `workbench/`.
-- [ ] `rune::Runtime` test: the view renders and `rt.find("app/placeholder")` is `Some` in light and dark envs.
-- [ ] Unit test: `snap_jobs` over a two-scene list yields four jobs with the file names above; `--only` filters
+- [ ] `rune::Runtime` test: the view renders and `rt.find("app/placeholder")` is `Some`.
+- [ ] Unit test: `snap_jobs` over a two-scene list yields two jobs with the file names above; `--only` filters
       by prefix; `parse_snap_all` returns `None` without the flag.
 - [ ] `chwb --list-scenes` prints `empty` (check: scripted run in the test, via `CARGO_BIN_EXE_chwb`).
-- [ ] `scripts/check.sh` exits 0 and writes `target/snaps/all/empty-light.png` and `empty-dark.png`
-      (`--snap` reviewed: dark background in the dark one).
+- [ ] `scripts/check.sh` exits 0 and writes `target/snaps/all/empty.png`
+      (`--snap` reviewed: dark background).
 - [ ] The four registration-point files exist with a header comment saying how to add a line (check: review).
 
 ## Out of scope

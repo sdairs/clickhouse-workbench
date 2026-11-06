@@ -154,7 +154,7 @@ Keys: `table/header`, `table/refresh`, `table/subtab/<data|columns|parts|ddl|lin
 - [ ] `rune::Runtime` test: ⌘E with `obj/analytics/events` selected in the schema tree opens (or re-activates) one
       `table` tab for it.
 - [ ] `--tree` assertion on `table-kafka`: `table/data/disabled` present, no grid; on `table-parts`: merges row shown.
-- [ ] `--snap` reviewed: every scene, light and dark; header facts wrap cleanly at 900 pt window width.
+- [ ] `--snap` reviewed: every scene; header facts wrap cleanly at 900 pt window width.
 
 ## Out of scope
 

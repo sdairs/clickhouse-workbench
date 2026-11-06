@@ -129,7 +129,7 @@ Keys: `jobs/table`, `jobs/row/<id>`, `jobs/row/<id>/cancel`, `jobs/row/<id>/rech
       clock a success toast appears and auto-dismisses 6 s later; `poll` is false in between when nothing changed.
 - [ ] `--tree` assertion on `jobs-finished`: three rows with distinct status roles/labels; the unknown row has
       `jobs/row/<id>/recheck` and no retry control.
-- [ ] `--snap` reviewed: four scenes in light and dark.
+- [ ] `--snap` reviewed: four scenes.
 
 ## Out of scope
 

@@ -147,7 +147,7 @@ bytes, modified, state and exception, DDL (`create_table_query`, mono, SQL-highl
 upstream and downstream lists (press to select), edges with kinds, actions (Open table, Query this, Copy name),
 and the source footer: the `system.tables` SQL, or `clickhousectl cloud clickpipe get <SERVICE_ID> <ID> --json`
 for a pipe, with copy.
-Scenes (`AppSpec::scenes`, light and dark): `lineage-empty`, `lineage-loading`, `lineage-seed`,
+Scenes (`AppSpec::scenes`): `lineage-empty`, `lineage-loading`, `lineage-seed`,
 `lineage-selected` (`raw.mv_geo`), `lineage-filtered` (`mart`), `lineage-search`, `lineage-error`,
 `lineage-cloud-pipes`, `lineage-large` (generated 2 000 nodes).
 
@@ -168,7 +168,7 @@ Scenes (`AppSpec::scenes`, light and dark): `lineage-empty`, `lineage-loading`, 
 - [ ] Opening the tab twice within 60 s calls `LineageSource::fetch` once; ⟳ calls it again; unit test with a counting source.
 - [ ] A Cloud target whose `clickpipe list` fails with exit 4 still shows the graph and a "ClickPipes need sign-in"
       chip; `FakeChctl` scenario test.
-- [ ] Every scene renders in light and dark; `--snap` PNGs reviewed against the Lineage wireframe in 02-ux.md.
+- [ ] Every scene renders; `--snap` PNGs reviewed against the Lineage wireframe in 02-ux.md.
 
 ## Out of scope
 

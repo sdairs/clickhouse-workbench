@@ -29,7 +29,7 @@ touching the user's own harness config files.
 
 | Profile | Binary (detect) | Launch argv (after `$SHELL -l -c 'exec …'`) | MCP config | `--agent` for skills |
 | --- | --- | --- | --- | --- |
-| ClickCode | setting, default `clickcode` | `clickcode` | generic: `WB_MCP_CONFIG` env (below) — open question | none today |
+| ClickCode | setting, default `clickcode` | `clickcode` | generic: `WB_MCP_CONFIG` env (below), as any other harness (D-17) | `agents` (universal target) |
 | Claude Code | `claude` | `claude --mcp-config <dir>/mcp.json` (+ `--allowedTools mcp__clickhouse_workbench` if pre-approval is on) | `mcp.json` file | `claude` |
 | Codex | `codex` | `codex -c 'mcp_servers.clickhouse_workbench.command="<shim>"' -c 'mcp_servers.clickhouse_workbench.env={WB_BRIDGE_SOCKET="…",WB_BRIDGE_SESSION="…",WB_BRIDGE_TOKEN="…"}'` | `-c` overrides (TOML values) — never edits `~/.codex/config.toml` | `codex` |
 | OpenCode | `opencode` | `opencode --standalone` with env `OPENCODE_CONFIG=<dir>/opencode.json` | `{"mcp":{"clickhouse_workbench":{"type":"local","command":["<shim>"],"environment":{…},"enabled":true}}}` | `opencode` |
@@ -75,8 +75,8 @@ and profile in `settings.toml`), a non-blocking banner above the terminal offers
 Claude Code", showing the exact command: `clickhousectl skills --agent claude --json`, run through WB-004's
 `ChctlRunner` with cwd = project (non-TTY, so chctl installs into the project directory; the universal
 `.agents/skills` target is always included). "Install globally" adds `--global`. Result: toast with the paths
-chctl reports; failure shows the error envelope. ClickCode has no `--agent` value today (it's in the open
-questions); `--agent agents` installs the universal target and is offered for ClickCode instead.
+chctl reports; failure shows the error envelope. ClickCode has no `--agent` value; `--agent agents` installs the universal
+target and is offered for it instead.
 
 **Session status** (sidebar dot and tab marker), recomputed on every snapshot poll and on a 1 s `wake_after`
 while any agent session runs:
@@ -139,7 +139,7 @@ Element keys: `agents/new` (dock and toolbar button), `agents/menu`, `agents/pro
 - [ ] Skills offer runs exactly `skills --agent claude --json` with cwd = project via `FakeChctl`, once per
       project/profile. Check: `rune::Runtime` test asserting the `CommandRecord`.
 - [ ] Session temp dirs are 0700, files 0600, removed on exit and swept on start. Check: unit test.
-- [ ] Scenes render and are reviewed (`--snap`, light and dark).
+- [ ] Scenes render and are reviewed (`--snap`).
 
 ## Out of scope
 
@@ -157,9 +157,9 @@ harness; agent-to-app chat UI; starting agents outside the dock; remote/SSH sess
 
 ## Notes
 
-- **ClickCode (open question for its author):** binary name, whether it reads a Claude-style `mcpServers` file
-  (via `WB_MCP_CONFIG` or a flag), whether it emits BEL/OSC 9 when waiting, and whether it sets an env var that
-  `is_ai_agent` could detect. Until answered, ClickCode uses the Generic wiring.
+- **ClickCode** gets no special integration (D-17): it is a profile with the Generic wiring, like a hand-run
+  harness. If it later reads a Claude-style `mcpServers` file or emits BEL/OSC 9 when waiting, the existing generic
+  paths pick that up without changes here.
 - Check at build time: Codex `-c` accepts an inline TOML table for `env` (its help says values parse as TOML);
   OpenCode reads `OPENCODE_CONFIG` (also `OPENCODE_CONFIG_CONTENT`) and merges it with the user's config, and
   `--standalone` is needed so a shared background server doesn't ignore the per-session config; Claude's

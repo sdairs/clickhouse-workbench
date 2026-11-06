@@ -165,7 +165,7 @@ Scenes: `chart-time-line` (hourly counts), `chart-category-bar`, `chart-area-mul
 - [ ] `rune::Runtime` test: on a Query API target the Parquet item is disabled with its tooltip.
 - [ ] `rune::Runtime` test: moving the pointer within one X bucket commits no view (`live_only_events` count rises,
       commit count does not); crossing to the next bucket updates `chart/card`.
-- [ ] `--snap` reviewed: every chart scene in light and dark (lines crisp, labels not overlapping, colours distinct).
+- [ ] `--snap` reviewed: every chart scene (lines crisp, labels not overlapping, colours distinct).
 
 ## Out of scope
 

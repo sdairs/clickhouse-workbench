@@ -173,7 +173,7 @@ actor kind, merged and child events), `activity-filtered-agent`, `activity-empty
       Check: `rune::Runtime` test.
 - [ ] Scripted walkthrough: a fixture journal entry from `agent:claude-code` + a DDL row on `default` appear as one
       linked event, and the inspector shows the statement. Check: `--script` with `--tree` marks.
-- [ ] Scenes render and are reviewed (`--snap`, light and dark).
+- [ ] Scenes render and are reviewed (`--snap`).
 
 ## Out of scope
 

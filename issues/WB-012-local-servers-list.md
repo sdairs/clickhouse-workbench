@@ -94,7 +94,7 @@ started, including in other repositories, without running `local clickhouse list
   `local_servers/stale/<project-id>`, `local_servers/section/global`, `local_servers/global/<target-key>`,
   `local_servers/menu` (`<target-key>` = `TargetId::key()`, `<project-id>` = WB-011's `ProjectId`).
 - Scenes: `local-servers-mixed`, `local-servers-empty`, `local-servers-error`, `local-servers-global`,
-  `local-servers-loading` (Unknown dots before the first refresh). Light and dark.
+  `local-servers-loading` (Unknown dots before the first refresh).
 
 ## Acceptance criteria
 
@@ -113,7 +113,7 @@ started, including in other repositories, without running `local clickhouse list
 - [ ] Selecting a running row shows HTTP URL, ports, PID and the command in the inspector — `rune::Runtime` test.
 - [ ] Right-click opens `local_servers/menu`; "Copy HTTP URL" is enabled only for running rows — `rune::Runtime`
       test (`secondary_down`) + `--tree`.
-- [ ] Scenes reviewed in light and dark; dots match 02-ux.md's status vocabulary — `--snap`.
+- [ ] Scenes reviewed; dots match 02-ux.md's status vocabulary — `--snap`.
 
 ## Out of scope
 

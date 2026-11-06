@@ -9,17 +9,19 @@ recommendation; build agents treat the recommendation as taken until a person ch
 | D-02 | clickhousectl as a subprocess, not a linked library | Taken |
 | D-03 | Queries go direct over HTTP where possible; chctl Query API otherwise | Taken (revisit with CHG-01) |
 | D-04 | Separate Cargo workspace under `workbench/` | Taken |
-| D-05 | Terminal: `alacritty_terminal` first, libghostty-vt as a feature-gated spike | Open → recommend alacritty first |
+| D-05 | Terminal: `alacritty_terminal`; libghostty-vt only as a feature-gated spike | Taken |
 | D-06 | Agent context via an MCP context bridge, plus an optional context file | Taken |
 | D-07 | Graph layout: own layered layout on a Rune canvas for lineage and the infra map; Mermaid only for "Copy as Mermaid" | Taken |
 | D-08 | Remote targets stored by the app until chctl has them | Taken (temporary) |
 | D-09 | macOS first | Taken |
-| D-10 | Product name | Open |
+| D-10 | Product name: ClickHouse Workbench | Taken |
 | D-11 | Async runtime: Tokio | Taken |
 | D-12 | Prod safety defaults (`readonly = 2`) | Taken |
 | D-13 | Lineage SQL: a small ClickHouse-aware tokenizer, server metadata first | Taken |
 | D-14 | Migration direction: the script changes the left target to match the right | Taken |
 | D-15 | Terminal grid: memoized rich-text rows, not pixels | Taken (revisit if the budget is missed) |
+| D-16 | Theme: ClickHouse dark brand palette, dark only | Taken |
+| D-17 | ClickCode is a generic agent profile, no special integration | Taken |
 
 ## D-01 — Rune
 
@@ -59,7 +61,7 @@ Rune pulls wgpu, winit, Parley and more; the terminal pulls a VT stack. None of 
 lockfile, `cargo audit` gate, MSRV, CI classifiers or release. `workbench/Cargo.toml` is its own workspace and the
 root manifest lists `workbench` under `exclude`.
 
-## D-05 — Terminal emulator (open)
+## D-05 — Terminal emulator
 
 | Option | For | Against |
 | --- | --- | --- |
@@ -67,7 +69,7 @@ root manifest lists `workbench` under `exclude`.
 | libghostty-vt (Zig, C API) | Very correct VT parsing, Kitty graphics and keyboard protocols, fast | Zig toolchain in the build, C FFI, young embedding API |
 | `vt100` crate | Tiny | Too incomplete for full-screen TUIs |
 
-**Recommend** `alacritty_terminal` behind a `VtBackend` trait for the prototype (WB-041), with a timeboxed
+**Taken**: `alacritty_terminal` behind a `VtBackend` trait (WB-041), with a timeboxed
 libghostty-vt spike (WB-043) that implements the same trait behind an off-by-default `ghostty` cargo feature, so the
 normal build never needs Zig.
 
@@ -81,7 +83,7 @@ drawn with Rune text runs, batched per row and style.
 
 ## D-06 — Agent context
 
-Harnesses differ (ClickCode on PyHarness, Claude Code, Codex, OpenCode) but all speak MCP. A local MCP server over a
+Harnesses differ (Claude Code, Codex, OpenCode, ClickCode) but all speak MCP. A local MCP server over a
 unix socket is the one integration they share. It exposes read-only context and UI-only actions; it never proxies
 mutations, so an agent's power stays exactly what its own chctl credentials give it. For harnesses without MCP, the
 app can write `.clickhouse/workbench/context.md` on request.
@@ -106,10 +108,9 @@ prototype: `~/.clickhouse/workbench/remotes.toml` (no secrets) and the OS keycha
 The author's machine, Rune's most polished shell, the keychain and the unix-socket bridge. Code stays portable
 (no `cfg(target_os)` outside a `platform` module).
 
-## D-10 — Name (open)
+## D-10 — Name
 
-Working name **ClickHouse Workbench**, binary `chwb`. Alternatives: ClickHouse Desk, ClickHouse Studio, Clickdesk.
-Names that collide with `clickhouse-client`'s `chc` are out.
+**ClickHouse Workbench**, binary `chwb`. Names that collide with `clickhouse-client`'s `chc` are out.
 
 ## D-11 — Tokio
 
@@ -151,3 +152,15 @@ scrolled rows re-hit it; a fully new 200×60 frame is estimated at 3–4 ms of s
 Rejected: `Pixels` (we'd rasterise glyphs and upload ~26 MB a frame), Rune's selectable text (terminal selection
 spans scrollback and needs block mode). Fallback if the budget is missed: an instanced glyph-atlas compositor effect,
 as its own issue.
+
+## D-16 — Theme
+
+ClickHouse's dark brand palette as used on clickhouse.com: page `#131312`, the `neutral-950…200` scale, ClickHouse
+yellow `#FAFF69` (hover `#EEF400`, pressed `#9FA300`) with `#161517` ink on it, Inter for text and Inconsolata for
+mono. Dark only: no light theme, no system-appearance switch, one snapshot per scene. Values and the token mapping
+live in WB-002.
+
+## D-17 — ClickCode
+
+ClickCode is one more agent profile in the launcher (WB-045), configured like any other harness through the generic
+MCP config file and environment variables. No ClickCode-specific integration in the prototype.

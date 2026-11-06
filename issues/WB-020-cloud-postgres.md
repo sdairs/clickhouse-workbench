@@ -114,7 +114,7 @@ Vision item 1 (Cloud organizations with their ClickHouse and Postgres services).
   `/create/{name,provider,region,size,version,ha,access,rule/<i>,tag/<i>,preview,submit,error}`;
   `cloud_postgres/restart`, `/delete`, `/delete/typed`, `/reset-password`.
 - Scenes: `cloud-pg-rows`, `cloud-pg-overview`, `cloud-pg-create`, `cloud-pg-restart-done`, `cloud-pg-delete`.
-  Light and dark.
+ 
 
 ## Acceptance criteria
 
@@ -131,7 +131,7 @@ Vision item 1 (Cloud organizations with their ClickHouse and Postgres services).
 - [ ] Scenario `cloud-pg-delete`: typed confirmation required; job ends on `resource_not_found` — `rune::Runtime` test.
 - [ ] Reset password always passes `--generate` and never `--password` — unit test on argv.
 - [ ] Scenario `cloud-pg-readonly`: mutating actions disabled with the API-key tooltip — `--tree` assertion.
-- [ ] Scenes reviewed in light and dark — `--snap`.
+- [ ] Scenes reviewed — `--snap`.
 
 ## Out of scope
 

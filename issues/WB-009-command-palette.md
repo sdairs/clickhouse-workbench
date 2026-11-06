@@ -129,7 +129,7 @@ palette). Scenes: `palette-open-empty`, `palette-actions` (query "tog"), `palett
 - [ ] `rune::Runtime` test: an async provider's results land in a later `poll` and `palette/pending` disappears;
       a superseded request's answer never shows (`Latest` semantics).
 - [ ] `--tree` assertion on `palette-targets`: rows for the three `m0-demo` services.
-- [ ] `--snap` reviewed: the four scenes in light and dark.
+- [ ] `--snap` reviewed: the four scenes.
 - [ ] WB-003's shell keys still pass their tests after moving into actions.
 
 ## Out of scope

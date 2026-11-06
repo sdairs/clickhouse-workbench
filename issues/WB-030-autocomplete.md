@@ -136,7 +136,7 @@ Keys: `completion/popup`, `completion/item/<i>`, `completion/loading`. Scenes: `
 - [ ] `rune::Runtime` test: type `SELECT * FROM ev`; `completion/popup` opens with `events` first; Down, Return
       inserts `events`; the editor kept focus throughout (focused element key unchanged).
 - [ ] `rune::Runtime` test: Esc closes the popup without changing the text; ⌃Space reopens it.
-- [ ] `--snap` reviewed: every scene, light and dark; popup does not cover the caret line.
+- [ ] `--snap` reviewed: every scene; popup does not cover the caret line.
 
 ## Out of scope
 

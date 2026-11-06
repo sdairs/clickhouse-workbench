@@ -108,7 +108,7 @@ from `m0-demo.toml` including one failure, one cancelled, one secret-bearing log
       requests a clipboard write of `shell_line`.
 - [ ] `rune::Runtime` test: typing in `commandlog/filter` narrows rows; `poll` returns false when no record
       arrived.
-- [ ] `--snap` reviewed: three scenes, light and dark.
+- [ ] `--snap` reviewed: three scenes.
 
 ## Out of scope
 

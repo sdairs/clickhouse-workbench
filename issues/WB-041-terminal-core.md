@@ -164,7 +164,7 @@ Return, arrows, Page Up/Down, Home/End — are claimed in `on_physical_input` wh
 Ctrl/Option chords come through `on_key`. Shortcuts are scoped by focus ([02-ux.md](../design/02-ux.md#navigation-and-keys)):
 a focused terminal receives every key except the chords the app reserves (⌘K, ⌘T, ⌘W, ⌘1…⌘9, ⇧⌘B, ⌥⌘I, ⌃\`),
 which go on to the app; ⌘C, ⌘V and ⌘A are the terminal's (below). Context menu (`Menu` at the pointer): Copy,
-Paste, Select All, Clear (⌘K's usual terminal meaning), Clear Scrollback. Scenes (from `Replay` fixtures, light and dark):
+Paste, Select All, Clear (⌘K's usual terminal meaning), Clear Scrollback. Scenes (from `Replay` fixtures):
 `terminal-shell-prompt`, `terminal-colors` (16/256/truecolor and attributes), `terminal-tui-altscreen`,
 `terminal-wide-chars`, `terminal-selection`, `terminal-exited`.
 
@@ -184,7 +184,7 @@ Paste, Select All, Clear (⌘K's usual terminal meaning), Clear Scrollback. Scen
 - [ ] A real `Pty` running `/bin/sh -c 'printf …; exit 3'` delivers output and exit status 3; a child that never
       reads stdin does not block `Pty::write`. Check: unit tests (unix).
 **WB-041-B** (`wb-app` terminal view):
-- [ ] Every scene renders and matches the fixture's grid text in `--tree`; `--snap` light and dark reviewed.
+- [ ] Every scene renders and matches the fixture's grid text in `--tree`; `--snap` reviewed.
 - [ ] `rune::Runtime` tests: typed text, Ctrl-C (`0x03`), Tab and Escape (not stolen by focus or modals), ⌥B with
       Option-as-Meta, arrows in DECCKM, paste in bracketed mode, drag-select + ⌘C copy text, wheel scrolls history;
       with the terminal focused ⌘K still opens the palette and writes nothing to the PTY.

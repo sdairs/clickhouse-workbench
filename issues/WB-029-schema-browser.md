@@ -159,7 +159,7 @@ Keys: `schema/pane`, `schema/filter`, `schema/tree`, `schema/search-columns`, `s
 - [ ] `rune::Runtime` test: ⌥↩ on `obj/analytics/events` inserts `analytics.events` (or `events` when the tab's
       database is `analytics`) at the editor caret; a name needing quotes is backticked.
 - [ ] `--tree` assertion on `schema-expanded`: group labels with counts, badges and sizes as trailing text.
-- [ ] `--snap` reviewed: every scene, light and dark; `schema-50k` scrolls (perf test p95 ≤ 4 ms on mount).
+- [ ] `--snap` reviewed: every scene; `schema-50k` scrolls (perf test p95 ≤ 4 ms on mount).
 
 ## Out of scope
 

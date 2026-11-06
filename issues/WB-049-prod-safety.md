@@ -112,7 +112,7 @@ typed-name dialog open).
       unlock field.
 - [ ] Unit test (harness): every action in `ACTIONS` flagged destructive opens the confirm dialog on a prod
       target and submits nothing to the driver.
-- [ ] `--snap` reviewed: four scenes, light and dark; the frame and chip read clearly in both.
+- [ ] `--snap` reviewed: four scenes; the frame and chip read clearly.
 - [ ] Integration (`FakeClickHouse`): a locked prod tab's request carries `readonly=2` (never `readonly=1`) next to
       WB-024's pinned output settings.
 - [ ] Live check by a person (recorded in `## Log`): on a local server tagged prod, `INSERT` and `CREATE` fail

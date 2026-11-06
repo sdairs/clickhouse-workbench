@@ -152,7 +152,7 @@ local target). Actions registered with WB-009 ids `query.new_tab`, `query.run`, 
       dirty, ⌘S writes the file (temp dir), title clean; closing a dirty tab asks to confirm.
 - [ ] `--tree` assertion on `query-api-route`: `query/route` text is `Query API`; `query-not-ready`: `query/run`
       absent and a "Start server" button present.
-- [ ] `--snap` reviewed: every scene above in light and dark; highlight colours readable in both.
+- [ ] `--snap` reviewed: every scene above; highlight colours readable.
 - [ ] Unit: buffers over 1 MiB are not persisted; restore of a saved tab brings back target, database and text.
 
 ## Out of scope

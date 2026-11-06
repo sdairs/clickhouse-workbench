@@ -8,7 +8,7 @@
 
 Turn the "prototype done" story in [00-vision.md](../design/00-vision.md#what-prototype-done-looks-like) into a
 headless walkthrough that runs on fixtures: a scenario, a Rune `--script` with named marks, and tree assertions
-at each mark, run by `cargo test`. Add a scene audit so every feature keeps light/dark scenes that render on
+at each mark, run by `cargo test`. Add a scene audit so every feature keeps scenes that render on
 fakes without unmatched chctl calls.
 
 ## Why
@@ -53,7 +53,7 @@ whole story still works ([06-swarm-playbook.md](../design/06-swarm-playbook.md#t
 - **Runner** (`wb-app/tests/walkthroughs.rs`, uses `env!("CARGO_BIN_EXE_chwb")`): for each walkthrough and each
   mark, run `chwb --script script.json --tree <tmp>/<mark>.json --at mark:<mark>+0.3 --size 1440x900` with
   `WB_FAKE_CHCTL=<scenario>`, `WB_HOME=<tmp>`, `WB_SECRETS=memory`; parse the tree JSON; check `assert.toml`.
-  With `WB_WALKTHROUGH_SNAPS=DIR` it also writes `DIR/<name>/<mark>-{light,dark}.png` via `--snap`.
+  With `WB_WALKTHROUGH_SNAPS=DIR` it also writes `DIR/<name>/<mark>.png` via `--snap`.
   A failure message names the walkthrough, mark, the failed expectation and the nearest keys found.
 - **Assertions** (`assert.toml`):
   ```toml
@@ -66,7 +66,7 @@ whole story still works ([06-swarm-playbook.md](../design/06-swarm-playbook.md#t
   count = { "fleet/row/*" = 5 }                     # `*` matches one key segment
   ```
 - **Scene audit** (`wb-app/tests/scenes.rs`): every scene name starts with a registered feature id or `shell`,
-  `theme`, `app`; every feature id has at least one scene; each scene renders with `--tree` in light and dark,
+  `theme`, `app`; every feature id has at least one scene; each scene renders with `--tree`,
   exits 0, and its `FakeChctl` reports no unmatched calls (the app prints `fake-chctl unmatched: N` on exit in
   headless runs and exits 3 if `WB_STRICT_FAKES=1` and N > 0; the audit sets it).
 - **Script** `workbench/scripts/walkthrough.sh NAME [--video out.mp4] [--snaps DIR]` runs one walkthrough for a
@@ -108,7 +108,7 @@ None new. Snapshots per mark are review artefacts under `target/snaps/walkthroug
       breaking one expectation fails with the mark name in the message (checked once, recorded in `## Log`).
 - [ ] Running the walkthrough twice produces byte-identical tree JSON at every mark (determinism check in the test).
 - [ ] Scene audit passes: every feature has scenes; no scene has unmatched chctl calls.
-- [ ] `--snap` reviewed: one PNG per mark in light and dark, looked at side by side by a reviewer.
+- [ ] `--snap` reviewed: one PNG per mark, looked at side by side by a reviewer.
 - [ ] `scripts/walkthrough.sh prototype-done --video` produces a video a person watched (recorded in `## Log`).
 
 ## Out of scope

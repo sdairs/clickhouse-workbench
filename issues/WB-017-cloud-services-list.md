@@ -120,7 +120,7 @@ local test next to Cloud prod in one sidebar, and to know at a glance whether a 
   `cloud_services/page/network`, `cloud_services/page/raw`, `cloud_services/page/command`,
   `cloud_services/page/gone`.
 - Scenes: `cloud-services-mixed`, `cloud-services-two-orgs`, `cloud-services-empty`, `cloud-services-stale`,
-  `cloud-service-overview-running`, `cloud-service-overview-idle`, `cloud-service-gone`. Light and dark.
+  `cloud-service-overview-running`, `cloud-service-overview-idle`, `cloud-service-gone`.
 
 ## Acceptance criteria
 
@@ -141,7 +141,7 @@ local test next to Cloud prod in one sidebar, and to know at a glance whether a 
 - [ ] Overview shows each endpoint with copy, "Open to all IPs" for `0.0.0.0/0`, and the exact `get` command —
       `--tree` assertion in scene `cloud-service-overview-running`.
 - [ ] Every Cloud call passes `--org-id` and runs with cwd `cloud_cwd()` — unit test on `FakeChctl` argv.
-- [ ] Scenes reviewed in light and dark — `--snap`.
+- [ ] Scenes reviewed — `--snap`.
 
 ## Out of scope
 

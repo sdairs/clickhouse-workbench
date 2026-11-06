@@ -128,7 +128,7 @@ pub fn next_probe_delay(h: &HealthState) -> Duration;          // 30 s, backoff 
   no-password,env,database,test,test-result,save,delete}`.
 - Actions: `remotes.add`, `remotes.edit`, `remotes.retry`, `remotes.delete`.
 - Scenes: `remotes-empty`, `remotes-two-groups` (one ok, one unreachable), `remotes-dialog-new`,
-  `remotes-test-ok`, `remotes-test-tls-error`, `remotes-auth-failed`. Light and dark.
+  `remotes-test-ok`, `remotes-test-tls-error`, `remotes-auth-failed`.
 
 ## Acceptance criteria
 
@@ -146,7 +146,7 @@ pub fn next_probe_delay(h: &HealthState) -> Duration;          // 30 s, backoff 
       "unreachable · 3m" — `--tree` assertion on `remotes/row/<key>`.
 - [ ] Probes pause while hidden and at most 4 run at once — unit test on the scheduler with a fake clock.
 - [ ] Deleting a remote removes its file entry, keychain entry and env tag — unit test.
-- [ ] Scenes reviewed in light and dark — `--snap`.
+- [ ] Scenes reviewed — `--snap`.
 
 ## Out of scope
 

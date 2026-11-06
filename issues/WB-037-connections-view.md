@@ -172,7 +172,7 @@ Components: `rune_kit` `Table` (both halves), `Dialog` + `TextInput` (kill confi
 `Badge`, `Switch`, `Toast`. Element keys: `connections/live`, `connections/live/row/<query_id>`,
 `connections/live/kill/<query_id>`, `connections/kill-dialog`, `connections/history`,
 `connections/history/row/<group key>`, `connections/window`, `connections/pin/<group key>`, `connections/pipes`,
-`connections/endpoints`. Scenes (light and dark): `connections-local`, `connections-cloud`, `connections-no-query-log`,
+`connections/endpoints`. Scenes: `connections-local`, `connections-cloud`, `connections-no-query-log`,
 `connections-kill-confirm`, `connections-kill-prod`, `connections-idle`, `connections-error`.
 
 ## Acceptance criteria

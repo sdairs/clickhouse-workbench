@@ -108,7 +108,7 @@ pub fn summarize(r: &CommandRecord) -> String;
   `fleet/attention/<item-key>/dismiss`, `fleet/attention/more`, `fleet/activity`, `fleet/activity/<i>`,
   `fleet/empty` (`<target-key>` = WB-006's `TargetId::key()`).
 - Scenes: `fleet-first-run`, `fleet-populated`, `fleet-attention`, `fleet-signed-out`, `fleet-filtered-none`,
-  `fleet-loading`. Light and dark, plus `fleet-populated` at 1100×700 and 1600×1000 to check wrapping.
+  `fleet-loading`. Plus `fleet-populated` at 1100×700 and 1600×1000 to check wrapping.
 
 ## Acceptance criteria
 
@@ -127,7 +127,7 @@ pub fn summarize(r: &CommandRecord) -> String;
 - [ ] Filters by environment `prod` hide non-prod rows but not attention items; filters persist across restart —
       `rune::Runtime` test + unit test on workspace state.
 - [ ] Opening the Fleet tab and changing filters issues no chctl invocations — test on `FakeChctl`'s record.
-- [ ] Scenes reviewed in light and dark and at both sizes — `--snap`.
+- [ ] Scenes reviewed at both sizes — `--snap`.
 
 ## Out of scope
 

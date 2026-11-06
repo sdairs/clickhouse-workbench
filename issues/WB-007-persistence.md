@@ -59,7 +59,7 @@ principle 3: cold start with cached state in under a second.
 - **Never secrets**: these types hold no `Secret` fields; a unit test serialises each default and checks no
   field name matches `password|secret|token|key_secret`.
 - **App wiring** (`wb-app/src/persist.rs`): on start, `restore` the shell from `workspace.json`; in `poll`, when
-  `ShellState::generation` changed, queue a save; `ThemePref` and polling intervals come from `Settings`.
+  `ShellState::generation` changed, queue a save; polling intervals come from `Settings`.
 
 ## Data and commands
 
@@ -69,9 +69,8 @@ impl Paths { pub fn from_env() -> Option<Paths>; pub fn file(&self, f: FileKind)
 pub enum FileKind { Settings, Workspace, Remotes, EnvTags, Jobs, Commands }
 
 #[derive(Serialize, Deserialize, Default)]
-pub struct Settings { pub version: u32, pub chctl_path: Option<PathBuf>, pub theme: ThemeSetting,
+pub struct Settings { pub version: u32, pub chctl_path: Option<PathBuf>,
     pub polling: PollingSettings, pub default_row_limit: usize /* 100_000 */, #[serde(flatten)] pub extra: toml::Table }
-pub enum ThemeSetting { System, Light, Dark }
 pub struct PollingSettings { pub local_secs: f64, pub cloud_secs: f64 }
 #[derive(Serialize, Deserialize, Default)]
 pub struct WorkspaceFile { pub version: u32, pub shell: serde_json::Value, pub open_projects: Vec<PathBuf>,

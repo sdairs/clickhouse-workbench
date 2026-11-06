@@ -81,7 +81,7 @@ Keys: `nochctl/page`, `nochctl/searched`, `nochctl/install-command`, `nochctl/co
 - [ ] Unit test: child PATH ordering and de-duplication; `~/.local/bin` present even when the login shell fails.
 - [ ] Unit test with a fake `$SHELL` script that sleeps 10 s: `resolve_path` returns within 3.5 s without
       `login_shell`.
-- [ ] `--snap` reviewed: `app-icon` at 1024 px is crisp; `nochctl-missing` and `nochctl-too-old` in light and dark.
+- [ ] `--snap` reviewed: `app-icon` at 1024 px is crisp; `nochctl-missing` and `nochctl-too-old`.
 - [ ] `rune::Runtime` test: with a locate result of `NotFound`, the app shows `nochctl/page`; a scripted
       `file-dialog` pick of a stub binary printing `clickhousectl 0.5.0` dismisses it and saves `chctl_path`.
 - [ ] Scripted check by a person (recorded in `## Log`): `scripts/bundle-mac.sh --install`, quit Terminal, open the

@@ -146,7 +146,7 @@ Keys: `history/pane`, `history/search`, `history/scope`, `history/row/<id>`, `hi
 - [ ] Decode tests for each saved-query fixture; pagination follows `nextCursor` (FakeChctl sees `--cursor`).
 - [ ] `rune::Runtime` test: Save to Cloud on FakeChctl runs `create` with SQL only on stdin (argv has no SQL) and
       every `--param`; with an OAuth scenario the button is disabled (`--tree` assertion on `history-saved-oauth`).
-- [ ] `--snap` reviewed: every scene above, light and dark.
+- [ ] `--snap` reviewed: every scene above.
 
 ## Out of scope
 

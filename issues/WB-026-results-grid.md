@@ -122,7 +122,7 @@ pub struct PaneSpec { pub id: &'static str, pub title: &'static str,
 
 Keys: `results/entries`, `results/entry/<i>`, `results/pane/<id>`, `results/grid`, `results/cap-notice`,
 `results/expand`, `results/messages`, `results/raw`, `results/sort-spinner`. Scenes: `results-types` (every
-type row from `fixtures/http/*/select-types.json`, light/dark), `results-100k` (generated rows, scrolled
+type row from `fixtures/http/*/select-types.json`), `results-100k` (generated rows, scrolled
 midway), `results-capped`, `results-multi` (three entries incl. an error), `results-expand` (Map popover open),
 `results-empty`, `results-raw` (CSV output).
 
@@ -138,7 +138,7 @@ midway), `results-capped`, `results-multi` (three entries incl. an error), `resu
 - [ ] `--tree` assertion on `results-multi`: three `results/entry/*` keys, entry 3 opens on `results/messages`.
 - [ ] `--tree` assertion on `results-capped`: `results/cap-notice` present with the row count text.
 - [ ] Perf (WB-052 harness, ignored test): scrolling `results-100k` p95 frame ≤ 8 ms at 2× headless.
-- [ ] `--snap` reviewed: every scene, light and dark; numbers right-aligned, NULL italic and faint.
+- [ ] `--snap` reviewed: every scene; numbers right-aligned, NULL italic and faint.
 
 ## Out of scope
 

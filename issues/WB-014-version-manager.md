@@ -89,7 +89,7 @@ the page makes the current state visible and stops the common mistakes (removing
   `versions/available/<minor>/install`; `versions/channel/<latest|stable|lts>/install`, `/use`;
   `versions/install-exact`, `versions/remove-dialog`, `versions/remove-dialog/force`, `versions/remote-error`.
 - Scenes: `versions-populated`, `versions-none-installed`, `versions-installing`, `versions-remote-offline`,
-  `versions-remove-default`, `versions-remove-in-use`. Light and dark.
+  `versions-remove-default`, `versions-remove-in-use`.
 
 ## Acceptance criteria
 
@@ -111,7 +111,7 @@ the page makes the current state visible and stops the common mistakes (removing
 - [ ] Unchecking the symlink option adds `--no-global` to `local use` — unit test on argv.
 - [ ] A job started from WB-013's Start (install step) triggers this page's re-read when it finishes —
       `rune::Runtime` test.
-- [ ] Scenes reviewed in light and dark — `--snap`.
+- [ ] Scenes reviewed — `--snap`.
 
 ## Out of scope
 

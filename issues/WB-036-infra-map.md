@@ -123,7 +123,7 @@ pub fn to_mermaid(g: &InfraGraph) -> String;
 Components: the WB-035 canvas module (re-exported as `features::lineage::canvas`), env badges via WB-002's
 `theme::tag_badge` (`rune_kit::Badge` takes no custom colours), `IconButton`,
 `Select` (env filter), toggle buttons for lanes. Element keys: `map/canvas`, `map/lane/{local,cloud,remote}`,
-`map/node/<NodeId>`, `map/edge/<EdgeId>`, `map/filter/lane/<lane>`, `map/copy-mermaid`. Scenes (light and dark):
+`map/node/<NodeId>`, `map/edge/<EdgeId>`, `map/filter/lane/<lane>`, `map/copy-mermaid`. Scenes:
 `map-empty`, `map-local-only`, `map-fleet` (local + Cloud with two pipes + remotes with a Distributed link + one
 unregistered host + a consumer + a compare pair), `map-stale` (one target unreachable), `map-mermaid`.
 
@@ -141,7 +141,7 @@ unregistered host + a consumer + a compare pair), `map-stale` (one target unreac
       `rune::Runtime` tests over a `FakeChctl` scenario.
 - [ ] An idle Cloud service is never queried while the map is open (`FakeClickHouse` and `FakeChctl` record no query for it); unit test.
 - [ ] Stale facts draw at reduced opacity with an "as of" label; `--tree` assertion on `map-stale`.
-- [ ] All scenes reviewed as `--snap` PNGs in light and dark against the Infrastructure map description in 02-ux.md.
+- [ ] All scenes reviewed as `--snap` PNGs  against the Infrastructure map description in 02-ux.md.
 
 ## Out of scope
 

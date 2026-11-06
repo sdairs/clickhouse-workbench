@@ -141,7 +141,7 @@ Keys: `explain/pane`, `explain/view/<plan|pipeline|indexes|estimate>`, `explain/
       issues none; Re-run issues it again.
 - [ ] `--tree` assertion on `stats-waiting`: `explain/stats/waiting` present; on `stats-done`: the pinned
       ProfileEvents appear first in `explain/stats/events`.
-- [ ] `--snap` reviewed: every scene, light and dark.
+- [ ] `--snap` reviewed: every scene.
 
 ## Out of scope
 

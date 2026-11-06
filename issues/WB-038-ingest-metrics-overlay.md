@@ -133,7 +133,7 @@ Header additions on the Lineage tab: `Metrics` toggle (`lineage/metrics`), windo
 legend row (`lineage/metrics/legend`, chips `lineage/metrics/legend/<basis>`). Edge label chips
 `lineage/edge-label/<EdgeId>` at `EdgeRoute::label_at`, drawn in the world so they pan with the camera; node badges
 inside cards. Label text uses `TextStyle::features("'tnum' 1")` so numbers don't jitter. Inspector section
-`inspector/lineage/edge`. Scenes (light and dark): `lineage-metrics` (seed with traffic), `lineage-metrics-errors`
+`inspector/lineage/edge`. Scenes: `lineage-metrics` (seed with traffic), `lineage-metrics-errors`
 (failing MV), `lineage-metrics-logs-off` (no part_log, no query_views_log), `lineage-metrics-kafka` (two samples).
 
 ## Acceptance criteria

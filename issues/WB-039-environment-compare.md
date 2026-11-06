@@ -152,7 +152,7 @@ Components: `Combobox`, `Select`, `SegmentedControl` (tabs), `Table`, `Badge`, `
 (`set_mode` split, `set_annotations`), `Button`, `Toast`. Element keys: `compare/pairs`, `compare/pair/<index>`,
 `compare/left`, `compare/right`, `compare/left-db`, `compare/right-db`, `compare/swap`, `compare/summary`,
 `compare/summary/row/<name>`, `compare/diff`, `compare/tab/{objects,version,settings,rows}`, `compare/generate`.
-Scenes (light and dark): `compare-pairs`, `compare-loading`, `compare-local-vs-cloud` (fixtures with expected
+Scenes: `compare-pairs`, `compare-loading`, `compare-local-vs-cloud` (fixtures with expected
 differences and real drift), `compare-same`, `compare-one-side-error`, `compare-version`, `compare-settings`.
 
 ## Acceptance criteria

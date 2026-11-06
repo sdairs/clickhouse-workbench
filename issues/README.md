@@ -12,7 +12,7 @@ Size: **S** ≤ half a day of agent work, **M** ≤ a day, **L** more (split it 
 | ID | Title | Crate | Size | Depends on | Status |
 | --- | --- | --- | --- | --- | --- |
 | [WB-001](WB-001-workspace-scaffold.md) | Workspace scaffold, Rune pin, empty app, `--snap-all` | all | S | — | todo |
-| [WB-002](WB-002-theme.md) | ClickHouse theme (light/dark), status and env-tag tokens, bundled fonts | wb-app | S | 001 | todo |
+| [WB-002](WB-002-theme.md) | ClickHouse dark brand theme, status and env-tag tokens, bundled fonts | wb-app | S | 001 | todo |
 | [WB-003](WB-003-app-shell.md) | App shell: sidebar, toolbar, tabs, inspector, dock; the `Feature` API | wb-app | M | 002 | todo |
 | [WB-004](WB-004-chctl-runner.md) | `ChctlRunner`: locate, version gate, spawn, `--json`, envelope, exit codes, `Secret` | wb-chctl | M | 001 | todo |
 | [WB-005](WB-005-fake-chctl-fixtures.md) | `FakeChctl`, fixtures, scenarios, inline headless driver, capture script | wb-chctl | M | 004 | todo |

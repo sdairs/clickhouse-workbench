@@ -98,7 +98,7 @@ pub fn abbreviate_home(path: &Path) -> String;      // "~/acme"
   `projects/picker/open-folder`, `projects/picker/init`, `projects/picker/close`, `projects/empty/open`.
 - Actions (palette, `actions.rs`): `projects.open` (⌘O), `projects.switch`, `projects.init`, `projects.close`.
 - Scenes: `projects-none` (nothing open), `projects-one-active`, `projects-three-open-with-recents` (one
-  missing recent), `projects-init-done` (toast after init). Light and dark.
+  missing recent), `projects-init-done` (toast after init).
 
 ## Acceptance criteria
 
@@ -121,7 +121,7 @@ pub fn abbreviate_home(path: &Path) -> String;      // "~/acme"
       — unit test with a temp `~/.clickhouse/workbench/`.
 - [ ] `group_global` puts a global server whose `project` equals an open project's path into that project and
       the rest into per-path groups — unit test on fixture `local-clickhouse-list-global.populated.json`.
-- [ ] Scenes reviewed in light and dark — `--snap`.
+- [ ] Scenes reviewed — `--snap`.
 
 ## Out of scope
 

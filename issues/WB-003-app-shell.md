@@ -31,8 +31,8 @@ shell ([06-swarm-playbook.md](../design/06-swarm-playbook.md#ownership-rules)).
   (Local 100, Cloud 200, Remote 300, Agents 400). No sections → an empty state "Nothing here yet" keyed
   `shell/sidebar/empty`.
 - **Toolbar**: `Toolbar` with leading, centre and trailing slots filled from `ToolbarSpec`s by `order`. The shell
-  itself adds trailing: theme toggle (cycles `ThemePref`, key `shell/theme`) and inspector toggle
-  (`shell/inspector-toggle`). Centre is reserved for the palette field (WB-009).
+  itself adds trailing: the inspector toggle (`shell/inspector-toggle`). No theme toggle: the app is
+  dark-only (D-16). Centre is reserved for the palette field (WB-009).
 - **Main tabs** (app-built; rune-kit has no tab strip): a horizontally scrolling row (`.scroll_x()`) of tabs keyed
   `shell/tab/<id>`, each with title, dirty dot, optional env badge (`theme::tag_badge`), busy spinner, and a close
   button `shell/tab/<id>/close` shown on hover and on the active tab. Click activates; middle-click closes;
@@ -130,7 +130,7 @@ one per line, sorted. `AppState` gains `pub shell: ShellState`.
 
 Element keys: `shell/sidebar`, `shell/toolbar`, `shell/tabs`, `shell/tab/<id>`, `shell/tab/<id>/close`,
 `shell/main`, `shell/main/empty`, `shell/inspector`, `shell/inspector/empty`, `shell/inspector/command/<i>`,
-`shell/dock`, `shell/dock/grip`, `shell/dock/tab/<id>`, `shell/theme`, `shell/inspector-toggle`.
+`shell/dock`, `shell/dock/grip`, `shell/dock/tab/<id>`, `shell/inspector-toggle`.
 A `demo` feature (`features/demo/`, tab kind `demo`, dock item `demo`, a sidebar section with three rows)
 exists only for scenes and tests. Scenes: `shell-empty`, `shell-tabs` (three demo tabs, second active, one dirty),
 `shell-collapsed` (sidebar and inspector closed), `shell-dock` (dock open at 320 pt), `shell-inspector`
@@ -146,7 +146,7 @@ exists only for scenes and tests. Scenes: `shell-empty`, `shell-tabs` (three dem
 - [ ] `rune::Runtime` test: dragging `shell/dock/grip` up 100 pt grows the dock by 100 pt; below 120 pt clamps.
 - [ ] `rune::Runtime` test: ⌘W with a dirty demo tab opens `shell/close-confirm`; with no tabs it is not consumed.
 - [ ] `--tree` assertion on `shell-tabs`: three `shell/tab/*` keys, the second with a selected state.
-- [ ] `--snap` reviewed: the five scenes in light and dark match the wireframe's proportions.
+- [ ] `--snap` reviewed: the five scenes match the wireframe's proportions.
 - [ ] A feature with `..Feature::NONE` and no fields compiles and changes nothing (unit test).
 
 ## Out of scope

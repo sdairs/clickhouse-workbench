@@ -110,7 +110,7 @@ pub fn is_safe_type_change(from: &str, to: &str) -> bool;
 
 Preview dialog: `Dialog`, `Badge` per section count, mono preview (`rune_kit::syntax` SQL spans), `Button` "Save…",
 "Copy", "Cancel". Element keys: `compare/generate`, `migration/preview`, `migration/preview/counts`,
-`migration/save`, `migration/copy`, `migration/cancel`. Scenes (light and dark): `migration-preview`,
+`migration/save`, `migration/copy`, `migration/cancel`. Scenes: `migration-preview`,
 `migration-preview-nothing` ("Left already matches right"), `migration-query-tab` (opened tab, local left),
 `migration-query-tab-prod` (prod left, locked).
 
