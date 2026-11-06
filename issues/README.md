@@ -61,7 +61,7 @@ Size: **S** ≤ half a day of agent work, **M** ≤ a day, **L** more (split it 
 
 | ID | Title | Crate | Size | Depends on | Status |
 | --- | --- | --- | --- | --- | --- |
-| [WB-034](WB-034-lineage-extraction.md) | Lineage extraction from `system.*` and ClickPipes (pure, on fixtures) | wb-lineage | L | 001 | todo |
+| [WB-034](WB-034-lineage-extraction.md) | Lineage extraction from `system.*` and ClickPipes (pure, on fixtures) | wb-lineage | L | 001 | done |
 | [WB-035](WB-035-lineage-graph-view.md) | Lineage graph view: layout, pan/zoom, highlight paths | wb-lineage, wb-app | L | 003, 024-b, 034 | todo |
 | [WB-036](WB-036-infra-map.md) | Infrastructure map across Local / Cloud / Remote | wb-lineage, wb-app | M | 023, 035 | todo |
 | [WB-037](WB-037-connections-view.md) | Connections: who connects to a service | wb-core, wb-app | M | 017, 022, 024-b | todo |
