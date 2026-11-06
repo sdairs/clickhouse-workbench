@@ -95,6 +95,14 @@ those land, so they are not hard dependencies.
 | [WB-051](WB-051-headless-e2e.md) | Headless scenes and scripted end-to-end walkthroughs | wb-app | M | all M1–M4 | todo |
 | [WB-052](WB-052-performance-budget.md) | Performance budget: idle, polling, large results, startup, terminal | wb-app | M | 006, 024-b, 026, 041-B, 042 | todo |
 
+## Follow-ups
+
+Small fixes from the post-wave snapshot reviews, built in the next wave like any issue.
+
+| ID | Title | Crate | Size | Depends on | Status |
+| --- | --- | --- | --- | --- | --- |
+| [FU-01](FU-01-shell-theme-polish.md) | Shell and theme-gallery polish (review of waves 1–2) | wb-app | S | 002, 003 | todo |
+
 ## clickhousectl gaps
 
 Not built by the swarm. Each is written as a clickhousectl issue would be, ready to file if the prototype graduates.
