@@ -89,17 +89,18 @@ pub enum NotFound { Done, Failed }
 pub struct Select { pub array_pointer: String, pub key: String, pub equals: String } // pick an element, e.g. a server by name
 pub enum JobState { Queued, Running { step: usize, attempt: u32 }, Succeeded, Failed { error: JobError, maybe_applied: bool },
                     Unknown { reason: String }, Cancelled }
-pub struct JobError { pub code: String, pub message: String, pub details: Option<String> }
+pub struct JobError { pub code: String, pub message: String, pub details: Option<String>, pub guidance: Vec<String> }
 pub struct Job { pub id: JobId, pub spec: JobSpec, pub state: JobState, pub started: std::time::SystemTime,
                  pub history: Vec<StepRecord>, pub command_ids: Vec<u64> }
 pub struct JobEvent { pub id: JobId, pub state: JobState } // for toasts
 impl JobRunner {
-    pub fn new(store: Option<Arc<dyn RawStore>>) -> Self;   // loads jobs.json and applies the restart rules
+    pub fn new(store: Option<Arc<dyn JobStore>>) -> Self;   // loads jobs.json and applies the restart rules (JobStore: WB-007's RawStore seam)
     pub fn start(&mut self, spec: JobSpec) -> JobId;
     pub fn cancel(&mut self, id: JobId); pub fn recheck(&mut self, id: JobId);
     pub fn tick(&mut self, now: AppTime, wall: std::time::SystemTime, d: &mut dyn Driver) -> Vec<JobEvent>;
     pub fn next_wake(&self, now: AppTime) -> Option<AppTime>;
     pub fn jobs(&self) -> impl Iterator<Item = &Job>; pub fn running(&self) -> usize;
+    pub fn sync_inventory(&mut self, inv: &mut Inventory, now: AppTime) -> bool; // boost + apply `service get` polls
 }
 pub struct Backoff { pub initial: f64, pub factor: f64, pub cap: f64 } // 2.0, 1.5, 15.0
 
@@ -147,3 +148,24 @@ scene files. Registration points: `features/mod.rs` (+2), `actions.rs` (+3: `job
 - Persisting `InvocationSpec` (not `Invocation`) keeps secrets out of `jobs.json`: a step that needs a secret
   re-reads it from the keychain (WB-048) when it runs, and a resumed job only ever re-runs reads.
 - Wall-clock time is used only for restart arithmetic; everything else uses `AppTime` so headless runs are exact.
+- As built: `Job` also carries `commands` (every distinct invocation's display string), `note`, `last_value` and
+  `secs`; `JobRunner` adds `load(store, wall)` (tests), `job(id)`, `generation()` and `sync_inventory`, which the
+  app's `poll` calls because `tick` doesn't see the scheduler or the store.
+- `jobs.json` goes through `wb_core::jobs::JobStore`, a two-method stand-in for WB-007's `RawStore`; the app runs
+  `JobRunner::new(None)` until WB-007 lands, then implements `JobStore` for its store.
+- The runner needs its own driver (`Services::jobs_driver`): `Inventory::tick` drains every completion and drops ids
+  it doesn't know. `Driver` has no cancel, so Cancel drops the in-flight result rather than killing the child; a
+  `Driver::cancel` (WB-006) would let `TokioDriver` abort it.
+- Until WB-009's `Action` registry exists, `features::jobs::ACTIONS` lists the three actions as plain fns.
+
+## Log
+
+
+- 2026-11-06 — merged. Landed: wb-core `jobs/` (serde `JobSpec`/`StepSpec`/`Check`, backoff, a sans-IO `JobRunner`
+  covering the situation table, Cancel and a read-only Re-check, restart rules that never re-issue a write, the last
+  20 finished jobs, `sync_inventory` boosting refresh); wb-app `features/jobs/` (Jobs dock tab, toolbar indicator,
+  inspector with envelope and commands, bottom-right toasts capped at three, `Toasts::push`), four scenes, a Runtime
+  demo-job test and a `--tree` test. `services.rs` gained a separate jobs driver. Left: `jobs.json` sits behind a
+  `JobStore` seam and the three job actions aren't in the palette (both FU-02); Cancel drops the result but doesn't
+  kill the child (no `Driver::cancel` yet, FU-02); "Sign in" waits for WB-016; m0-demo's `cloud service list` still
+  says `events` is stopped, which fights the demo job's `get` (FU-02 fixture fix).

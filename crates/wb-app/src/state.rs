@@ -10,7 +10,9 @@ pub struct AppState {
     pub demo: crate::features::demo::State,
     pub env_tags: crate::features::env_tags::State,
     pub inventory: wb_core::Inventory,
+    pub jobs: crate::features::jobs::State,
     pub services: crate::services::Services,
     pub shell: crate::shell::ShellState,
     pub store: crate::persist::Persist,
+    pub toasts: crate::features::jobs::Toasts,
 }
