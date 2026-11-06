@@ -1,8 +1,12 @@
 //! The app's whole state.
 //!
 //! Registration point (design/06-swarm-playbook.md): each feature appends one field line to
-//! `AppState`, sorted, holding its own state struct (`pub <feature>: <feature>::State,`), and
-//! makes that struct `Default` (or adds its line to a hand-written `Default` here).
+//! `AppState`, sorted, holding its own state struct by full path
+//! (`pub <feature>: crate::features::<feature>::State,`), and makes that struct `Default` (or
+//! adds its line to a hand-written `Default` here).
 
 #[derive(Default)]
-pub struct AppState {}
+pub struct AppState {
+    pub demo: crate::features::demo::State,
+    pub shell: crate::shell::ShellState,
+}

@@ -1,5 +1,17 @@
-//! Feature modules, one folder per feature under `features/` (WB-003 defines the `Feature` type).
+//! Feature modules, one folder per feature under `features/`, and the registry the shell reads
+//! (the `Feature` type is in `feature.rs`, WB-003).
 //!
-//! Registration point (design/06-swarm-playbook.md): append one `pub mod <feature>;` line, sorted,
-//! and one entry to the `FEATURES` registry once it exists. Struct literals end with
-//! `..Feature::NONE`.
+//! Registration point (design/06-swarm-playbook.md): to add a feature, append one
+//! `pub mod <feature>;` line to the list below and one `&<feature>::FEATURE,` line to
+//! `FEATURES`, each kept sorted by name. Its `Feature` literal ends with `..Feature::NONE`.
+//! The shell asks features in this order (dock items, `on_key`, the first `Some` inspector);
+//! sidebar sections sort by their own `SidebarSpec::order`.
+
+use crate::feature::Feature;
+
+pub mod demo;
+
+#[rustfmt::skip]
+pub static FEATURES: &[&Feature] = &[
+    &demo::FEATURE,
+];

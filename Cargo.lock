@@ -3938,6 +3938,8 @@ dependencies = [
  "rune",
  "rune-kit",
  "rune-mac",
+ "serde",
+ "serde_json",
  "wb-bridge",
  "wb-chctl",
  "wb-core",

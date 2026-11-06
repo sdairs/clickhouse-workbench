@@ -47,8 +47,8 @@ shell ([06-swarm-playbook.md](../design/06-swarm-playbook.md#ownership-rules)).
   (`shell/inspector/command/<i>`, uses `Tx::copy`). Nothing selected → `shell/inspector/empty`.
 - **Dock**: a tab row (`shell/dock/tab/<id>`) from `DockSpec`s in `FEATURES` order, the active item's view below,
   and a 6 pt grip on its top edge (`shell/dock/grip`, `Cursor::ResizeRow`, `.on_drag`) clamped to
-  120 pt … 70 % of the window height; double-click resets to 240 pt. Collapse/expand on `k.motion` springs.
-  With no dock items the dock still shows its row with "No dock items".
+  120 pt … 70 % of the window height; double-click resets to 240 pt. Collapse/expand on `k.motion` springs; closed,
+  only the tab row shows (its body is 0 pt) and pressing a dock tab opens it. With no dock items the dock still shows its row with "No dock items".
 - **Keys** (shell `on_key`, before features): ⇧⌘B sidebar (`shell::is_sidebar_toggle`), ⌥⌘I inspector,
   ⌃\` dock, ⌘1…⌘8 tab by index, ⌘9 last tab, ⌃Tab / ⌃⇧Tab next/previous, ⌘W closes the active tab and
   consumes the key (so `standard_menus` doesn't close the window); with no tabs ⌘W is not consumed.
@@ -128,7 +128,8 @@ one per line, sorted. `AppState` gains `pub shell: ShellState`.
 
 ## UI
 
-Element keys: `shell/sidebar`, `shell/toolbar`, `shell/tabs`, `shell/tab/<id>`, `shell/tab/<id>/close`,
+Element keys: `shell/sidebar`, `shell/toolbar/{leading,center,trailing}` (rune-kit keys the band itself `toolbar`
+inside `SplitView`'s `shell` root, so the shell keys its slots), `shell/tabs`, `shell/tab/<id>`, `shell/tab/<id>/close`,
 `shell/main`, `shell/main/empty`, `shell/inspector`, `shell/inspector/empty`, `shell/inspector/command/<i>`,
 `shell/dock`, `shell/dock/grip`, `shell/dock/tab/<id>`, `shell/inspector-toggle`.
 A `demo` feature (`features/demo/`, tab kind `demo`, dock item `demo`, a sidebar section with three rows)
@@ -158,7 +159,9 @@ Palette (WB-009), command log and jobs tabs (WB-008, WB-010), terminal (WB-041/0
 
 `wb-app/src/feature.rs`, `wb-app/src/shell/{mod,state,tabs,dock,inspector,toolbar,keys}.rs`,
 `wb-app/src/features/demo/`, scene files under `wb-app/src/scenes/shell*.rs`.
-Registration points: `features/mod.rs` (`FEATURES` static and `demo`), `scenes.rs` (+5), `state.rs` (+1).
+Registration points: `features/mod.rs` (`FEATURES` static and `demo`), `scenes.rs` (+5), `state.rs` (+2: `shell`
+and `demo`). Also wired: `main.rs` (`mod feature; mod shell;`, `poll` and `on_key` in `AppSpec`), `view.rs` (the
+placeholder replaced by the shell) and `serde`/`serde_json` in `wb-app/Cargo.toml`.
 
 ## Notes
 
