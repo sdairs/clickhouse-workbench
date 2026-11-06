@@ -1,0 +1,10 @@
+{"events": [
+  {"t": 0.3, "type": "tap", "key": "cloud_auth/chip"},
+  {"t": 0.7, "type": "tap", "key": "cloud_auth/popover/use-key"},
+  {"t": 1.1, "type": "tap", "key": "cloud_auth/key/id"},
+  {"t": 1.2, "type": "type", "text": "00000000-0000-4000-8000-000000000009"},
+  {"t": 1.6, "type": "tap", "key": "cloud_auth/key/secret"},
+  {"t": 1.7, "type": "type", "text": "wb-sentinel-secret"},
+  {"t": 2.1, "type": "tap", "key": "cloud_auth/key/submit"},
+  {"t": 3.0, "type": "mark", "name": "end"}
+]}

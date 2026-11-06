@@ -9,6 +9,7 @@
 
 use crate::feature::Feature;
 
+pub mod cloud_auth;
 pub mod demo;
 pub mod env_tags;
 pub mod jobs;
@@ -18,6 +19,7 @@ pub mod terminal;
 
 #[rustfmt::skip]
 pub static FEATURES: &[&Feature] = &[
+    &cloud_auth::FEATURE,
     &demo::FEATURE,
     &env_tags::FEATURE,
     &jobs::FEATURE,

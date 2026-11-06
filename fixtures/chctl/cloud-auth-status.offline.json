@@ -1,0 +1,31 @@
+{
+  "sources": [
+    {
+      "type": "CLI flags",
+      "status": "Not configured",
+      "scope": "-",
+      "active": "-"
+    },
+    {
+      "type": "OAuth",
+      "status": "Active",
+      "scope": "read-only",
+      "active": "yes"
+    },
+    {
+      "type": "API key",
+      "status": "Not configured",
+      "scope": "-",
+      "active": "-"
+    },
+    {
+      "type": "Env vars",
+      "status": "Not configured",
+      "scope": "-",
+      "active": "-"
+    }
+  ],
+  "identity": null,
+  "verification": "unavailable",
+  "warning": "could not reach the ClickHouse Cloud API: operation timed out"
+}

@@ -1,0 +1,50 @@
+# WB-016: signed out until `cloud auth login --json` (the OAuth device flow) prints the code, then
+# its report; after that, status says OAuth and the Cloud lists answer.
+name = "cloud-auth-oauth-login"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--global", "--json"]
+stdout = "chctl/local-clickhouse-list.empty.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+stdout = "chctl/local-clickhouse-list.populated.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "login", "--json"]
+set = ["signed-in"]
+stdout = "chctl/cloud-auth-login.oauth.txt"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+when = "signed-in"
+stdout = "chctl/cloud-auth-status.oauth.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.signed-out.json"
+
+[[rule]]
+argv = ["cloud", "org", "list", "--json"]
+when = "signed-in"
+stdout = "chctl/cloud-org-list.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "**"]
+when = "signed-in"
+stdout = "chctl/cloud-service-list.json"
+
+# Every other Cloud command: no usable credentials (exit 4).
+[[rule]]
+argv = ["cloud", "**"]
+exit = 4
+stderr = "chctl/errors/auth-required.stderr"

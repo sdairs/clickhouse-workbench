@@ -1,0 +1,31 @@
+{
+  "sources": [
+    {
+      "type": "CLI flags",
+      "status": "Not configured",
+      "scope": "-",
+      "active": "-"
+    },
+    {
+      "type": "OAuth",
+      "status": "Not configured",
+      "scope": "-",
+      "active": "-"
+    },
+    {
+      "type": "API key",
+      "status": "Active",
+      "scope": "read/write",
+      "active": "yes"
+    },
+    {
+      "type": "Env vars",
+      "status": "Not configured",
+      "scope": "-",
+      "active": "-"
+    }
+  ],
+  "identity": null,
+  "verification": "rejected",
+  "warning": "API request failed with status 401 Unauthorized: invalid API key or secret"
+}

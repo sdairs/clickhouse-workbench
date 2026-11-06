@@ -48,9 +48,9 @@ Commands run with `--json` where they accept it (the exception is `cloud service
 | App action | Command | Issue |
 | --- | --- | --- |
 | Auth state / identity | `cloud auth status --json` · `cloud auth whoami --json` | WB-016 |
-| OAuth login (read-only) | `cloud auth login` as a captured subprocess; show `Code:`/`URL:` | WB-016 |
-| API key login (writes) | `cloud auth login --interactive` driven over a PTY (`wb_term::Pty`) so the secret never hits argv; CHG-08 | WB-016 |
-| Logout | `cloud auth logout` (exit code only) | WB-016 |
+| OAuth login (read-only) | `cloud auth login --json` as a captured subprocess (`stream_lines`); show `Code:`/`URL:`, then read the trailing `{saved, identity, verification, warning?}` | WB-016 |
+| API key login (writes) | `cloud auth login --interactive --json` driven over a PTY (`wb_term::Pty`) so the secret never hits argv: key after `API Key: `, secret after `API Secret: ` (plus a short settle so rpassword has turned echo off); stdout and stderr share the PTY, so the report or envelope is the transcript's tail; CHG-08 | WB-016 |
+| Logout | `cloud auth logout [--oauth \| --api-keys] --json` (prints text even with `--json`; exit code only) | WB-016 |
 | Organizations | `cloud org list --json` | WB-017 |
 | Services / detail | `cloud service list --org-id O --json` (bare array) · `cloud service get ID --org-id O --json` | WB-017 |
 | Instance profiles | `cloud service profile list --region R --json` | WB-018 |
