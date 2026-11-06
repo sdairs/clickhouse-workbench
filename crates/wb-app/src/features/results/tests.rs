@@ -16,6 +16,13 @@ const DT: f64 = 1.0 / 60.0;
 fn runtime(scene: fn(&mut AppState)) -> Runtime<AppState> {
     let mut s = AppState::default();
     scene(&mut s);
+    // WB-029's schema pane opens by default and narrows the grid; these tests drive the grid alone.
+    if let Some(id) = s.shell.tabs.active() {
+        let pane = &mut s.query.tab_mut(id).side.pane;
+        if pane.is_open() {
+            pane.toggle();
+        }
+    }
     let env = Env {
         system_dark: true,
         scale: 2.0,

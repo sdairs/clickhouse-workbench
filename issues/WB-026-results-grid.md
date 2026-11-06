@@ -186,3 +186,7 @@ progress line (WB-027), editing cells.
   header is plain text, so the column type is in the title and "Group digits" is in the cell menu. Verifier passed
   round 1. Known: `results-types` at 1280×800 shows only 3 of 30 columns (the golden test covers the rest); Export and
   "Change limit" wait for WB-032 and settings.
+- 2026-11-06 — post-merge fix (orchestrator): on the integration tip WB-029's schema side pane opens with every new query
+  tab, and the 100k sort test's header click no longer started a sort. `results/tests.rs` now closes the side pane
+  before driving the grid, as WB-029 did for the query tests. Open question for the wave-5 review: whether a header
+  under an open side pane is unreachable in the real app (an overlay rather than a narrower grid).
