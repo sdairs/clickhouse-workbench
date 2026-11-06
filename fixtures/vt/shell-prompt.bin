@@ -1,0 +1,3 @@
+]7;file://devbox/work/acme\]0;acme — zsh[1;32muser@devbox[0m:[1;34m~/acme[0m$ ls
+[1;34mcrates[0m  [1;34mdocs[0m  Cargo.toml  README.md  [1;32minstall.sh[0m
+[1;32muser@devbox[0m:[1;34m~/acme[0m$ 

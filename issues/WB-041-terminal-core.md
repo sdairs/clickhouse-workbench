@@ -124,12 +124,20 @@ pub trait VtBackend: Send {
     fn text(&self, range: &Selection) -> String;
     fn find(&self, q: &SearchQuery, limit: usize) -> Vec<Match>;   // used by WB-042
     fn drain_events(&mut self, out: &mut Vec<TermEvent>);
+    // Defaulted (as landed in WB-041-A): the backend holds the selection so it rotates with
+    // scrolling and is dropped when its cells are overwritten; GridSnapshot::selection reports it.
+    fn set_selection(&mut self, sel: Option<Selection>) {}
+    fn selection_text(&self) -> Option<String> { None }
+    fn sync_deadline(&self) -> Option<Instant> { None }   // mode 2026: the session's ticker
+    fn flush_sync(&mut self) {}                           // flushes a stalled update here
+    fn clear_scrollback(&mut self) {}
 }
 pub fn alacritty(size: TermSize, cfg: BackendConfig) -> Box<dyn VtBackend>;
 
 pub struct GridSnapshot { pub size: TermSize, pub rows: Vec<RowSnapshot>, pub cursor: Cursor, pub modes: Modes,
                           pub display_offset: usize, pub history_len: usize, pub links: Vec<Arc<str>>,
-                          pub default_fg: Rgb, pub default_bg: Rgb, pub seq: u64 }
+                          pub default_fg: Rgb, pub default_bg: Rgb, pub selection: Option<SelRange>,
+                          pub seq: u64 }
 pub struct RowSnapshot { pub version: u64, pub cells: Vec<Cell>, pub wrapped: bool,
                          pub combining: Vec<(u16, SmallString)> }
 #[derive(Clone, Copy, PartialEq)]
@@ -149,7 +157,18 @@ pub struct BufPoint { pub line: i64 /* negative = scrollback */, pub col: u16 }
 pub mod input { pub fn key(k: &KeyInput, m: &Modes) -> Option<Vec<u8>>; pub fn mouse(e: &MouseInput, m: &Modes)
                 -> Option<Vec<u8>>; pub fn paste(text: &str, m: &Modes) -> Vec<u8>; }
 pub struct Replay;  // feeds a recorded byte file into a backend: headless scenes and fixture tests
+// As landed in WB-041-A: the reader thread's sink for a terminal view.
+pub struct TermSession;  // Mutex<Box<dyn VtBackend>> + wake-once flag; poll(), with_backend(),
+                         // set_visible(); answers PtyWrite (DSR, DA, OSC 10/11) itself
+pub fn spawn_session(spec, size, backend, waker: impl Fn()) -> io::Result<(Pty, Arc<TermSession>)>;
+pub mod input { pub fn focus(focused: bool, m: &Modes) -> Option<Vec<u8>>; }  // mode 1004
 ```
+
+`KeyInput { key, base: Option<char>, mods, kind: Press|Repeat|Release, option_as_meta }`: the Option-as-Meta
+setting travels with the key. Kitty flag 16 (associated text) is not encoded. alacritty_terminal 0.26 ignores
+modes 47/1047 and OSC 7/9/777, so `backend/osc.rs` scans for them beside the parser (47/1047 are applied as
+1049's buffer swap at the exact byte); it tracks no SGR 5 blink (`Attrs::BLINK` stays clear) and reads SGR 21
+as "bold off", not double underline.
 
 `KeyInput` is a Rune-free struct (logical text, named key, physical code, mods, base char), so `wb-term` doesn't
 depend on Rune; `wb-app` converts `KeyEvent`/`PhysicalInput` into it. `WB_TERM_RECORD=<path>` makes the reader
@@ -203,9 +222,9 @@ shell integration scripts injected into user shells.
 ## Files
 
 - WB-041-A: `workbench/crates/wb-term/` — `src/lib.rs`, `pty.rs`, `session.rs` (reader/writer threads), `snapshot.rs`,
-  `backend/mod.rs`, `backend/alacritty.rs`, `input/{keys,mouse,paste}.rs`, `selection.rs`, `replay.rs`,
-  `benches/feed.rs`, `tests/fixtures.rs`.
-- WB-041-A: `workbench/fixtures/vt/` — new files only.
+  `backend/mod.rs`, `backend/alacritty.rs` (+ `alacritty_tests.rs`), `backend/osc.rs`, `input/{mod,keys,mouse,paste,tests}.rs`,
+  `selection.rs`, `replay.rs`, `benches/feed.rs`, `tests/fixtures.rs`, `tests/pty.rs`, `examples/record.rs` (fixture capture).
+- WB-041-A: `workbench/fixtures/vt/` — new files only (`generate.py` writes the hand-authored ones).
 - WB-041-B: `workbench/crates/wb-app/src/features/terminal/` — `mod.rs`, `grid_view.rs`, `metrics.rs`, `input.rs`.
 - Registration points: `features/mod.rs` (one line), `scenes.rs` (scene lines), and the `App::on_ime` hook through
   WB-003's Feature API (if WB-003 has no IME hook, add one line there and say so in the Log).

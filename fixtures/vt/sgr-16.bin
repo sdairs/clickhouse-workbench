@@ -1,0 +1,5 @@
+[30m fg0 [0m[31m fg1 [0m[32m fg2 [0m[33m fg3 [0m[34m fg4 [0m[35m fg5 [0m[36m fg6 [0m[37m fg7 [0m
+[90m br0 [0m[91m br1 [0m[92m br2 [0m[93m br3 [0m[94m br4 [0m[95m br5 [0m[96m br6 [0m[97m br7 [0m
+[40m bg0 [0m[41m bg1 [0m[42m bg2 [0m[43m bg3 [0m[44m bg4 [0m[45m bg5 [0m[46m bg6 [0m[47m bg7 [0m
+[100m bb0 [0m[101m bb1 [0m[102m bb2 [0m[103m bb3 [0m[104m bb4 [0m[105m bb5 [0m[106m bb6 [0m[107m bb7 [0m
+[1;31mbold red[0m [2;32mdim green[0m [7;34minverse blue[0m

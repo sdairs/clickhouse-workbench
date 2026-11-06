@@ -1,0 +1,3 @@
+bold dim italic under double dbl21 curly dotted dashed
+strike hidden blink inverse all ucolor
+

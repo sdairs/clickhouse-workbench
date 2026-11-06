@@ -1,0 +1,56 @@
+{
+  "cursor": {
+    "blinking": false,
+    "col": 0,
+    "row": 0,
+    "shape": "Block",
+    "visible": true
+  },
+  "default_bg": "#131312",
+  "default_fg": "#e5e5e4",
+  "display_offset": 0,
+  "events": [
+    {
+      "pty_write": "\\u{1b}[?6c"
+    },
+    {
+      "pty_write": "\\u{1b}[0n"
+    },
+    {
+      "pty_write": "\\u{1b}[1;1R"
+    },
+    {
+      "pty_write": "\\u{1b}]10;rgb:e5e5/e5e5/e4e4\\u{7}"
+    },
+    {
+      "pty_write": "\\u{1b}]11;rgb:1313/1313/1212\\u{1b}\\\\"
+    },
+    {
+      "pty_write": "\\u{1b}[?2026;2$y"
+    },
+    {
+      "pty_write": "\\u{1b}[4;0;0t"
+    },
+    {
+      "pty_write": "\\u{1b}[8;3;40t"
+    }
+  ],
+  "history_len": 0,
+  "modes": {
+    "alt_screen": false,
+    "alternate_scroll": true,
+    "app_cursor": false,
+    "app_keypad": false,
+    "bracketed_paste": false,
+    "focus_events": false,
+    "kitty_flags": 0,
+    "mouse": "None",
+    "sgr_mouse": false
+  },
+  "runs": [],
+  "size": [
+    40,
+    3
+  ],
+  "wrapped_rows": []
+}
