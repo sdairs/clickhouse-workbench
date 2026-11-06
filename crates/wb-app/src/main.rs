@@ -1,8 +1,10 @@
 //! `chwb`, ClickHouse Workbench: a native ClickHouse IDE and agent companion (design/00-vision.md).
 
 mod actions;
+mod feature;
 mod features;
 mod scenes;
+mod shell;
 mod snap_all;
 mod state;
 mod theme;
@@ -28,6 +30,8 @@ fn main() -> ExitCode {
         scenes: scenes::SCENES,
         fonts: theme::FONTS,
         families: theme::FAMILIES,
+        poll: Some(shell::poll),
+        on_key: Some(shell::on_key),
         ..AppSpec::new(
             "ClickHouse Workbench",
             (1280.0, 800.0),

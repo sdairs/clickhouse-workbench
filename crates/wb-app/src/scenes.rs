@@ -4,6 +4,7 @@
 //! per scene, sorted after `empty`. A scene is a plain `fn(&mut AppState)` applied to the initial
 //! state before setup; it cannot await, so prime chctl data synchronously (WB-005).
 
+pub mod shell;
 pub mod theme_gallery;
 
 use crate::state::AppState;
@@ -14,5 +15,10 @@ pub type Scene = (&'static str, fn(&mut AppState));
 #[rustfmt::skip]
 pub static SCENES: &[Scene] = &[
     ("empty", |_| {}),
+    ("shell-collapsed", shell::collapsed),
+    ("shell-dock", shell::dock),
+    ("shell-empty", shell::empty),
+    ("shell-inspector", shell::inspector),
+    ("shell-tabs", shell::tabs),
     ("theme-gallery", theme_gallery::scene),
 ];
