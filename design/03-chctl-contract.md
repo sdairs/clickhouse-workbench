@@ -1,59 +1,70 @@
 # 03 — The clickhousectl contract
 
-What the app runs, why, and what it reads back. Checked against `clickhousectl 0.5.0` help on 2026-11-06. Build
-agents re-check `--help` for each command they wire and capture a fixture (see
+What the app runs, why, and what it reads back. Checked against `clickhousectl 0.5.0` `--help` and read-only runs
+on 2026-11-06. Build agents re-check `--help` for each command they wire and capture a fixture (see
 [06-swarm-playbook.md](06-swarm-playbook.md)). Output contracts: [automation reference](../../docs/reference/automation.md).
 
-Every command below is run with `--json` and, for local commands, with `cwd` set to the project directory.
+Commands run with `--json` where they accept it (the exception is `cloud service query`, where `--format` and
+`--json` conflict). Local commands run with `cwd` = the project directory; Cloud commands run in `cloud_cwd()`
+(the active project, else `~/.clickhouse/workbench/home/`), because API-key credentials and `.env` are read from cwd.
+
+## Output shapes the app depends on
+
+| Command | Shape (0.5.0) |
+| --- | --- |
+| `local clickhouse list --json` | `{servers[], total_servers, total_running_servers, project_scope{kind, path, parent_projects_searched}, guidance[]{action, message, command?}}`; each server: `name`, `running` (bool, not a state), `pid?`, `version?`, `http_port?`, `tcp_port?`, `engine`, `container_id?`. Stopped servers omit version, ports and pid. |
+| `local clickhouse list --global --json` | Running ClickHouse servers only, found by process discovery (slow), each with `project`; no `project_scope` |
+| `local status --json` | ClickHouse and Postgres in one `servers[]`, told apart by `engine`; fails whole with `docker_unavailable` if a project has Postgres and Docker is down — so the app doesn't use it for refresh |
+| `local init --json` | `paths[]` created by that run only |
+| `local list --remote --json` | Minor versions with an `installed` flag; no channel, no sizes. Install progress is hidden in JSON mode (CHG-06) |
+| `cloud auth status --json` | `{sources[]{type, status, scope, active}, identity, verification, warning?, oauth_warning?}`, always exit 0. `type`/`status`/`scope`/`active` are display strings (`"OAuth"`, `"API key"`, `"Env vars"`, `"CLI flags"`; `"read-only"`/`"read/write"`; `"yes"`/`"-"`), mapped in `wb-chctl`. `identity` is whoami's user or key object; `verification` ∈ verified, rejected, unavailable, skipped |
+| `cloud auth login` (OAuth) | No TTY needed. Prints `Code:` and `URL:` as text even with `--json`, then `{saved, identity, verification, warning?}` |
+| `cloud auth logout --json` | No JSON; the exit code is the result |
+| `cloud service get --json` | `id`, `name`, `state` (starting, stopping, terminating, softdeleting, awaking, partially_running, provisioning, running, stopped, terminated, softdeleted, degraded, failed, idle), `provider`, `region`, `clickhouseVersion`, `endpoints[]{protocol: https\|nativesecure\|mysql, host, port, username}`, `numReplicas`, `min/maxReplicas`, `min/maxReplicaMemoryGb`, `replicaMemoryGb`, `profile`, `idleScaling`, `idleTimeoutMinutes`, `ipAccessList[]`, `privateEndpointIds`, `dataWarehouseId`, `isPrimary`, `isReadonly`, `releaseChannel`, `tags[]`, `createdAt`. **No `tier`** (behind the unreleased `deprecated-fields` feature) |
+| `cloud service start/stop/wake/scale/update --json` | The Service object as accepted; jobs then poll `get`. `stop` settles at `stopped` or `idle` |
+| `cloud service profile list --region R --json` | Instance profiles `{profile, cpuCores, memoryGi}` (enterprise/BYOC); no command lists providers or regions |
+| Error envelopes | Cloud: `code`, `message`, `host?`, `port?`, `command?`, `api_key_id?`, `ip_access_list?`. Local: `code`, `message`, `command?`, `details?`, `guidance?`, `project_scope?`, `server?`. Recovery commands may be spelled `local server …` (hidden alias), so allowlists accept both |
 
 ## Local
 
-| App action | Command | Reads | Issue |
-| --- | --- | --- | --- |
-| Project status (servers + Postgres) | `local status --json` | `servers[]`, totals, `project_scope`, `guidance[]` | WB-012 |
-| Servers in this project | `local clickhouse list --json` | `servers[]` with name, state, version, ports, pid | WB-012 |
-| Servers in every project | `local clickhouse list --global --json` | same, plus each server's project | WB-012 |
-| Initialise a project | `local init --json` | created paths | WB-011 |
-| Start a server | `local clickhouse start [NAME] --version V --json` (+ flags for ports, config) | started server | WB-013 |
-| Custom configs | `local clickhouse configs --json` | config names | WB-013 |
-| Stop / stop all | `local clickhouse stop NAME --json` · `local clickhouse stop-all --json` | outcome | WB-013 |
-| Stop from another project | `local clickhouse stop NAME --global --project P --json` | outcome | WB-013 |
-| Remove (data too) | `local clickhouse remove NAME --json` | outcome | WB-013 |
-| Write `.env` | `local clickhouse dotenv NAME [--local] --json` | path, variables | WB-013 |
-| Installed versions | `local list --json` | versions, default | WB-014 |
-| Downloadable versions | `local list --remote --json` | minor versions | WB-014 |
-| Install / use / remove version | `local install V --json` · `local use V --json` · `local remove V --json` | outcome | WB-014 |
-| Default version | `local which --json` | version | WB-014 |
-| Postgres instances | `local postgres list --json` | instances | WB-015 |
-| Postgres lifecycle | `local postgres start [NAME] -v 18 --json` · `stop` · `stop-all` · `remove` · `dotenv` | outcome | WB-015 |
-| Local UDFs (later) | `local udf list --json` | `udfs[]` | — |
+| App action | Command | Issue |
+| --- | --- | --- |
+| ClickHouse servers in this project | `local clickhouse list --json` | WB-012 |
+| Running servers in every project | `local clickhouse list --global --json` (only while that section is open, every 15 s) | WB-012 |
+| Initialise a project | `local init --json` | WB-011 |
+| Start a server | `local clickhouse start [NAME] --version V --json` (+ the port and config flags `--help` lists) | WB-013 |
+| Custom configs | `local clickhouse configs --json` | WB-013 |
+| Stop / stop all (ClickHouse only) | `local clickhouse stop NAME --json` · `local clickhouse stop-all --json` | WB-013 |
+| Stop from another project | `local clickhouse stop NAME --global --project P --json` | WB-013 |
+| Remove (data too) | `local clickhouse remove NAME --json` | WB-013 |
+| Write `.env` | `local clickhouse dotenv NAME [--local] --json` | WB-013 |
+| Versions | `local list --json` · `local list --remote --json` · `local which --json` | WB-014 |
+| Install / use / remove version | `local install V --json` · `local use V --json` · `local remove V --json` | WB-014 |
+| Postgres instances | `local postgres list --json` (Postgres key = `<name>-pg<major>`) | WB-015 |
+| Postgres lifecycle | `local postgres start [NAME] -v 18 --json` (chctl generates the password and returns it; never `--password`) · `stop` · `stop-all` · `remove` · `dotenv` | WB-015 |
 
 ## Cloud
 
-| App action | Command | Reads | Issue |
-| --- | --- | --- | --- |
-| Auth state | `cloud auth status --json` | method (OAuth / API key / env), API URL, write capable | WB-016 |
-| Identity | `cloud auth whoami --json` | user / key identity | WB-016 |
-| OAuth login (read-only) | `cloud auth login` in a terminal tab (device flow) | exit status, then `status` | WB-016 |
-| API key login (writes) | `cloud auth login --api-key K --api-secret S` — secret passed via env, not argv | exit status | WB-016 |
-| Logout | `cloud auth logout --json` | outcome | WB-016 |
-| Organizations | `cloud org list --json` | orgs (id, name) | WB-017 |
-| Services | `cloud service list --org-id O --json` | bare array of services | WB-017 |
-| Service detail | `cloud service get ID --org-id O --json` | state, endpoints, tier, replicas, idle, version, IP access | WB-017 |
-| Profiles (create wizard) | `cloud service profile … --json` | providers, regions, tiers | WB-018 |
-| Create | `cloud service create --name N … --json` | service + one-time password | WB-018 |
-| Start / stop / wake | `cloud service start ID` · `stop` · `wake` (`--json`) | accepted; then poll `get` | WB-019 |
-| Scale / update | `cloud service scale ID …` · `cloud service update ID …` | accepted; then poll `get` | WB-019 |
-| Delete | `cloud service delete ID --json` | accepted; then poll `list` | WB-019 |
-| Reset password | `cloud service reset-password ID --json` | new password (shown once, offered to keychain) | WB-019 |
-| Settings | `cloud service settings list ID --json` | `settings` | WB-039 |
-| Query (no password) | `cloud service query ID --query SQL --format JSONCompactEachRowWithNamesAndTypes` | ClickHouse-format stdout | WB-024 |
-| Saved queries | `cloud saved-query list/get/create … --json` | saved queries | WB-028 |
-| ClickPipes | `cloud clickpipe list --service-id ID --json` · `get` | pipes (source, destination table, state) | WB-034, WB-036 |
-| Query API endpoints | `cloud service query-endpoint get ID --json` | endpoint config | WB-037 |
-| Activity | `cloud activity list --org-id O --json` · `get` | activity entries | WB-046 |
-| Postgres services | `cloud postgres list/get/create/delete/restart … --json` | services | WB-020 |
-| Backups (later) | `cloud backup list … --json` | backups | — |
+| App action | Command | Issue |
+| --- | --- | --- |
+| Auth state / identity | `cloud auth status --json` · `cloud auth whoami --json` | WB-016 |
+| OAuth login (read-only) | `cloud auth login` as a captured subprocess; show `Code:`/`URL:` | WB-016 |
+| API key login (writes) | `cloud auth login --interactive` driven over a PTY (`wb_term::Pty`) so the secret never hits argv; CHG-08 | WB-016 |
+| Logout | `cloud auth logout` (exit code only) | WB-016 |
+| Organizations | `cloud org list --json` | WB-017 |
+| Services / detail | `cloud service list --org-id O --json` (bare array) · `cloud service get ID --org-id O --json` | WB-017 |
+| Instance profiles | `cloud service profile list --region R --json` | WB-018 |
+| Create | `cloud service create --name N … --json` (service + one-time password) | WB-018 |
+| Start / stop / wake / scale / update | `cloud service start\|stop\|wake\|scale\|update ID … --json`, then poll `get` | WB-019 |
+| Delete | `cloud service delete ID --json` (fails on a running service; the app stops first, never `--force`), then poll `list` | WB-019 |
+| Reset password | `cloud service reset-password ID --json` (shown once, offered to the keychain) | WB-019 |
+| Settings | `cloud service settings list ID --json` | WB-039 |
+| Query (no password) | `cloud service query ID --queries-file - --no-auto-enable --format JSONCompactEachRowWithNamesAndTypes`, SQL on stdin. `--no-auto-enable` because auto-enable binds the key and can create a Query API endpoint — a Cloud write. Errors are text here (no `--json`), so the app maps exit status only (CHG-07) | WB-024 |
+| Saved queries | `cloud saved-query list/get/create/update/delete … --json` | WB-028 |
+| ClickPipes | `cloud clickpipe list SERVICE_ID --json` · `cloud clickpipe get SERVICE_ID ID --json` (service id positional) | WB-034, WB-036 |
+| Query API endpoints | `cloud service query-endpoint get ID --json` · `cloud query-api-endpoint list SERVICE_ID --json` | WB-037 |
+| Activity | `cloud activity list --org-id O [--from-date D --to-date D] --json` (whole UTC days only; the app keeps its own timestamp watermark) · `get` | WB-046 |
+| Postgres services | `cloud postgres list/get/create/delete/restart … --json`; `reset-password --generate` (never `--password`). No start/stop. Replicas carry `isPrimary` but no link to their primary, so they list flat | WB-020 |
 
 ## Other
 
@@ -61,13 +72,12 @@ Every command below is run with `--json` and, for local commands, with `cwd` set
 | --- | --- | --- |
 | Version gate | `clickhousectl --version` | WB-004 |
 | Update chctl | `clickhousectl update` (streamed) | WB-004 |
-| Agent skills | `clickhousectl skills --agent claude --json` (and `codex`, `opencode`, …) | WB-045 |
+| Agent skills | `clickhousectl skills --agent <claude\|codex\|opencode\|…> --json`. Without `--global` and a TTY it installs into the cwd's project, and the universal `.agents/skills` target always too. No ClickCode value (`--agent agents` = universal only) | WB-045 |
 
 ## Rules the app follows
 
-1. **Never put secrets in argv.** API secrets and passwords go through environment variables chctl already
-   reads (check `cloud auth login --help` and `docs/reference/authentication.md`) or stdin; argv is visible in
-   `ps` and in the command log.
+1. **Never put secrets or SQL in argv.** SQL and secrets go on stdin. Where chctl only accepts a secret as a flag,
+   the app uses the command's interactive mode over a PTY or lets chctl generate the secret.
 2. **No `--wait`.** Mutations return when accepted; jobs poll the getter with backoff (2 s → 15 s cap) until the
    target state. Timeouts per [automation reference](../../docs/reference/automation.md#wait-for-completion-and-retry-deliberately).
 3. **Never retry writes blindly.** A Query API timeout may have completed; a failed mutation may have partly
@@ -79,14 +89,16 @@ Every command below is run with `--json` and, for local commands, with `cwd` set
 
 ## Gaps (become `CHG-NN` issues)
 
-These are things the app needs that clickhousectl does not do today. Each would be a normal clickhousectl
-change (issue + PR + tests + docs) if the prototype graduates; until then the prototype uses the stated fallback.
+Things the app needs that clickhousectl does not do today. Each would be a normal clickhousectl change (issue + PR +
+tests + docs) if the prototype graduates; until then the prototype uses the fallback.
 
 | Gap | Why the app needs it | Prototype fallback | Issue |
 | --- | --- | --- | --- |
-| Structured local query | Run SQL on a local server and get rows back as data, with the same auth/port resolution chctl does | `HttpDirect` to the port from `local clickhouse list --json` | CHG-01 |
-| Command journal | Know what humans and agents did with chctl, with actor, target and outcome, to drive the Activity timeline and live refresh | The app's own command log only; DDL from `query_log` | CHG-02 |
-| Remote targets | Register self-hosted ClickHouse (host, port, TLS, user, secret ref) once and use it from both chctl and the app | `~/.clickhouse/workbench/remotes.toml` + keychain, app-only | CHG-03 |
-| Connection info as JSON | Get host/port/user/TLS for any target without writing a `.env` file | Parse `list`/`get` JSON | CHG-04 |
-| Stable state enums | One documented state vocabulary for local servers, local Postgres and Cloud services | Map per command in `wb-chctl` | CHG-05 |
-| Machine-readable progress | Install/pull progress as JSON lines on stderr | Spinner without percentage | CHG-06 |
+| Structured local query | SQL on a local server with rows back as data and chctl's port/auth resolution | `HttpDirect` to the port from `local clickhouse list --json` | CHG-01 |
+| Command journal | What humans and agents did with chctl, with actor, session, target and outcome | The app's own command log; DDL from `query_log` | CHG-02 |
+| Remote targets | Register self-hosted ClickHouse once for chctl and the app | `~/.clickhouse/workbench/remotes.toml` + keychain | CHG-03 |
+| Connection info as JSON | host/port/user/TLS for any target without writing `.env` | Parse list/get JSON | CHG-04 |
+| One state vocabulary | Local `running: bool` vs Cloud's 14 states vs Postgres | Map per command in `wb-chctl` | CHG-05 |
+| Progress as JSON lines | Install and image-pull progress | Indeterminate spinner | CHG-06 |
+| Query API: JSON errors and settings | `cloud service query` with `--format` + JSON error envelope, and `--setting K=V` (for `readonly`, `log_comment`) | Exit status only; prod read-only enforced in the app | CHG-07 |
+| Login secret from stdin | `cloud auth login --api-key K` reading the secret from stdin | `--interactive` over a PTY | CHG-08 |

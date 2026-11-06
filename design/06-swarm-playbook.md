@@ -32,10 +32,16 @@ lead agent) owns this file.
   - `wb-app/src/features/mod.rs` — `mod` list and the `FEATURES` registry.
   - `wb-app/src/actions.rs` — action ids for the palette.
   - `wb-app/src/scenes.rs` — scene list.
+  - `wb-app/src/state.rs` — one `AppState` field per feature.
+  - `wb-app/src/features/results/panes.rs` — result panes (owned by WB-026; WB-031, WB-032 register).
+  - `wb-app/src/features/query/side_panes.rs` — query side panes (owned by WB-025; WB-028, WB-029 register).
   - `wb-chctl/src/models/mod.rs` — model modules.
   - `fixtures/chctl/` — new files only.
 - A feature owns its state struct, its keys (`"<feature>/…"` element-key prefix), its actions and its scenes.
-  `AppState` holds one field per feature, added at the registration point.
+  `AppState` holds one field per feature, added in `state.rs`. Dynamic key parts never contain `/` (Rune reads it as a
+  path separator); use `TargetId::key()`, which encodes it.
+- Struct literals that other features build (`Feature`, `Action`) always end with `..Feature::NONE` /
+  `..Action::BASE`, so adding a field never breaks another issue's code.
 - Keep files under 800 lines (Rune's rule, adopted here) and folders shaped by capability.
 
 ## Definition of done (per issue)
@@ -69,7 +75,7 @@ cd workbench
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo run -p wb-app --release -- --snap-all target/snaps/all   # every scene, light and dark
+cargo run -p wb-app --release -- --snap-all target/snaps/all   # app flag from WB-001: every scene, light and dark
 ```
 
 Plus, after each wave, one reviewer looks at all snapshots side by side for consistency (spacing, type, colour,

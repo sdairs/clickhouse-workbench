@@ -9,14 +9,17 @@ recommendation; build agents treat the recommendation as taken until a person ch
 | D-02 | clickhousectl as a subprocess, not a linked library | Taken |
 | D-03 | Queries go direct over HTTP where possible; chctl Query API otherwise | Taken (revisit with CHG-01) |
 | D-04 | Separate Cargo workspace under `workbench/` | Taken |
-| D-05 | Terminal: `alacritty_terminal` first, libghostty-vt as a spike | Open → recommend alacritty first |
+| D-05 | Terminal: `alacritty_terminal` first, libghostty-vt as a feature-gated spike | Open → recommend alacritty first |
 | D-06 | Agent context via an MCP context bridge, plus an optional context file | Taken |
-| D-07 | Graph layout: own layered (Sugiyama-style) layout on a Rune canvas; Mermaid only as a v0 fallback | Open → recommend own layout |
+| D-07 | Graph layout: own layered layout on a Rune canvas for lineage and the infra map; Mermaid only for "Copy as Mermaid" | Taken |
 | D-08 | Remote targets stored by the app until chctl has them | Taken (temporary) |
 | D-09 | macOS first | Taken |
 | D-10 | Product name | Open |
 | D-11 | Async runtime: Tokio | Taken |
-| D-12 | Prod safety defaults | Taken |
+| D-12 | Prod safety defaults (`readonly = 2`) | Taken |
+| D-13 | Lineage SQL: a small ClickHouse-aware tokenizer, server metadata first | Taken |
+| D-14 | Migration direction: the script changes the left target to match the right | Taken |
+| D-15 | Terminal grid: memoized rich-text rows, not pixels | Taken (revisit if the budget is missed) |
 
 ## D-01 — Rune
 
@@ -44,7 +47,10 @@ caches, batches refreshes and limits concurrency to four.
 Interactive querying needs streaming rows, progress, cancel and per-query settings, and a run every few seconds.
 Spawning `clickhousectl` per query and parsing formatted stdout gives none of the progress or cancel semantics.
 So: `HttpDirect` (ClickHouse HTTP interface) for local, remote and password-backed Cloud targets, with connection
-details from chctl; `ChctlQueryApi` for Cloud services with no password. Revisit when CHG-01 exists: if chctl
+details from chctl; `ChctlQueryApi` for Cloud services with no password. Live progress comes from progress rows in
+the body (`JSONCompactEachRowWithProgress`, servers ≥ 25.1) or from polling `system.processes`, not from HTTP
+progress headers (they arrive only in the response head, and long queries overflow hyper's 100-header limit).
+Revisit when CHG-01 exists: if chctl
 grows a structured, streaming query command with progress, the app can route all queries through it.
 
 ## D-04 — Separate workspace
@@ -62,7 +68,15 @@ root manifest lists `workbench` under `exclude`.
 | `vt100` crate | Tiny | Too incomplete for full-screen TUIs |
 
 **Recommend** `alacritty_terminal` behind a `VtBackend` trait for the prototype (WB-041), with a timeboxed
-libghostty-vt spike (WB-043) that implements the same trait. Either way, rendering is ours: a monospace cell grid
+libghostty-vt spike (WB-043) that implements the same trait behind an off-by-default `ghostty` cargo feature, so the
+normal build never needs Zig.
+
+State of libghostty-vt on 2026-11-06: usable today from Zig and C on macOS, Linux, Windows and wasm, with a full C
+API (write/resize, render state with per-row dirty tracking, key/mouse/paste encoders, selection, search, OSC
+callbacks incl. OSC 52 and OSC 133 prompt marks), released as `vt-X.Y.Z` tags; signatures still in flux before 1.0;
+building needs an exact Zig minor (0.17.x for vt 0.1) plus C++ SIMD deps; third-party Rust bindings
+(`libghostty-vt-sys`, pre-1.0) download Ghostty source at build time unless pointed at a local tree. OSC 133 prompt
+marks would make "agent waiting for input" detection exact, which is the strongest reason to switch later. Either way, rendering is ours: a monospace cell grid
 drawn with Rune text runs, batched per row and style.
 
 ## D-06 — Agent context
@@ -75,9 +89,12 @@ app can write `.clickhouse/workbench/context.md` on request.
 ## D-07 — Graph layout (open)
 
 Mermaid via `rune-mermaid` would draw a lineage flowchart in a day, but it is a static diagram: no throughput on
-edges, no incremental updates, limited interaction. **Recommend** our own small layered layout in `wb-lineage`
+edges, no incremental updates, limited interaction. **Taken**: our own small layered layout in `wb-lineage`
 (rank by role then longest path, order layers by barycentre to cut crossings, straight or orthogonal edges) drawn
-on a canvas with `Live` pan/zoom. Use Mermaid as the v0 for the infra map if time is short.
+on a canvas with `Live` pan/zoom, for both lineage and the infra map. Mermaid is not a v0 for the map after all:
+`rune-mermaid` gives hover but no node presses, caps a diagram at 400 items and keeps its layout private. It stays
+as "Copy as Mermaid" and a view-only fallback. Rune shapes have no hit test and no dashed strokes at the pinned rev,
+so edges are picked through their label chips (or the inspector) and dashes are drawn as segments.
 
 ## D-08 — Remote targets
 
@@ -101,6 +118,36 @@ the first frame.
 
 ## D-12 — Prod safety
 
-`prod`-tagged targets: queries carry `readonly=1` until the tab is unlocked (a toggle that expires when the tab
+`prod`-tagged targets: queries carry `readonly=2` (reads and `SET` only; `readonly=1` would reject every other
+setting in the same request) until the tab is unlocked (a toggle that expires when the tab
 closes), destructive chctl actions need the target name typed, Cloud deletes also show what will be lost, Compare
 never writes to either side, and the context bridge never exposes prod passwords.
+
+## D-13 — Lineage SQL parsing
+
+ClickHouse stores a view's `as_select` with table names already database-qualified (`FROM ev` is stored as
+`FROM lin.ev`; CTE names stay bare), so a lexical pass is enough. Edges come from the server's own columns first:
+`dependencies_*` for insert triggers, `target_database/target_table` for MV targets (newer servers; else `TO db.t`,
+else the `.inner_id.<uuid>`/`.inner.<name>` table), `loading_dependencies_*` for dictionaries. The tokenizer in
+`wb_lineage::sql` finds reads (FROM/JOIN/IN, comma joins, table functions with literal arguments, `dictGet*` and
+`joinGet` with a literal first argument) and cross-checks. Rejected: `EXPLAIN QUERY TREE` per view: one round trip
+each, and it does schema inference on `s3()`/`url()` (network) and fails on missing tables, exactly the broken cases
+lineage must still draw. A select the tokenizer can't read gets an "unparsed select" diagnostic and keeps its
+metadata edges. Verified on 24.10–26.9: insert-triggered MVs can't select from `s3()`, refreshable MVs don't appear
+in their source's `dependencies_table`, and refreshes create `.tmp.inner_id.*` tables that extraction hides.
+
+## D-14 — Migration direction
+
+"Generate migration" produces DDL that changes the **left** target to match the right, and opens it in a query tab
+on the left target only. To promote local schema to prod, put prod on the left (Swap). Nothing runs automatically;
+`DROP` is never generated by default.
+
+## D-15 — Terminal grid rendering
+
+Each visible row is one element memoized on the row's version: background rects only where they differ from the
+default, `rich` text runs in the system mono family split at wide or non-single-width characters, the cursor a
+`Live` rect, selection and search highlights a separate layer. Rune's shaping cache keys on text and spans, so
+scrolled rows re-hit it; a fully new 200×60 frame is estimated at 3–4 ms of shaping, inside the 8 ms budget.
+Rejected: `Pixels` (we'd rasterise glyphs and upload ~26 MB a frame), Rune's selectable text (terminal selection
+spans scrollback and needs block mode). Fallback if the budget is missed: an instanced glyph-atlas compositor effect,
+as its own issue.

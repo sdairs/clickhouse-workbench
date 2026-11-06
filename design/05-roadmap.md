@@ -15,6 +15,9 @@ M5's secrets (WB-048) and prod safety basics (WB-022) are pulled forward because
 
 ## Dependency graph (critical path in bold)
 
+Simplified; [the catalogue](../issues/README.md) has the exact dependency lists (WB-024 and WB-041 are built in
+parts there).
+
 ```
 **001** ─┬─ **002** ── **003** ─┬─ 008 ─────────────────────────────┐
          │                     ├─ 009                              │
@@ -46,14 +49,15 @@ collides on `wb-app` registration points faster than review can keep up.
 | Wave | Issues | Parallel | Notes |
 | --- | --- | --- | --- |
 | 0 | 001 | 1 | One agent sets the skeleton every later agent builds in. Nothing else starts until it merges. |
-| 1 | 002, 004, 034, 041 (crate only) | 4 | Theme, chctl runner, pure lineage extraction on fixtures, PTY + VT crate. No shared files. |
-| 2 | 003, 005, 006 | 3 | Shell, fakes, domain model. 003 defines the feature registration points everyone else uses. |
-| 3 | 007, 008, 009, 010, 022, 048, 024 | 7 | Mostly non-UI; 024 is the long pole of M2 — start it here. |
-| 4 | 011, 016, 014, 029, 025, 035 (on fixtures), 041 (view) | 7 | First feature screens. |
-| 5 | 012, 017, 021, 026, 042, 044 | 6 | |
-| 6 | 013, 015, 018, 019, 020, 023, 027, 028, 030, 037 | 6–7 at a time | Split into two sub-waves by reviewer capacity. |
-| 7 | 031, 032, 033, 036, 038, 039, 045, 046, 049, 043 | 6–7 at a time | |
-| 8 | 040, 047, 050, 051, 052 | 5 | Integration and polish; 051 last. |
+| 1 | 002, 004, 024-a, 034, 041-A | 5 | Theme, chctl runner, pure query core, pure lineage extraction, PTY + VT crate. No shared files. |
+| 2 | 003, 005, 006 | 3 | Shell, fakes, domain model. 003 defines the `Feature` API and registration points everyone else uses. |
+| 3 | 007, 009, 010, 022, 048, 024-c | 6 | Mostly non-UI. |
+| 4 | 008, 011, 014, 016, 024-b, 025, 041-B | 7 | 024-b is the long pole of M2. |
+| 5 | 012, 017, 026, 029, 035, 042, 044 | 7 | First data-backed screens. |
+| 6 | 018 first, then 013, 019, 020, 021, 027, 028, 030, 037 | 6–7 at a time | 018 owns `secret_reveal`, which 015/019/020 reuse. |
+| 7 | 015, 023, 031, 032, 033, 038, 039, 043, 045, 049 | 6–7 at a time | 015 waits for 013. |
+| 8 | 036, 040, 046, 050 | 4 | |
+| 9 | 047, 051, 052 | 3 | Integration and polish; 051 last. |
 
 After each wave: the orchestrator merges, runs the full check (see [06-swarm-playbook.md](06-swarm-playbook.md)),
 regenerates every scene's snapshots, and has one reviewer agent look at all of them together for visual
