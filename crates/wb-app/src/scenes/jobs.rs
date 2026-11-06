@@ -17,7 +17,7 @@ use crate::features::jobs::{self, DEMO_ORG, ToastKind, ToastSpec};
 use crate::services;
 use crate::state::AppState;
 
-const PROJECT: &str = "/home/user/acme";
+const PROJECT: &str = "/fixture/acme";
 
 /// The m0-demo inventory, so jobs show their targets' names.
 fn prime(s: &mut AppState) {

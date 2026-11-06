@@ -119,7 +119,7 @@ pub fn view(
         .center_y()
         .child(tabs)
         .child(el().grow(1.0))
-        .child(dock_keybind(k))
+        .child(ctrl_backtick_keybind(k, "shell/dock/keybind"))
         .child(toggle);
 
     let content = match items
@@ -205,8 +205,9 @@ pub fn view(
 /// The ⌃\` chips. rune-kit's `Keybind` draws every cap at 11 pt, where Inter's ⌃ is a small
 /// caret and its backtick a speck beside the ⌘K chips; these are the same 14 pt caps with the
 /// two glyphs drawn larger (the backtick in the mono face, whose grave is a real tick), so
-/// they read at the ⌘K chips' size.
-fn dock_keybind(k: &Kit) -> El {
+/// they read at the ⌘K chips' size. The palette's "Toggle dock" row reuses it under its own
+/// `key`.
+pub fn ctrl_backtick_keybind(k: &Kit, key: &str) -> El {
     let cap = |i: usize, glyph: &'static str, font: TextStyle, dy: f32| {
         row()
             .key(format!("key{i}"))
@@ -230,7 +231,7 @@ fn dock_keybind(k: &Kit) -> El {
         ..k.ty.mono
     };
     row()
-        .key("shell/dock/keybind")
+        .key(key.to_owned())
         .role("group")
         .label("⌃ `")
         .gap(2.0)

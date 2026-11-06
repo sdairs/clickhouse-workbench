@@ -358,3 +358,19 @@ stderr_inline = '{"error":{"code":"invalid_version","message":"Invalid version: 
     );
     assert_eq!(s.toasts.len(), 1, "only the info toast");
 }
+
+#[test]
+fn the_available_list_shows_whole_rows() {
+    let (rt, _) = runtime("versions-basic", &[]);
+    let rect = |key: &str| rt.presented(key).unwrap_or_else(|| panic!("no {key}")).0;
+    let panel = rect("versions/available-panel");
+    let first = rect(&page::available_row_id("26.10"));
+    // The panel's 12 pt padding ends the list's viewport.
+    let shown = panel[1] + panel[3] - 12.0 - first[1];
+    let rows = shown / first[3];
+    assert!(
+        (rows - rows.round()).abs() < 0.05,
+        "{rows:.2} rows of {} pt in {shown} pt",
+        first[3]
+    );
+}

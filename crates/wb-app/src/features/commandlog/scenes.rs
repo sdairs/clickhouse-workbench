@@ -27,7 +27,7 @@ use crate::features::jobs;
 use crate::services;
 use crate::state::AppState;
 
-const PROJECT: &str = "/home/user/acme";
+const PROJECT: &str = "/fixture/acme";
 /// The sentinel the fixtures guard (WB-048) looks for: it must never show.
 const SENTINEL: &str = "wb-sentinel-secret";
 /// How many records the populated scene shows.

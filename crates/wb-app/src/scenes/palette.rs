@@ -9,7 +9,7 @@ use crate::state::AppState;
 fn behind(s: &mut AppState) {
     crate::scenes::shell::tabs(s);
     // A broken fixture shows in `services/status` and leaves the `@` rows empty.
-    if let Err(e) = crate::services::prime(s, "m0-demo.toml", "/home/user/acme") {
+    if let Err(e) = crate::services::prime(s, "m0-demo.toml", "/fixture/acme") {
         s.services.error = Some(format!("m0-demo: {e}"));
     }
 }

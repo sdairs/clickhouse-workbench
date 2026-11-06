@@ -35,11 +35,12 @@ pub fn kind_word(e: &ResultEntry) -> String {
     format!("{:?}", e.kind).to_uppercase()
 }
 
-/// The chip's status text: `✓ 24 rows`, `✓ 1.2k written`, `✕ Code 60`, `◐ running`.
+/// The chip's status text: `✓ 24 rows`, `✓ 1.2k written`, `✕ Code 60`, `◐ in progress`
+/// (02-ux: amber ◐ is a transition, "running" is green ●).
 pub fn status(e: &ResultEntry) -> (&'static str, String) {
     match e.state {
         EntryState::Queued => ("·", "queued".into()),
-        EntryState::Running => ("◐", "running".into()),
+        EntryState::Running => ("◐", "in progress".into()),
         EntryState::Done(RunOutcome::Ok | RunOutcome::Capped) => {
             let rows = e.rows.len() as u64;
             let written = e.progress.as_ref().map_or(0, |p| p.written_rows);

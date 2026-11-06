@@ -2,8 +2,7 @@
 //! CLI commands behind it, each with a copy button (02-ux: "always ending with the CLI
 //! command(s) behind it and a copy button").
 
-use rune::{El, ScrollSpec, col, el, row, text};
-use rune_kit::{ControlSize, IconButton, IconButtonVariant};
+use rune::{El, ScrollSpec, col, el, text};
 
 use crate::feature::{Feature, Inspector, ViewCtx};
 use crate::state::AppState;
@@ -38,39 +37,11 @@ fn filled(ins: Inspector, vcx: &ViewCtx<'_>) -> El {
     let k = vcx.th.kit;
     let mut commands = col().key("shell/inspector/commands").w_full().gap(6.0);
     for (i, cmd) in ins.commands.iter().enumerate() {
-        let copy = cmd.clone();
-        let line = row()
-            .w_full()
-            .gap(6.0)
-            .center_y()
-            .padding(8.0)
-            .radius(6.0)
-            .fill(k.c.layer_01)
-            .border(1.0, k.c.border_muted)
-            .child(
-                // One line, cut at the end (the program and subcommand lead, so they stay
-                // readable); the tooltip and the copy button carry the whole command.
-                text(format!("$ {cmd}"))
-                    .font(k.ty.mono)
-                    .color(k.c.text_base)
-                    .selectable(true)
-                    .selection_color(k.selection())
-                    .truncate()
-                    .help_when_truncated(cmd.clone())
-                    .grow(1.0)
-                    .shrink(),
-            )
-            .child(
-                IconButton::new(k.glyph.copy)
-                    .variant(IconButtonVariant::GhostMuted)
-                    .control_size(ControlSize::Small)
-                    .label("Copy command")
-                    .help("Copy command")
-                    .on_press_tx(move |_: &mut AppState, tx| tx.copy(copy.clone()))
-                    .build(k)
-                    .key(format!("shell/inspector/command/{i}")),
-            );
-        commands = commands.child(line);
+        commands = commands.child(super::command_card(
+            k,
+            cmd,
+            format!("shell/inspector/command/{i}"),
+        ));
     }
     let mut body = col()
         .key("shell/inspector/body")
@@ -104,5 +75,7 @@ fn filled(ins: Inspector, vcx: &ViewCtx<'_>) -> El {
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
+        // Content cut by the dock or the window fades at the edge, so it reads as scrollable.
+        .scroll_edge_fade(24.0)
         .child(body)
 }

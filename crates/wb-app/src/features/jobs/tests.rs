@@ -193,3 +193,65 @@ fn actions_are_sorted_and_enabled_as_documented() {
     let enabled: Vec<bool> = actions.iter().map(|a| (a.enabled)(&s).is_ok()).collect();
     assert_eq!(enabled, [false, false, true]);
 }
+
+#[test]
+fn the_toast_stack_hides_the_pane_text_under_it() {
+    let (_, scene) = crate::scenes::SCENES
+        .iter()
+        .find(|(n, _)| *n == "jobs-toasts")
+        .expect("the jobs-toasts scene");
+    let mut s = AppState::default();
+    scene(&mut s);
+    let env = Env {
+        system_dark: true,
+        scale: 1.0,
+    };
+    let mut rt = Runtime::new(s, crate::view::view, (1280.0, 800.0), env);
+    rt.on_key = Some(crate::shell::on_key);
+    rt.poll = Some(crate::shell::poll);
+    for _ in 0..90 {
+        rt.frame(DT);
+    }
+    let els = rt.elements();
+    let path_of = |pred: &dyn Fn(&rune::ElementInfo) -> bool| {
+        els.iter()
+            .find(|e| !e.exiting && pred(e))
+            .map(|e| (e.path.clone(), e.rect))
+    };
+    let tray = els
+        .iter()
+        .find(|e| e.key.as_deref() == Some("toast-region"))
+        .expect("the toast region");
+    // One opaque tray: the gaps between toasts are filled, not see-through.
+    assert!(tray.fill.a >= 1.0, "the stack's tray is not opaque");
+    let (region_path, region) = (tray.path.clone(), tray.rect);
+    let (detail_path, detail) =
+        path_of(&|e| e.text.as_deref() == Some("Select something to see its details."))
+            .expect("the inspector's empty-state detail");
+    let inside = |r: [f32; 4], o: [f32; 4]| {
+        r[0] >= o[0] && r[1] >= o[1] && r[0] + r[2] <= o[0] + o[2] && r[1] + r[3] <= o[1] + o[3]
+    };
+    let apart = |a: [f32; 4], b: [f32; 4]| {
+        a[0] + a[2] <= b[0] || b[0] + b[2] <= a[0] || a[1] + a[3] <= b[1] || b[1] + b[3] <= a[1]
+    };
+    assert!(
+        apart(detail, region) || inside(detail, region),
+        "the stack's edge cuts the detail line: {detail:?} vs {region:?}"
+    );
+    // Where the line is under the stack, the stack is drawn on top at every point, gaps included.
+    if !apart(detail, region) {
+        for i in 0..=20 {
+            for j in 0..=2 {
+                let x = detail[0] + detail[2] * i as f32 / 20.0;
+                let y = detail[1] + detail[3] * j as f32 / 2.0;
+                let top = rt.element_at(x, y).expect("something drawn");
+                assert_ne!(top.path(), detail_path, "the detail shows at ({x}, {y})");
+                assert!(
+                    top.path().starts_with(&region_path),
+                    "{} is on top at ({x}, {y}), not the stack",
+                    top.path()
+                );
+            }
+        }
+    }
+}

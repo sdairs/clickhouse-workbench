@@ -18,6 +18,7 @@ use crate::feature::ViewCtx;
 use crate::features::env_tags::confirm::{self, ConfirmRequest};
 use crate::shell;
 use crate::state::AppState;
+use crate::theme::{self, StatusHue};
 
 /// The command the popover shows.
 pub const STATUS_COMMAND: &str = "clickhousectl cloud auth status --json";
@@ -56,15 +57,21 @@ fn refresh(s: &mut AppState, tx: &mut Tx) {
 pub fn chip(s: &AppState, vcx: &mut ViewCtx<'_>) -> Option<El> {
     let k = vcx.th.kit;
     let ca = &s.cloud_auth;
-    let red = matches!(ca.state(), Some(AuthState::NeedsSignIn { .. }));
     let label = format!("Cloud · {}", chip_label(&ca.check));
+    // One chip for every state: the 02-ux status dot carries it, the label says it.
+    let (hue, pulsing) = chip_status(&ca.check);
+    let t = vcx.th.t;
+    let shown = label.clone();
     let button = Button::new(label.clone())
-        .variant(if red {
-            ButtonVariant::Danger
-        } else {
-            ButtonVariant::Ghost
-        })
+        .variant(ButtonVariant::Ghost)
         .control_size(ControlSize::Small)
+        .label_with(move |font, ink| {
+            row()
+                .gap(6.0)
+                .center_y()
+                .child(theme::status_dot(t, hue, pulsing))
+                .child(text(shown).font(font).color(ink))
+        })
         .help("ClickHouse Cloud credentials")
         .on_press(toggle)
         .build(k)
@@ -79,6 +86,23 @@ pub fn chip(s: &AppState, vcx: &mut ViewCtx<'_>) -> Option<El> {
         p = p.child(popover_body(s, k));
     }
     Some(p.build(k, vcx.layer))
+}
+
+/// The chip's dot: green once credentials are verified, ◐ while checking, ✕ when Cloud wants a
+/// new sign-in, ○ signed out, ? when unverified (offline) or the check failed.
+fn chip_status(c: &Check) -> (StatusHue, bool) {
+    match c {
+        Check::Unchecked => (StatusHue::Transition, true),
+        Check::Failed(_) => (StatusHue::Unknown, false),
+        Check::Known(AuthState::SignedOut) | Check::Known(AuthState::LoginRequired { .. }) => {
+            (StatusHue::Stopped, false)
+        }
+        Check::Known(AuthState::NeedsSignIn { .. }) => (StatusHue::Failed, false),
+        Check::Known(AuthState::Active(a)) => match a.verification {
+            Verification::Unavailable => (StatusHue::Unknown, false),
+            _ => (StatusHue::Running, false),
+        },
+    }
 }
 
 fn field(k: &Kit, label: &str, value: El) -> El {
@@ -268,31 +292,9 @@ fn popover_body(s: &AppState, k: &Kit) -> El {
     if ca.logout_open {
         body = body.child(logout_list(k));
     }
-    let copy = Button::new("Copy")
-        .variant(ButtonVariant::GhostMuted)
-        .control_size(ControlSize::Small)
-        .on_press_tx(|_: &mut AppState, tx: &mut Tx| tx.copy(STATUS_COMMAND))
-        .build(k)
-        .key("cloud_auth/popover/copy");
     body.child(
-        row()
-            .key("cloud_auth/popover/command")
-            .w_full()
-            .gap(6.0)
-            .center_y()
-            .padding(8.0)
-            .radius(6.0)
-            .fill(c.bg_deep)
-            .border(1.0, c.border_muted)
-            .child(
-                text(format!("$ {STATUS_COMMAND}"))
-                    .font(k.ty.mono)
-                    .color(c.text_base)
-                    .grow(1.0)
-                    .shrink()
-                    .wrap(),
-            )
-            .child(copy),
+        shell::command_card(k, STATUS_COMMAND, "cloud_auth/popover/copy")
+            .key("cloud_auth/popover/command"),
     )
 }
 

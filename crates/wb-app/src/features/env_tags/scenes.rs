@@ -105,6 +105,8 @@ pub fn confirm_typed(s: &mut AppState) {
         },
     );
     debug_assert_eq!(level, Confirmation::TypedName);
+    // Part of the name typed: the field reads as in progress and Stop stays disabled.
+    s.env_tags.confirm.typed = rune::TextEdit::new("prod-");
 }
 
 /// [`badges`] after choosing dev for the prod-tagged `prod-eu`: "Remove prod protections".

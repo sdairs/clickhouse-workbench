@@ -25,7 +25,7 @@ pub const UNKNOWN_TABLE: &str = "Code: 60. DB::Exception: Unknown table expressi
 
 /// A query tab on `default` with `sql` in it.
 fn tab(s: &mut AppState, sql: &str) -> TabId {
-    if let Err(e) = crate::services::prime(s, "m0-demo.toml", "/home/user/acme") {
+    if let Err(e) = crate::services::prime(s, "m0-demo.toml", "/fixture/acme") {
         s.services.error = Some(format!("m0-demo: {e}"));
     }
     s.query.active_target = s

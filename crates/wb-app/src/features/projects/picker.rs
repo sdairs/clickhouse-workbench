@@ -67,11 +67,12 @@ pub fn active_mark(th: &Theme, key: &str) -> El {
         .px(5.0)
         .radius(4.0)
         .center()
-        .fill(k.c.layer_02)
+        // An outline, not a fill: yellow is the primary action, focus and selection (WB-002).
+        .border(1.0, k.c.border_base)
         .child(
             text("active")
                 .font(font)
-                .color(k.c.text_accent)
+                .color(k.c.text_muted)
                 .a11y_hidden(),
         )
 }

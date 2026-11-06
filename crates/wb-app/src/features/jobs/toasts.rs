@@ -2,7 +2,7 @@
 //! [`Toasts::push`]. They stack bottom-right in a `rune_kit::ToastRegion` on the overlay layer.
 //! Success and info dismiss themselves 6 s after they first show (a `wake_after` deadline);
 //! failure and unknown stay until closed. At most three show; older ones fold into "+N more",
-//! which opens Jobs.
+//! which opens Jobs. The stack sits on one opaque tray, so nothing under it shows between toasts.
 //!
 //! Each toast is drawn here rather than with `rune_kit::Toast`, whose close button is keyed
 //! `close` under its own row, so it could not carry the `toast/<key>/close` key.
@@ -207,7 +207,9 @@ fn run_action(s: &mut AppState, key: &str, action: &str, tx: &mut Tx) {
     }
 }
 
-/// The overlay: the region with the newest [`VISIBLE`] toasts under "+N more".
+/// The overlay: the region with the newest [`VISIBLE`] toasts over a "+N more" card, on one
+/// opaque tray. The card closes the stack at the bottom, so the stack's top edge is a toast,
+/// never a chip over the pane, and no pane text shows between toasts.
 pub fn overlay(s: &AppState, _cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) {
     if s.toasts.items.is_empty() {
         return;
@@ -217,6 +219,9 @@ pub fn overlay(s: &AppState, _cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) {
     let n = s.toasts.items.len();
     let hidden = n.saturating_sub(VISIBLE);
     let mut region = ToastRegion::new();
+    for i in &s.toasts.items[hidden..] {
+        region = region.toast(toast(th, &i.spec));
+    }
     if hidden > 0 {
         let more = Button::new(format!("+{hidden} more"))
             .variant(ButtonVariant::Neutral)
@@ -225,12 +230,35 @@ pub fn overlay(s: &AppState, _cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) {
             .on_press(|s: &mut AppState| super::open_dock(s))
             .build(k)
             .key("toast/more");
-        region = region.toast(row().w(320.0).justify_end().child(more));
+        // A card of the stack's own width and surface, not a chip floating over the pane.
+        let mut card = row()
+            .key("toast/more-card")
+            .w(320.0)
+            .px(12.0)
+            .py(8.0)
+            .gap(8.0)
+            .center_y()
+            .radius(8.0)
+            .fill(k.c.layer_01)
+            .border(1.0, k.c.border_muted)
+            .child(
+                text("Older notifications are in Jobs")
+                    .font(k.ty.small)
+                    .color(k.c.text_muted)
+                    .grow(1.0)
+                    .shrink()
+                    .truncate(),
+            )
+            .child(more);
+        for s in k.shadow_layers(&k.elevation.floating) {
+            card = card.box_shadow(s);
+        }
+        region = region.toast(card);
     }
-    for i in &s.toasts.items[hidden..] {
-        region = region.toast(toast(th, &i.spec));
-    }
-    vcx.layer.push(region.build(k));
+    // One opaque tray behind the stack: the 12 pt gaps between toasts show the frame's own
+    // surface, never the pane text under the stack (the inspector's empty state sits there).
+    vcx.layer
+        .push(region.build(k).padding(8.0).radius(12.0).fill(k.c.bg_deep));
 }
 
 fn toast(th: &Theme, t: &ToastSpec) -> El {

@@ -160,9 +160,13 @@ pub fn poll(s: &mut AppState, now: f64) -> bool {
             done(s, ToastKind::Info, "API key saved, not verified", warning);
         }
         KeyOutcome::Rejected { message } => {
-            s.cloud_auth.key.error = Some(format!(
-                "The API rejected this key. Nothing was saved.\n{message}"
-            ));
+            // chctl's message usually says it saved nothing; say it once.
+            let lead = if message.contains("not saved") {
+                "The API rejected this key."
+            } else {
+                "The API rejected this key. Nothing was saved."
+            };
+            s.cloud_auth.key.error = Some(format!("{lead}\n{}", message.trim_end()));
         }
         KeyOutcome::Failed { message } => s.cloud_auth.key.error = Some(message),
         KeyOutcome::NoResponse { last_line } => {

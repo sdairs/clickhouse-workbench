@@ -230,10 +230,9 @@ fn route_chip(route: Route, wakes: bool, vcx: &ViewCtx<'_>) -> El {
         (Route::Http, true) => "Over HTTP. The service is idle: the first query wakes it.",
         (Route::Http, false) => "Over the ClickHouse HTTP interface.",
     };
-    let (fg, bg) = match route {
-        Route::QueryApi => (k.c.warning.fg, k.c.warning.bg),
-        Route::Http => (k.c.text_muted, k.c.layer_02),
-    };
+    // Neutral for both routes: the route is a fact, not a status (amber is a transition);
+    // the tooltip carries the Query API's limits.
+    let (fg, bg) = (k.c.text_muted, k.c.layer_02);
     row()
         .key("query/route")
         .role("status")

@@ -30,22 +30,15 @@ pub fn view(s: &AppState, _: &str, _: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) 
     let k = vcx.th.kit;
     let st = &s.commandlog;
     if st.all().is_empty() {
-        return col()
-            .key("commandlog/empty")
-            .w_full()
-            .h_full()
-            .center()
-            .gap(4.0)
-            .child(
-                text("No commands yet")
-                    .font(k.ty.ui_medium)
-                    .color(k.c.text_muted),
-            )
-            .child(
-                text("Everything the app runs with clickhousectl appears here.")
-                    .font(k.ty.small)
-                    .color(k.c.text_faint),
-            );
+        return crate::shell::empty_state(
+            k,
+            "commandlog/empty",
+            "No commands yet",
+            crate::shell::empty_detail(
+                k,
+                "Everything the app runs with clickhousectl appears here.",
+            ),
+        );
     }
     let body = if st.rows.is_empty() {
         col()

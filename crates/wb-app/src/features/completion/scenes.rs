@@ -68,7 +68,7 @@ pub fn parts() -> Parts {
 /// `text` with the caret at its end, and the catalog of `analytics` with `events`' columns.
 fn behind(s: &mut AppState, text: &str) -> (TabId, TargetId) {
     use crate::features::schema::scenes as schema;
-    if let Err(e) = crate::services::prime(s, "m0-demo.toml", "/home/user/acme") {
+    if let Err(e) = crate::services::prime(s, "m0-demo.toml", "/fixture/acme") {
         s.services.error = Some(format!("m0-demo: {e}"));
     }
     let target = s

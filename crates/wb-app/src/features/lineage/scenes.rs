@@ -20,7 +20,7 @@ use crate::state::AppState;
 /// The m0-demo project's running local server.
 pub fn local() -> TargetId {
     TargetId::LocalClickHouse {
-        project: "/home/user/acme".into(),
+        project: "/fixture/acme".into(),
         name: "default".into(),
     }
 }
@@ -34,7 +34,7 @@ pub fn cloud() -> TargetId {
 }
 
 fn demo(s: &mut AppState) {
-    if let Err(e) = crate::services::prime(s, "m0-demo.toml", "/home/user/acme") {
+    if let Err(e) = crate::services::prime(s, "m0-demo.toml", "/fixture/acme") {
         s.services.error = Some(format!("m0-demo: {e}"));
     }
 }
