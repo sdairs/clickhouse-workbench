@@ -1,0 +1,103 @@
+//! Scenes over the `cloud-auth-*` scenarios (project `/fixture/acme`): one per status
+//! (`signed-out`, `oauth`, `api-key`, `env`, `rejected`, `login-required`, `offline`), the check
+//! in flight (`checking`), the popover, the OAuth dialog showing its code, and the API-key dialog
+//! empty and after the API rejected the key. The status check lands in the first frame's `poll`.
+
+use std::sync::mpsc;
+
+use rune::TextEdit;
+
+use super::state::Reason;
+use super::status::{self, Call};
+use super::{key_dialog, oauth};
+use crate::state::AppState;
+
+pub const PROJECT: &str = "/fixture/acme";
+/// The fixture key's id (no secret is ever in a scene).
+pub const KEY_ID: &str = "00000000-0000-4000-8000-000000000009";
+
+fn on(s: &mut AppState, scenario: &str) {
+    if let Err(e) = crate::services::prime(s, &format!("{scenario}.toml"), PROJECT) {
+        s.services.error = Some(e.to_string());
+    }
+}
+
+/// Primes `scenario` and lands its status now, for scenes that act on the result.
+fn checked(s: &mut AppState, scenario: &str) {
+    on(s, scenario);
+    s.cloud_auth.backend = status::backend(s);
+    status::request(s, Reason::Startup);
+    status::issue(s, 0.0);
+    status::land(s);
+}
+
+pub fn signed_out(s: &mut AppState) {
+    on(s, "cloud-auth-signed-out");
+}
+
+pub fn oauth(s: &mut AppState) {
+    on(s, "cloud-auth-oauth");
+}
+
+pub fn api_key(s: &mut AppState) {
+    on(s, "cloud-auth-api-key");
+}
+
+pub fn env(s: &mut AppState) {
+    on(s, "cloud-auth-env");
+}
+
+pub fn rejected(s: &mut AppState) {
+    on(s, "cloud-auth-rejected");
+}
+
+pub fn login_required(s: &mut AppState) {
+    on(s, "cloud-auth-login-required");
+}
+
+pub fn offline(s: &mut AppState) {
+    checked(s, "cloud-auth-offline");
+    s.cloud_auth.popover_open = true;
+}
+
+/// The first check still running: `Cloud · checking…`, the popover open.
+pub fn checking(s: &mut AppState) {
+    on(s, "cloud-auth-oauth");
+    s.cloud_auth.backend = status::backend(s);
+    let (tx, rx) = mpsc::channel();
+    // The answer never comes: the scene stays on the check in flight.
+    std::mem::forget(tx);
+    s.cloud_auth.status_call = Some((Reason::Startup, Call::Waiting(rx)));
+    s.cloud_auth.last_check = Some(0.0);
+    s.cloud_auth.popover_open = true;
+}
+
+/// OAuth active, the popover open: identity, organizations, source, verification, command.
+pub fn popover(s: &mut AppState) {
+    checked(s, "cloud-auth-oauth");
+    s.cloud_auth.popover_open = true;
+}
+
+/// Signed out, "Sign in" pressed: the dialog shows the device code while it waits.
+pub fn oauth_dialog(s: &mut AppState) {
+    checked(s, "cloud-auth-oauth-login");
+    oauth::start(s, 0.0);
+}
+
+/// OAuth active, "Use API key" open with the key id typed.
+pub fn key_dialog(s: &mut AppState) {
+    checked(s, "cloud-auth-oauth");
+    key_dialog::open(s);
+    s.cloud_auth.key.key_id = TextEdit::new(KEY_ID);
+}
+
+/// [`key_dialog`] after Sign in: the API rejected the key (exit 4), nothing was saved.
+pub fn key_dialog_error(s: &mut AppState) {
+    key_dialog(s);
+    s.cloud_auth.key.secret = TextEdit::new("scene-placeholder").secure();
+    key_dialog::submit(s);
+    // The scripted PTY answers at once; step past the prompts' settle.
+    for t in [0.0, 0.2, 0.4] {
+        key_dialog::poll(s, t);
+    }
+}

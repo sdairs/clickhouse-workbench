@@ -1,0 +1,51 @@
+# WB-016: an API key revoked after the first check. The first `cloud service list` lands, later
+# ones exit 4 until an API-key login succeeds (`relogged`); status says rejected after its first
+# answer.
+name = "cloud-auth-revoked"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--global", "--json"]
+stdout = "chctl/local-clickhouse-list.empty.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+stdout = "chctl/local-clickhouse-list.populated.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "login", "--interactive", "--json"]
+set = ["relogged"]
+stdout = "chctl/cloud-auth-login.key.txt"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+when = "relogged"
+stdout = "chctl/cloud-auth-status.api-key.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+sequence = [ { stdout = "chctl/cloud-auth-status.api-key.json", times = 1 },
+             { stdout = "chctl/cloud-auth-status.rejected.json" } ]
+
+[[rule]]
+argv = ["cloud", "org", "list", "--json"]
+stdout = "chctl/cloud-org-list.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "**"]
+when = "relogged"
+stdout = "chctl/cloud-service-list.json"
+
+# The first list lands (rows are running); every later one is refused.
+[[rule]]
+argv = ["cloud", "service", "list", "**"]
+sequence = [ { stdout = "chctl/cloud-service-list.json", times = 1 },
+             { exit = 4, stderr = "chctl/errors/auth-required.stderr" } ]

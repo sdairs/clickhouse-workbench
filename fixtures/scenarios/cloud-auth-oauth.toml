@@ -1,0 +1,42 @@
+# WB-016: signed in with OAuth (read-only). Writes exit 4, and so does an API-key login
+# (the key is rejected, nothing saved).
+name = "cloud-auth-oauth"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--global", "--json"]
+stdout = "chctl/local-clickhouse-list.empty.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+stdout = "chctl/local-clickhouse-list.populated.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.oauth.json"
+
+[[rule]]
+argv = ["cloud", "org", "list", "--json"]
+stdout = "chctl/cloud-org-list.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "**"]
+stdout = "chctl/cloud-service-list.json"
+
+[[rule]]
+argv = ["cloud", "auth", "login", "--interactive", "--json"]
+exit = 4
+stderr = "chctl/cloud-auth-login.key-rejected.txt"
+
+[[rule]]
+argv = ["cloud", "service", "start", "**"]
+exit = 4
+stderr = "chctl/errors/auth-required.stderr"

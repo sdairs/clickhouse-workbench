@@ -1,0 +1,5 @@
+{"events": [
+  {"t": 0.5, "type": "tap", "key": "cloud_auth/signin"},
+  {"t": 1.5, "type": "mark", "name": "code"},
+  {"t": 5.0, "type": "mark", "name": "end"}
+]}

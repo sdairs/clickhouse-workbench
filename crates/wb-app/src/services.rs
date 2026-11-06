@@ -48,7 +48,7 @@ impl CommandSink for DropSink {
     fn record(&self, _r: &CommandRecord) {}
 }
 
-fn sink() -> Arc<dyn CommandSink> {
+pub(crate) fn sink() -> Arc<dyn CommandSink> {
     Arc::new(DropSink)
 }
 
@@ -82,6 +82,10 @@ pub struct Services {
     pub jobs_driver: Option<Box<dyn Driver>>,
     /// Set when the app runs on a fake (headless, or `WB_FAKE_CHCTL`).
     fake: Option<Arc<FakeChctl>>,
+    /// The chctl a window runs on (the runner or the fake), and the real binary, for features
+    /// that run their own invocations (WB-016's status checks, logins and PTY login).
+    pub chctl: Option<Arc<dyn Chctl>>,
+    pub chctl_bin: Option<PathBuf>,
     runtime: Option<tokio::runtime::Runtime>,
     locating: Option<mpsc::Receiver<Result<Located, LocateError>>>,
     /// The project watched until WB-011; `None` uses the process cwd.
@@ -108,6 +112,16 @@ impl Services {
     /// Whether the app runs on a fake chctl (headless, or `WB_FAKE_CHCTL`).
     pub fn is_fake(&self) -> bool {
         self.fake.is_some()
+    }
+
+    /// The fake the app runs on, if any.
+    pub fn fake(&self) -> Option<&Arc<FakeChctl>> {
+        self.fake.as_ref()
+    }
+
+    /// The worker runtime, once a window started it.
+    pub fn runtime_handle(&self) -> Option<tokio::runtime::Handle> {
+        self.runtime.as_ref().map(|r| r.handle().clone())
     }
 
     fn visibility(&self) -> Visibility {
@@ -154,6 +168,7 @@ pub fn start_inline(s: &mut AppState, fake: Arc<FakeChctl>) {
 pub fn prime(s: &mut AppState, scenario: &str, project: &str) -> Result<(), ScenarioError> {
     let sc = fake::Scenario::load(&fake::scenarios_dir().join(scenario))?;
     s.services.project = Some(PathBuf::from(project));
+    s.inventory.cloud_cwd = crate::features::cloud_auth::cloud_cwd(s);
     start_inline(s, Arc::new(FakeChctl::new(sc, sink())));
     if let Some(d) = s.services.driver.as_deref_mut() {
         s.inventory.tick(0.0, d);
@@ -200,6 +215,7 @@ fn start_window(s: &mut AppState, handle: AppHandle<AppState>) {
         let chctl: Arc<dyn Chctl> = f.clone();
         let jobs = TokioDriver::new(rt.handle().clone(), chctl.clone(), wake.clone());
         s.services.jobs_driver = Some(Box::new(jobs));
+        s.services.chctl = Some(chctl.clone());
         s.services.driver = Some(Box::new(TokioDriver::new(rt.handle().clone(), chctl, wake)));
         s.services.fake = Some(f);
     } else {
@@ -215,7 +231,7 @@ fn start_window(s: &mut AppState, handle: AppHandle<AppState>) {
     start_watching(s);
 }
 
-fn wake(sv: &Services) -> Waker {
+pub(crate) fn wake(sv: &Services) -> Waker {
     sv.waker().unwrap_or_else(|| Arc::new(|| {}))
 }
 
@@ -262,8 +278,10 @@ fn land_locate(s: &mut AppState) -> bool {
     s.services.locating = None;
     match (found, &s.services.runtime) {
         (Ok(located), Some(rt)) => {
+            s.services.chctl_bin = Some(located.bin.clone());
             let runner: Arc<dyn Chctl> =
                 Arc::new(ChctlRunner::new(located, RunnerConfig::default(), sink()));
+            s.services.chctl = Some(runner.clone());
             let wake = wake(&s.services);
             let jobs = TokioDriver::new(rt.handle().clone(), runner.clone(), wake.clone());
             s.services.jobs_driver = Some(Box::new(jobs));

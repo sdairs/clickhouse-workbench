@@ -1,0 +1,8 @@
+API Key: 00000000-0000-4000-8000-000000000009
+API Secret: 
+{
+  "error": {
+    "code": "auth_required",
+    "message": "API request failed with status 401 Unauthorized: invalid API key or secret\n\nCredentials were not saved."
+  }
+}

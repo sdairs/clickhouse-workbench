@@ -17,6 +17,18 @@ pub type Scene = (&'static str, fn(&mut AppState));
 #[rustfmt::skip]
 pub static SCENES: &[Scene] = &[
     ("empty", |_| {}),
+    ("cloud-auth-api-key", crate::features::cloud_auth::scenes::api_key),
+    ("cloud-auth-checking", crate::features::cloud_auth::scenes::checking),
+    ("cloud-auth-env", crate::features::cloud_auth::scenes::env),
+    ("cloud-auth-key-dialog", crate::features::cloud_auth::scenes::key_dialog),
+    ("cloud-auth-key-dialog-error", crate::features::cloud_auth::scenes::key_dialog_error),
+    ("cloud-auth-login-required", crate::features::cloud_auth::scenes::login_required),
+    ("cloud-auth-oauth", crate::features::cloud_auth::scenes::oauth),
+    ("cloud-auth-oauth-dialog", crate::features::cloud_auth::scenes::oauth_dialog),
+    ("cloud-auth-offline", crate::features::cloud_auth::scenes::offline),
+    ("cloud-auth-popover", crate::features::cloud_auth::scenes::popover),
+    ("cloud-auth-rejected", crate::features::cloud_auth::scenes::rejected),
+    ("cloud-auth-signed-out", crate::features::cloud_auth::scenes::signed_out),
     ("env-tags-badges", crate::features::env_tags::scenes::badges),
     ("env-tags-basic", crate::features::env_tags::scenes::basic),
     ("env-tags-confirm-typed", crate::features::env_tags::scenes::confirm_typed),

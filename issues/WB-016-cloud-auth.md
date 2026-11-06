@@ -157,3 +157,17 @@ chctl's. The Operator needs to know before clicking "Stop" that their session is
   was rejected: chctl owns that format.
 - Mapping `auth status` depends on display strings (`"OAuth"`, `"read-only"`, `"yes"`). Candidate chctl gap:
   machine fields (`source`, `can_write`, `api_url`) in `auth status --json`, and a JSON event for the device code.
+
+## Log
+
+
+- 2026-11-06 — merged. Landed: `cloud_auth` models and parsers (`AuthStatus`, `Whoami`, `LoginReport`, device-prompt
+  and trailing-JSON parsing), status/login fixtures with fake identities, ten `cloud-auth-*` scenarios; the
+  `cloud_auth` feature: `cloud_cwd()` (active project else `<WB root>/home`), status checks on start / project switch /
+  login / logout / exit 4 / refresh / stale focus, toolbar chip and popover, signed-out section and banner, OAuth device
+  dialog, API-key login over a PTY driving `--interactive --json` (CHG-08 fallback; secret only after the prompt and an
+  echo settle, masked), sign-out with scope confirm, `write_ability()`, `AuthAware`/`aware_chctl()`, exit-4 handling
+  that pauses Cloud until a usable login, four actions, 12 scenes, Runtime and `--script` tests (the secret never
+  appears in the tree, log, fake calls or WB_HOME). No real login was run. `services.rs` gained `chctl`/`chctl_bin`,
+  `fake()`, `runtime_handle()`. Left: active project until WB-011; records drop until WB-008; WB-017–020 adopt
+  `aware_chctl()`; secret bytes handed to the PTY writer thread can't be zeroized.

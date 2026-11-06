@@ -1,0 +1,29 @@
+# WB-016: an API key the API rejects (status says rejected); Cloud commands exit 4.
+name = "cloud-auth-rejected"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--global", "--json"]
+stdout = "chctl/local-clickhouse-list.empty.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+stdout = "chctl/local-clickhouse-list.populated.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.rejected.json"
+
+# Every other Cloud command: no usable credentials (exit 4).
+[[rule]]
+argv = ["cloud", "**"]
+exit = 4
+stderr = "chctl/errors/auth-required.stderr"

@@ -1,0 +1,22 @@
+Login to ClickHouse Cloud:
+
+  Code: WBFX-7Q2K
+  URL:  https://auth.example.com/activate?user_code=WBFX-7Q2K
+
+Browser opened. Waiting for authentication...
+{
+  "saved": "/fixture/home/.clickhouse/tokens.json",
+  "identity": {
+    "actorType": "user",
+    "userId": "00000000-0000-4000-8000-000000000021",
+    "email": "analyst@example.com",
+    "name": "Ada Analyst",
+    "organizations": [
+      {
+        "organizationId": "00000000-0000-4000-8000-000000000001",
+        "organizationName": "Acme Example"
+      }
+    ]
+  },
+  "verification": "verified"
+}
