@@ -73,7 +73,7 @@ Size: **S** ≤ half a day of agent work, **M** ≤ a day, **L** more (split it 
 
 | ID | Title | Crate | Size | Depends on | Status |
 | --- | --- | --- | --- | --- | --- |
-| [WB-041-A](WB-041-terminal-core.md) | Terminal core crate: PTY, `VtBackend`, alacritty impl, input encoding | wb-term | M | 001 | todo |
+| [WB-041-A](WB-041-terminal-core.md) | Terminal core crate: PTY, `VtBackend`, alacritty impl, input encoding | wb-term | M | 001 | done |
 | [WB-041-B](WB-041-terminal-core.md) | Terminal view: memoized cell-grid renderer, selection, scrollback | wb-app | M | 003, 041-A | todo |
 | [WB-042](WB-042-terminal-dock.md) | Terminal dock: tabs, cwd, profiles, links | wb-term, wb-app | M | 041-B | todo |
 | [WB-043](WB-043-libghostty-spike.md) | Spike: libghostty-vt behind `VtBackend` (feature-gated) | wb-term | M | 041-A | todo |

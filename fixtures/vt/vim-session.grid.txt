@@ -1,0 +1,24 @@
+ 10
+ 11 SELECT type, count() AS n
+ 12 FROM events
+ 13 WHERE ts > now() - INTERVAL 1 DAY
+ 14 GROUP BY type
+ 15 ORDER BY n DESC;
+ 16
+ 17 -- added in the dock
+~
+~
+~
+events.sql [+]
+ 10
+ 11 SELECT type, count() AS n
+ 12 FROM events
+ 13 WHERE ts > now() - INTERVAL 1 DAY
+ 14 GROUP BY type
+ 15 ORDER BY n DESC;
+ 16
+ 17 -- added in the dock
+~
+~
+events.sql [+]
+:split

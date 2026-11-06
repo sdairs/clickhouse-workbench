@@ -1,0 +1,94 @@
+{
+  "cursor": {
+    "blinking": false,
+    "col": 23,
+    "row": 7,
+    "shape": "Block",
+    "visible": true
+  },
+  "default_bg": "#131312",
+  "default_fg": "#e5e5e4",
+  "display_offset": 0,
+  "events": [
+    {
+      "pty_write": "\\u{1b}[2;2R"
+    },
+    {
+      "pty_write": "\\u{1b}[3;1R"
+    },
+    {
+      "pty_write": "\\u{1b}[>0;2600;1c"
+    },
+    {
+      "pty_write": "\\u{1b}[?12;2$y"
+    }
+  ],
+  "history_len": 0,
+  "modes": {
+    "alt_screen": true,
+    "alternate_scroll": true,
+    "app_cursor": true,
+    "app_keypad": true,
+    "bracketed_paste": true,
+    "focus_events": true,
+    "kitty_flags": 0,
+    "mouse": "None",
+    "sgr_mouse": false
+  },
+  "runs": [
+    "r0 c0-3 fg=#af5f00 bg=#131312",
+    "r1 c0-9 fg=#af5f00 bg=#131312",
+    "r1 c11-14 fg=#c678dd bg=#131312",
+    "r1 c17-21 fg=#56c8d8 bg=#fdff9e",
+    "r1 c25-26 fg=#c678dd bg=#131312",
+    "r2 c0-3 fg=#af5f00 bg=#131312",
+    "r2 c4-7 fg=#c678dd bg=#131312",
+    "r3 c0-3 fg=#af5f00 bg=#131312",
+    "r3 c4-8 fg=#c678dd bg=#131312",
+    "r3 c32-32 fg=#f0605d bg=#131312",
+    "r4 c0-3 fg=#af5f00 bg=#131312",
+    "r4 c4-8 fg=#c678dd bg=#131312",
+    "r4 c10-11 fg=#c678dd bg=#131312",
+    "r4 c13-16 fg=#c678dd bg=#131312",
+    "r5 c0-3 fg=#af5f00 bg=#131312",
+    "r5 c4-8 fg=#c678dd bg=#131312",
+    "r5 c10-11 fg=#c678dd bg=#131312",
+    "r5 c15-18 fg=#c678dd bg=#131312",
+    "r6 c0-3 fg=#af5f00 bg=#131312",
+    "r7 c0-3 fg=#af5f00 bg=#131312",
+    "r7 c4-23 fg=#5c9eff bg=#131312",
+    "r8 c0-79 fg=#85b8ff bg=#131312",
+    "r9 c0-79 fg=#85b8ff bg=#131312",
+    "r10 c0-79 fg=#85b8ff bg=#131312",
+    "r11 c0-79 fg=#131312 bg=#e5e5e4 BOLD",
+    "r12 c0-3 fg=#af5f00 bg=#131312",
+    "r13 c0-9 fg=#af5f00 bg=#131312",
+    "r13 c11-14 fg=#c678dd bg=#131312",
+    "r13 c17-21 fg=#56c8d8 bg=#fdff9e",
+    "r13 c25-26 fg=#c678dd bg=#131312",
+    "r14 c0-3 fg=#af5f00 bg=#131312",
+    "r14 c4-7 fg=#c678dd bg=#131312",
+    "r15 c0-3 fg=#af5f00 bg=#131312",
+    "r15 c4-8 fg=#c678dd bg=#131312",
+    "r15 c32-32 fg=#f0605d bg=#131312",
+    "r16 c0-3 fg=#af5f00 bg=#131312",
+    "r16 c4-8 fg=#c678dd bg=#131312",
+    "r16 c10-11 fg=#c678dd bg=#131312",
+    "r16 c13-16 fg=#c678dd bg=#131312",
+    "r17 c0-3 fg=#af5f00 bg=#131312",
+    "r17 c4-8 fg=#c678dd bg=#131312",
+    "r17 c10-11 fg=#c678dd bg=#131312",
+    "r17 c15-18 fg=#c678dd bg=#131312",
+    "r18 c0-3 fg=#af5f00 bg=#131312",
+    "r19 c0-3 fg=#af5f00 bg=#131312",
+    "r19 c4-23 fg=#5c9eff bg=#131312",
+    "r20 c0-79 fg=#85b8ff bg=#131312",
+    "r21 c0-79 fg=#85b8ff bg=#131312",
+    "r22 c0-79 fg=#131312 bg=#e5e5e4"
+  ],
+  "size": [
+    80,
+    24
+  ],
+  "wrapped_rows": []
+}

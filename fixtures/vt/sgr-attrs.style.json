@@ -1,0 +1,45 @@
+{
+  "cursor": {
+    "blinking": false,
+    "col": 0,
+    "row": 2,
+    "shape": "Block",
+    "visible": true
+  },
+  "default_bg": "#131312",
+  "default_fg": "#e5e5e4",
+  "display_offset": 0,
+  "events": [],
+  "history_len": 0,
+  "modes": {
+    "alt_screen": false,
+    "alternate_scroll": true,
+    "app_cursor": false,
+    "app_keypad": false,
+    "bracketed_paste": false,
+    "focus_events": false,
+    "kitty_flags": 0,
+    "mouse": "None",
+    "sgr_mouse": false
+  },
+  "runs": [
+    "r0 c0-3 fg=#e5e5e4 bg=#131312 BOLD",
+    "r0 c5-7 fg=#989898 bg=#131312 DIM",
+    "r0 c9-14 fg=#e5e5e4 bg=#131312 ITALIC",
+    "r0 c16-20 fg=#e5e5e4 bg=#131312 UNDERLINE",
+    "r0 c22-27 fg=#e5e5e4 bg=#131312 DOUBLE_UNDERLINE",
+    "r0 c35-39 fg=#e5e5e4 bg=#131312 CURLY_UNDERLINE",
+    "r0 c41-46 fg=#e5e5e4 bg=#131312 UNDERLINE",
+    "r0 c48-53 fg=#e5e5e4 bg=#131312 UNDERLINE",
+    "r1 c0-5 fg=#e5e5e4 bg=#131312 STRIKE",
+    "r1 c7-12 fg=#e5e5e4 bg=#131312 HIDDEN",
+    "r1 c20-26 fg=#131312 bg=#e5e5e4",
+    "r1 c28-30 fg=#e5e5e4 bg=#131312 BOLD ITALIC UNDERLINE STRIKE",
+    "r1 c32-37 fg=#e5e5e4 bg=#131312 UNDERLINE"
+  ],
+  "size": [
+    80,
+    3
+  ],
+  "wrapped_rows": []
+}
