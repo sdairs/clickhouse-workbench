@@ -1,0 +1,107 @@
+[
+  {
+    "server_version": "handwritten",
+    "case": "connections-live",
+    "note": "Live: system.processes rows (column types as 26.9 prints them).",
+    "request": {
+      "sql_regex": "(?s)^/\\* chwb:connections \\*/ SELECT query_id, .*FROM system\\.processes"
+    },
+    "response": {
+      "status": 200,
+      "headers": [
+        [
+          "Content-Type",
+          "text/plain; charset=UTF-8"
+        ],
+        [
+          "X-ClickHouse-Query-Id",
+          "00000000-0000-4000-8000-000000000000"
+        ],
+        [
+          "X-ClickHouse-Format",
+          "JSONCompactEachRowWithNamesAndTypes"
+        ],
+        [
+          "X-ClickHouse-Timezone",
+          "UTC"
+        ]
+      ],
+      "chunks": [
+        {
+          "delay_ms": 0,
+          "body": "[\"query_id\", \"user\", \"client_name\", \"http_user_agent\", \"interface\", \"address\", \"client_hostname\", \"elapsed\", \"read_rows\", \"read_bytes\", \"memory_usage\", \"query_kind\", \"query\", \"is_cancelled\", \"current_database\", \"log_comment\"]\n[\"String\", \"String\", \"String\", \"String\", \"UInt8\", \"String\", \"String\", \"Float64\", \"UInt64\", \"UInt64\", \"Int64\", \"String\", \"String\", \"UInt8\", \"String\", \"String\"]\n[\"00000000-0000-4000-8000-00000000c001\", \"default\", \"\", \"clickhousectl/0.5.0 (agent=claude)\", 2, \"::ffff:127.0.0.1\", \"\", 12.4, 48000000, 1288490188, 429916160, \"Select\", \"SELECT toStartOfHour(ts) AS h, count()\\nFROM events\\nWHERE ts > now() - INTERVAL 7 DAY\\nGROUP BY h ORDER BY h\", 0, \"default\", \"\"]\n[\"00000000-0000-4000-8000-00000000c002\", \"svc_orders\", \"\", \"clickhouse-connect/0.8.11 (lv:py/3.12.4; mode:sync; os:linux)\", 2, \"::ffff:10.0.8.3\", \"\", 0.8, 120000, 9437184, 25165824, \"Insert\", \"INSERT INTO shop.orders (id, ts, amount) FORMAT RowBinary\", 0, \"default\", \"\"]\n[\"00000000-0000-4000-8000-00000000c003\", \"grafana_ro\", \"grafana-clickhouse-datasource\", \"\", 1, \"::ffff:10.0.9.12\", \"\", 0.3, 2400000, 39845888, 63963136, \"Select\", \"SELECT $__timeInterval(ts) AS t, count() FROM events_hourly WHERE $__timeFilter(ts) GROUP BY t\", 0, \"default\", \"\"]\n[\"00000000-0000-4000-8000-00000000c004\", \"default\", \"\", \"clickhousectl/0.5.0\", 2, \"::1\", \"\", 0.01, 0, 0, 2097152, \"Select\", \"/* chwb:connections */ SELECT query_id, user FROM system.processes\", 0, \"default\", \"chwb:connections\"]\n"
+        }
+      ]
+    }
+  },
+  {
+    "server_version": "handwritten",
+    "case": "connections-probe-1",
+    "note": "Whether system.query_log exists.",
+    "request": {
+      "sql_regex": "^/\\* chwb:connections \\*/ SELECT count\\(\\) FROM system\\.tables WHERE database = 'system' AND name = 'query_log'"
+    },
+    "response": {
+      "status": 200,
+      "headers": [
+        [
+          "Content-Type",
+          "text/plain; charset=UTF-8"
+        ],
+        [
+          "X-ClickHouse-Query-Id",
+          "00000000-0000-4000-8000-000000000000"
+        ],
+        [
+          "X-ClickHouse-Format",
+          "JSONCompactEachRowWithNamesAndTypes"
+        ],
+        [
+          "X-ClickHouse-Timezone",
+          "UTC"
+        ]
+      ],
+      "chunks": [
+        {
+          "delay_ms": 0,
+          "body": "[\"count()\"]\n[\"UInt64\"]\n[1]\n"
+        }
+      ]
+    }
+  },
+  {
+    "server_version": "handwritten",
+    "case": "connections-history",
+    "note": "Last N hours: the query_log aggregation.",
+    "request": {
+      "sql_regex": "(?s)^/\\* chwb:connections \\*/ SELECT user, .*FROM system\\.query_log"
+    },
+    "response": {
+      "status": 200,
+      "headers": [
+        [
+          "Content-Type",
+          "text/plain; charset=UTF-8"
+        ],
+        [
+          "X-ClickHouse-Query-Id",
+          "00000000-0000-4000-8000-000000000000"
+        ],
+        [
+          "X-ClickHouse-Format",
+          "JSONCompactEachRowWithNamesAndTypes"
+        ],
+        [
+          "X-ClickHouse-Timezone",
+          "UTC"
+        ]
+      ],
+      "chunks": [
+        {
+          "delay_ms": 0,
+          "body": "[\"user\", \"client_name\", \"http_user_agent\", \"interface\", \"address\", \"client_hostname\", \"queries\", \"errors\", \"read_bytes\", \"written_rows\", \"total_duration_ms\", \"first_seen\", \"last_seen\", \"query_kinds\", \"tables\"]\n[\"String\", \"String\", \"String\", \"UInt8\", \"String\", \"String\", \"UInt64\", \"UInt64\", \"UInt64\", \"UInt64\", \"UInt64\", \"DateTime\", \"DateTime\", \"Array(LowCardinality(String))\", \"Array(String)\"]\n[\"svc_orders\", \"\", \"clickhouse-connect/0.8.11 (lv:py/3.12.4; mode:sync; os:linux)\", 2, \"::ffff:10.0.8.3\", \"\", 31004, 2, 62277025792, 12400000, 372048, \"2026-11-05 12:10:00\", \"2026-11-06 12:04:51\", [\"Select\", \"Insert\"], [\"shop.orders\", \"shop.customers\", \"shop.refunds\"]]\n[\"svc_orders\", \"\", \"clickhouse-connect/0.8.11 (lv:py/3.12.4; mode:async; os:linux)\", 2, \"10.0.8.3\", \"\", 17206, 1, 32212254720, 4100000, 206472, \"2026-11-05 12:10:00\", \"2026-11-06 12:03:10\", [\"Insert\"], [\"shop.orders\"]]\n[\"grafana_ro\", \"grafana-clickhouse-datasource\", \"\", 1, \"::ffff:10.0.9.12\", \"\", 9877, 0, 1209462790553, 0, 118524, \"2026-11-05 12:10:00\", \"2026-11-06 12:04:40\", [\"Select\"], [\"analytics.events_hourly\"]]\n[\"default\", \"\", \"clickhousectl/0.5.0 (agent=claude)\", 2, \"::ffff:127.0.0.1\", \"\", 412, 7, 3650722201, 220000, 4944, \"2026-11-05 12:10:00\", \"2026-11-06 12:04:12\", [\"Select\", \"Create\", \"Insert\"], [\"analytics.events\", \"analytics.events_hourly\", \"system.tables\"]]\n[\"default\", \"\", \"clickhousectl/0.5.0 (agent=codex)\", 2, \"::1\", \"\", 96, 0, 859832320, 0, 1152, \"2026-11-05 12:10:00\", \"2026-11-06 11:58:02\", [\"Select\"], [\"analytics.events\"]]\n[\"default\", \"ClickHouse client\", \"\", 1, \"::1\", \"\", 58, 3, 146800640, 0, 696, \"2026-11-05 12:10:00\", \"2026-11-06 11:40:19\", [\"Select\"], [\"analytics.events\", \"system.parts\"]]\n[\"etl\", \"python-driver\", \"\", 1, \"::ffff:10.0.7.21\", \"\", 1204, 0, 9663676416, 88000000, 14448, \"2026-11-05 12:10:00\", \"2026-11-06 11:00:03\", [\"Insert\"], [\"raw.events_in\", \"analytics.events\", \"analytics.sessions\", \"analytics.users\", \"analytics.geo\", \"analytics.devices\"]]\n[\"bi\", \"\", \"metabase/v0.50.3 ClickHouse-JdbcDriver/0.6.3\", 2, \"::ffff:10.0.9.40\", \"\", 344, 12, 6442450944, 0, 4128, \"2026-11-05 12:10:00\", \"2026-11-06 09:12:44\", [\"Select\"], [\"analytics.events_hourly\", \"shop.orders\"]]\n[\"default\", \"\", \"curl/8.7.1\", 2, \"::1\", \"\", 12, 1, 1048576, 0, 144, \"2026-11-05 12:10:00\", \"2026-11-05 23:10:31\", [\"Select\"], [\"system.one\"]]\n"
+        }
+      ]
+    }
+  }
+]

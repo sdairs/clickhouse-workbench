@@ -1,0 +1,136 @@
+# Client classification rules for the Connections tab (WB-037), applied in order: the first rule
+# whose `any` has a matching condition (and whose `all` conditions all match) wins. Nothing
+# matching is `Unknown` with the raw client_name or user agent (first 60 characters).
+#
+# A condition: `field` (one name or a list: http_user_agent, client_name, interface, user,
+# log_comment, query), `op` (prefix, contains, token, equals) and `values` (a list, or a table of
+# value = label). `token` matches a `name/version` token anywhere in the string, ignoring case.
+# `product` may use {label} (the matched value's label) and {agent} (the `(agent=<id>)` of a
+# clickhousectl user agent). `agent = true` needs that id; `with_client_name = true` appends the
+# raw client_name in parentheses. Add rules from captured query_log rows (the live checklist).
+
+# 1. The app's own queries (hidden unless "Show workbench queries" is on).
+[[rule]]
+class = "Workbench"
+product = "ClickHouse Workbench"
+any = [
+  { field = "log_comment", op = "prefix", values = ["chwb:"] },
+  { field = "query", op = "prefix", values = ["/* chwb:"] },
+]
+
+# 2. An agent driving clickhousectl.
+[[rule]]
+class = "Agent"
+product = "{agent} via clickhousectl"
+agent = true
+any = [{ field = "http_user_agent", op = "prefix", values = ["clickhousectl/"] }]
+
+# 3. clickhousectl itself.
+[[rule]]
+class = "Cli"
+product = "clickhousectl"
+any = [{ field = "http_user_agent", op = "prefix", values = ["clickhousectl/"] }]
+
+# 4. Grafana's ClickHouse data source.
+[[rule]]
+class = "Bi"
+product = "Grafana"
+any = [
+  { field = ["http_user_agent", "client_name"], op = "token", values = [
+    "grafana",
+    "grafana-clickhouse-datasource",
+  ] },
+]
+
+# 5. Other BI tools, by their first token (before the driver's).
+[[rule]]
+class = "Bi"
+product = "{label}"
+any = [
+  { field = ["http_user_agent", "client_name"], op = "token", values = { metabase = "Metabase", superset = "Superset", tableau = "Tableau", looker = "Looker", redash = "Redash", hex = "Hex" } },
+]
+
+# 6. IDEs.
+[[rule]]
+class = "Ide"
+product = "{label}"
+any = [
+  { field = ["http_user_agent", "client_name"], op = "token", values = { DBeaver = "DBeaver", DataGrip = "DataGrip", JetBrains = "JetBrains" } },
+]
+
+# 7–12. Drivers.
+[[rule]]
+class = "Driver"
+product = "Python (clickhouse-connect)"
+any = [{ field = "http_user_agent", op = "prefix", values = ["clickhouse-connect/"] }]
+
+[[rule]]
+class = "Driver"
+product = "Python (clickhouse-driver)"
+any = [{ field = "client_name", op = "contains", values = ["python-driver"] }]
+
+[[rule]]
+class = "Driver"
+product = "Go"
+any = [{ field = ["client_name", "http_user_agent"], op = "token", values = ["clickhouse-go"] }]
+
+[[rule]]
+class = "Driver"
+product = "Java/JDBC"
+any = [
+  { field = "http_user_agent", op = "contains", values = [
+    "ClickHouse-JdbcDriver",
+    "clickhouse-java",
+    "ClickHouse-JavaClient",
+  ] },
+]
+
+[[rule]]
+class = "Driver"
+product = "Node.js"
+any = [{ field = "http_user_agent", op = "prefix", values = ["clickhouse-js/"] }]
+
+[[rule]]
+class = "Driver"
+product = "Rust"
+any = [{ field = "http_user_agent", op = "prefix", values = ["clickhouse-rs/"] }]
+
+# 13. clickhouse-client over the native protocol.
+[[rule]]
+class = "Cli"
+product = "clickhouse-client"
+any = [{ field = "client_name", op = "prefix", values = ["ClickHouse"] }]
+all = [{ field = "interface", op = "equals", values = ["1"] }]
+
+# 14. clickhouse-local.
+[[rule]]
+class = "Cli"
+product = "clickhouse-local"
+any = [{ field = "interface", op = "equals", values = ["6"] }]
+
+# 15. The Cloud SQL console.
+[[rule]]
+class = "Cloud"
+product = "SQL console"
+any = [{ field = "user", op = "prefix", values = ["sql-console:"] }]
+
+# 16. A browser: the Play UI or a web app.
+[[rule]]
+class = "Browser"
+product = "Browser (Play UI or a web app)"
+any = [{ field = "http_user_agent", op = "prefix", values = ["Mozilla/"] }]
+
+# 17. Scripts, by HTTP library.
+[[rule]]
+class = "Script"
+product = "{label}"
+any = [
+  { field = "http_user_agent", op = "prefix", values = { "curl/" = "curl", "Wget/" = "Wget", "python-requests/" = "python-requests", "python-httpx/" = "python-httpx", "Go-http-client/" = "Go net/http", "okhttp/" = "okhttp", "axios/" = "axios" } },
+]
+
+# 18. The MySQL and PostgreSQL wire protocols.
+[[rule]]
+class = "Wire"
+product = "{label} protocol"
+with_client_name = true
+any = [{ field = "interface", op = "equals", values = { "4" = "MySQL", "5" = "PostgreSQL" } }]

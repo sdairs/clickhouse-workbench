@@ -26,8 +26,10 @@ means hand-written `query_log` SQL in a terminal.
 ## Behaviour
 
 **Live** (refresh every 2 s while visible over `HttpDirect`; every 10 s over `ChctlQueryApi`; paused when hidden).
-Rows: user, client (classified), interface, address, elapsed, read rows/bytes, memory, query (first line,
-mono, expandable), replica (Cloud). The app's own queries start with the comment `/* chwb:connections */` (WB-024's
+Rows: user, client (classified), interface, address, elapsed, memory, query (first line,
+mono, expandable), replica (Cloud, in the interface column's place so the identity columns fit beside the
+inspector at 1280 px). Selecting a row expands it in the inspector: the full query, query id, replica and read
+rows/bytes (kept out of the table so the query's first line stays readable at 1280 px). The app's own queries start with the comment `/* chwb:connections */` (WB-024's
 `tag`, on every transport) and, where the transport takes settings (`Caps.settings`; `ChctlQueryApi` does not until
 CHG-07's `--setting`), also carry `log_comment = 'chwb:connections'`; both are hidden unless
 "Show workbench queries" is on.
@@ -42,8 +44,9 @@ kill statement below, then refreshes; the row shows "cancelling" until it leaves
 **Last N hours** (window 1 h / 6 h / 24 h / 7 d, default 24 h; runs on open, on window change and on ⟳, not on a
 timer): the aggregation below, one row per (user, client_name, http_user_agent, interface, address,
 client_hostname), classified and then merged by (user, class, product, address) for display, with the raw
-variants listed in the inspector. Columns: client, user, interface, address, queries, errors, read bytes, written
-rows, last seen, tables (first 5). Sorted by last seen; a search field filters. If `system.query_log` does not exist,
+variants listed in the inspector. Columns: client, user, interface, address, queries, errors, read bytes, last
+seen; written rows and tables (first 5) are in the inspector, so the identity columns stay readable beside it at
+1280 px. Sorted by last seen; a search field filters. If `system.query_log` does not exist,
 the half shows "query_log is off on this server" with the `<query_log>` config snippet and, for a local server,
 "Add it with a custom config: `clickhousectl local clickhouse configs`". Errors use the envelope (`message`,
 expandable `details`).
@@ -139,8 +142,8 @@ LIMIT 2000
 chctl (checked against 0.5.0 help; all read-only):
 `cloud clickpipe list <SERVICE_ID> --org-id <ORG> --json` (bare array; `name`, `state`, `source.<kind>`,
 `destination.database/table`), `cloud service query-endpoint get <SERVICE_ID> --org-id <ORG> --json`
-(`id`, `roles`, `openApiKeys`, `allowedOrigins`), `cloud query-api-endpoint list <SERVICE_ID> --org-id <ORG> --json`
-(items with `id`, `name`, `database`, `roles`, `allowedOrigins`, `url`, `ownerType`).
+(`id`, `roles`, `openApiKeys`, `allowedOrigins` — a comma-separated string), `cloud query-api-endpoint list <SERVICE_ID> --org-id <ORG> --json`
+(`{items[], pagination}` in 0.5.0, items with `id`, `name`, `database`, `roles`, `allowedOrigins`, `url`, `ownerType`).
 
 ```rust
 // wb-core/src/consumers.rs — persisted as ~/.clickhouse/workbench/consumers.toml
@@ -156,13 +159,13 @@ pub fn classify(row: &ClientRow, rules: &[Rule]) -> ClientClass;
 
 ```
  Connections · prod-eu        Live ● 2s                                   [Show workbench queries ☐]
- user     client                    iface  address      elapsed  read      mem     query
- default  ◆ claude via clickhousectl HTTP   10.0.4.17    12.4 s   1.2 GiB   410 MiB SELECT … FROM events …   ✕
+ user     client                    iface  address      elapsed  mem     query
+ default  ◆ claude via clickhousectl HTTP   10.0.4.17    12.4 s   410 MiB SELECT … FROM events …   ✕
  ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
  Last [24 h ▾]   ⟳                                                                 [Search clients]
- client                user          iface  address        queries  errors  read     last seen   tables
- 📌 orders-api (Python) svc_orders    HTTP   10.0.8.3        48 210       3  88 GiB   12:04:51    orders, …
- Grafana               grafana_ro    HTTP   10.0.9.12        9 877       0  1.1 TiB  12:04:40    events_hourly
+ client                user          iface  address        queries  errors  read     last seen
+ 📌 orders-api (Python) svc_orders    HTTP   10.0.8.3        48 210       3  88 GiB   12:04:51
+ Grafana               grafana_ro    HTTP   10.0.9.12        9 877       0  1.1 TiB  12:04:40
  ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
  ClickPipes → this service: kafka-events (Kafka → raw.events_in) ● Running · s3-logs (Object storage) ● Running
  Query API endpoints: 2 saved endpoints · service endpoint: roles sql_console_read_only, 1 key
@@ -170,7 +173,7 @@ pub fn classify(row: &ClientRow, rules: &[Rule]) -> ClientClass;
 
 Components: `rune_kit` `Table` (both halves), `Dialog` + `TextInput` (kill confirm, pin name), `Select` (window),
 `Badge`, `Switch`, `Toast`. Element keys: `connections/live`, `connections/live/row/<query_id>`,
-`connections/live/kill/<query_id>`, `connections/kill-dialog`, `connections/history`,
+`connections/live/kill/<query_id>`, the kill confirm (WB-022's shared `env_tags/confirm` dialog), `connections/history`,
 `connections/history/row/<group key>`, `connections/window`, `connections/pin/<group key>`, `connections/pipes`,
 `connections/endpoints`. Scenes: `connections-local`, `connections-cloud`, `connections-no-query-log`,
 `connections-kill-confirm`, `connections-kill-prod`, `connections-idle`, `connections-error`.
@@ -199,15 +202,18 @@ alerting, and the map rendering of consumers (WB-036).
 ## Files
 
 `workbench/crates/wb-app/src/features/connections/` (`mod.rs`, `sql.rs`, `classify.rs`, `clients.toml`, `view.rs`,
-`kill.rs`, `cloud.rs`, `scenes.rs`), `workbench/crates/wb-core/src/consumers.rs`, `workbench/fixtures/connections/`,
-chctl fixtures `fixtures/chctl/cloud-clickpipe-list.json`, `cloud-service-query-endpoint-get.json`,
-`cloud-query-api-endpoint-list.json`. Registration points: `features/mod.rs`, `actions.rs` (`connections.open`),
-`scenes.rs`, `wb-chctl/src/models/mod.rs` (query endpoint models).
+`kill.rs`, `cloud.rs`, `scenes.rs`, plus `rows.rs`, `pin.rs`, `fetch.rs`, `panels.rs`, `history_view.rs`, `tests.rs`), `workbench/crates/wb-core/src/consumers.rs`
+(and `FileKind::Consumers` in `persist/paths.rs`), `workbench/fixtures/connections/`, chctl fixtures
+`cloud-service-query-endpoint-get.json`, `cloud-query-api-endpoint-list.json` (`cloud-clickpipe-list.json` already
+existed from WB-034), `wb-chctl/src/models/query_endpoints.rs`, scenario `fixtures/scenarios/connections-cloud.toml`.
+Registration points: `features/mod.rs`, `state.rs`, `actions.rs` (`connections.open`), `scenes.rs`,
+`cloud_services/page.rs` (`PAGE_TABS`), `wb-chctl/src/models/mod.rs`, `wb-core/src/lib.rs`.
 
 ## Notes
 
 - Beyond its listed dependencies it uses WB-049's prod policy, the wake action (WB-019) and persistence (WB-007),
-  all earlier waves, so none blocks.
+  all earlier waves, so none blocks. Built before WB-019 and WB-049: the prod check is WB-022's `SafetyPolicy::is_prod`,
+  and the idle state's Wake button appears only once an action `cloud_lifecycle.wake` is registered.
 - `ConsumerStore` lives in wb-core so WB-036 can read it without importing a wb-app feature; it persists to
   `consumers.toml` (01-architecture's persistence table).
 - Verify on the live checklist: the exact `client_name` clickhouse-client sends, what ClickPipes and the Cloud SQL
