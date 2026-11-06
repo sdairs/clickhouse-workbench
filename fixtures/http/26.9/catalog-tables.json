@@ -1,0 +1,50 @@
+{
+  "server_version": "26.9.1.1312",
+  "case": "catalog-tables-analytics",
+  "note": "Every engine family in one database, with MV create queries.",
+  "request": {
+    "sql": "/* chwb:schema */ SELECT name, engine, engine_full, uuid, is_temporary, total_rows, total_bytes, comment, partition_key, sorting_key, primary_key, sampling_key, metadata_modification_time, if(engine = 'MaterializedView', create_table_query, '') AS create_table_query FROM system.tables WHERE database = {db:String} ORDER BY name",
+    "params": {
+      "param_db": "analytics"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "X-ClickHouse-Summary",
+        "{\"read_rows\":\"16\",\"read_bytes\":\"5689\",\"written_rows\":\"0\",\"written_bytes\":\"0\",\"total_rows_to_read\":\"0\",\"result_rows\":\"0\",\"result_bytes\":\"0\",\"elapsed_ns\":\"9844625\",\"memory_usage\":\"1229959\"}"
+      ],
+      [
+        "Content-Type",
+        "text/plain; charset=UTF-8"
+      ],
+      [
+        "Access-Control-Expose-Headers",
+        "X-ClickHouse-Query-Id,X-ClickHouse-Summary,X-ClickHouse-Server-Display-Name,X-ClickHouse-Format,X-ClickHouse-Timezone,X-ClickHouse-Exception-Code,X-ClickHouse-Exception-Tag"
+      ],
+      [
+        "X-ClickHouse-Query-Id",
+        "00000000-0000-4000-8000-000000002904"
+      ],
+      [
+        "X-ClickHouse-Format",
+        "JSONCompactEachRowWithNamesAndTypes"
+      ],
+      [
+        "X-ClickHouse-Timezone",
+        "UTC"
+      ],
+      [
+        "X-ClickHouse-Exception-Tag",
+        "wbfixturetagabcd"
+      ]
+    ],
+    "chunks": [
+      {
+        "delay_ms": 0,
+        "body": "[\"name\", \"engine\", \"engine_full\", \"uuid\", \"is_temporary\", \"total_rows\", \"total_bytes\", \"comment\", \"partition_key\", \"sorting_key\", \"primary_key\", \"sampling_key\", \"metadata_modification_time\", \"create_table_query\"]\n[\"String\", \"String\", \"String\", \"UUID\", \"UInt8\", \"Nullable(UInt64)\", \"Nullable(UInt64)\", \"String\", \"String\", \"String\", \"String\", \"String\", \"DateTime\", \"String\"]\n[\".inner_id.dffc7277-3d68-495f-8ab8-3441484c046a\", \"MergeTree\", \"MergeTree ORDER BY kind SETTINGS index_granularity = 8192\", \"80fc19e4-e9d7-45af-ba2c-8ed4f993933f\", 0, 4, 1396, \"\", \"\", \"kind\", \"kind\", \"\", \"2026-11-06 17:24:46\", \"\"]\n[\"dict_geo\", \"Dictionary\", \"\", \"33db34d8-c634-40b7-9213-253780ae7e39\", 0, null, null, \"\", \"\", \"\", \"\", \"\", \"2026-11-06 17:24:39\", \"\"]\n[\"events\", \"MergeTree\", \"MergeTree PARTITION BY toYYYYMM(ts) PRIMARY KEY (kind, user_id) ORDER BY (kind, user_id, ts) SAMPLE BY user_id SETTINGS index_granularity = 8192\", \"888960d8-e1a9-4602-a4c6-e19fd0af0c32\", 0, 70000, 415769, \"Raw product events\", \"toYYYYMM(ts)\", \"kind, user_id, ts\", \"kind, user_id\", \"user_id\", \"2026-11-06 17:24:46\", \"\"]\n[\"events_hourly\", \"SummingMergeTree\", \"SummingMergeTree ORDER BY (kind, h) SETTINGS index_granularity = 8192\", \"bad4d6c5-38ce-4204-ad75-fb496a089d93\", 0, 2836, 9983, \"\", \"\", \"kind, h\", \"kind, h\", \"\", \"2026-11-06 17:24:46\", \"\"]\n[\"geo\", \"MergeTree\", \"MergeTree ORDER BY id SETTINGS index_granularity = 8192\", \"19db8974-3dee-4851-a4ef-49c72c012e37\", 0, 2, 754, \"\", \"\", \"id\", \"id\", \"\", \"2026-11-06 17:24:39\", \"\"]\n[\"mv_events_hourly\", \"MaterializedView\", \"\", \"1602f693-3da4-45fe-a646-7a0c910915ba\", 0, null, null, \"\", \"\", \"\", \"\", \"\", \"2026-11-06 17:24:46\", \"CREATE MATERIALIZED VIEW analytics.mv_events_hourly TO analytics.events_hourly (`h` DateTime, `kind` LowCardinality(String), `n` UInt64) AS SELECT toStartOfHour(ts) AS h, kind, count() AS n FROM analytics.events GROUP BY h, kind\"]\n[\"mv_inner\", \"MaterializedView\", \"\", \"dffc7277-3d68-495f-8ab8-3441484c046a\", 0, 4, 1396, \"\", \"\", \"\", \"\", \"\", \"2026-11-06 17:24:46\", \"CREATE MATERIALIZED VIEW analytics.mv_inner (`kind` LowCardinality(String), `n` UInt64) ENGINE = MergeTree ORDER BY kind SETTINGS index_granularity = 8192 AS SELECT kind, count() AS n FROM analytics.events GROUP BY kind\"]\n[\"my table\", \"Memory\", \"Memory\", \"eb010a57-a465-4070-9c74-ceaa77d7212a\", 0, 0, 0, \"\", \"\", \"\", \"\", \"\", \"2026-11-06 17:24:39\", \"\"]\n[\"rmv_daily\", \"MaterializedView\", \"\", \"acc78450-1578-4cbb-800c-a07920d559cf\", 0, null, null, \"\", \"\", \"\", \"\", \"\", \"2026-11-06 17:24:46\", \"CREATE MATERIALIZED VIEW analytics.rmv_daily REFRESH EVERY 1 HOUR TO analytics.events_hourly (`h` DateTime, `kind` LowCardinality(String), `n` UInt64) DEFINER = default SQL SECURITY DEFINER AS SELECT toStartOfDay(ts) AS h, kind, count() AS n FROM analytics.events GROUP BY h, kind\"]\n[\"scratch\", \"Null\", \"`Null`\", \"1061022c-416d-4d7e-a421-1439ce1adc3d\", 0, 0, 0, \"\", \"\", \"\", \"\", \"\", \"2026-11-06 17:24:39\", \"\"]\n[\"sessions\", \"CollapsingMergeTree\", \"CollapsingMergeTree(sign) ORDER BY id SETTINGS index_granularity = 8192\", \"7e8fce6c-e8bb-4d29-a189-c8e5cc3489f2\", 0, 0, 0, \"\", \"\", \"id\", \"id\", \"\", \"2026-11-06 17:24:39\", \"\"]\n[\"tiny_log\", \"TinyLog\", \"TinyLog\", \"36b5f66a-6a45-401a-ac14-6dba522eda33\", 0, 0, 0, \"\", \"\", \"\", \"\", \"\", \"2026-11-06 17:24:39\", \"\"]\n[\"uniq_users\", \"AggregatingMergeTree\", \"AggregatingMergeTree ORDER BY d SETTINGS index_granularity = 8192\", \"7995f473-7376-410a-b849-fe7ce5b9f387\", 0, 0, 0, \"\", \"\", \"d\", \"d\", \"\", \"2026-11-06 17:24:39\", \"\"]\n[\"users\", \"ReplacingMergeTree\", \"ReplacingMergeTree(version) ORDER BY id SETTINGS index_granularity = 8192\", \"90e893ef-16f2-435f-8286-3a34a5992003\", 0, 1000, 12972, \"\", \"\", \"id\", \"id\", \"\", \"2026-11-06 17:24:39\", \"\"]\n[\"v_kinds\", \"View\", \"\", \"ae72f0a2-e086-4702-95a9-660a1d83e946\", 0, null, null, \"\", \"\", \"\", \"\", \"\", \"2026-11-06 17:24:46\", \"\"]\n[\"v_recent\", \"View\", \"\", \"b71fc1a9-113e-46ae-9f83-5e492c25afe7\", 0, null, null, \"\", \"\", \"\", \"\", \"\", \"2026-11-06 17:24:46\", \"\"]\n"
+      }
+    ]
+  }
+}

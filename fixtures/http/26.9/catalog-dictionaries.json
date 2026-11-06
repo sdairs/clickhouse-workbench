@@ -1,0 +1,50 @@
+{
+  "server_version": "26.9.1.1312",
+  "case": "catalog-dictionaries-analytics",
+  "note": "One loaded hashed dictionary.",
+  "request": {
+    "sql": "/* chwb:schema */ SELECT name, status, type, element_count, bytes_allocated, source, last_exception FROM system.dictionaries WHERE database = {db:String} ORDER BY name",
+    "params": {
+      "param_db": "analytics"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "X-ClickHouse-Summary",
+        "{\"read_rows\":\"1\",\"read_bytes\":\"348\",\"written_rows\":\"0\",\"written_bytes\":\"0\",\"total_rows_to_read\":\"0\",\"result_rows\":\"0\",\"result_bytes\":\"0\",\"elapsed_ns\":\"2115667\",\"memory_usage\":\"1188751\"}"
+      ],
+      [
+        "Content-Type",
+        "text/plain; charset=UTF-8"
+      ],
+      [
+        "Access-Control-Expose-Headers",
+        "X-ClickHouse-Query-Id,X-ClickHouse-Summary,X-ClickHouse-Server-Display-Name,X-ClickHouse-Format,X-ClickHouse-Timezone,X-ClickHouse-Exception-Code,X-ClickHouse-Exception-Tag"
+      ],
+      [
+        "X-ClickHouse-Query-Id",
+        "00000000-0000-4000-8000-000000002908"
+      ],
+      [
+        "X-ClickHouse-Format",
+        "JSONCompactEachRowWithNamesAndTypes"
+      ],
+      [
+        "X-ClickHouse-Timezone",
+        "UTC"
+      ],
+      [
+        "X-ClickHouse-Exception-Tag",
+        "wbfixturetagabcd"
+      ]
+    ],
+    "chunks": [
+      {
+        "delay_ms": 0,
+        "body": "[\"name\", \"status\", \"type\", \"element_count\", \"bytes_allocated\", \"source\", \"last_exception\"]\n[\"String\", \"Enum8('NOT_LOADED' = 0, 'LOADED' = 1, 'FAILED' = 2, 'LOADING' = 3, 'FAILED_AND_RELOADING' = 4, 'LOADED_AND_RELOADING' = 5, 'NOT_EXIST' = 6)\", \"String\", \"UInt64\", \"UInt64\", \"String\", \"String\"]\n[\"dict_geo\", \"LOADED\", \"Hashed\", 2, 22760, \"ClickHouse: analytics.geo\", \"\"]\n"
+      }
+    ]
+  }
+}

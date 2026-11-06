@@ -17,6 +17,7 @@ pub struct AppState {
     pub palette: crate::features::palette::PaletteState,
     pub projects: crate::features::projects::State,
     pub query: crate::features::query::QueryFeatureState,
+    pub schema: crate::features::schema::SchemaState,
     pub services: crate::services::Services,
     pub shell: crate::shell::ShellState,
     pub store: crate::persist::Persist,

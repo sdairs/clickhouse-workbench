@@ -1,0 +1,48 @@
+{
+  "server_version": "26.9.1.1312",
+  "case": "catalog-databases",
+  "note": "Every database, by name.",
+  "request": {
+    "sql": "/* chwb:schema */ SELECT name, engine, comment FROM system.databases ORDER BY name",
+    "params": {}
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "X-ClickHouse-Summary",
+        "{\"read_rows\":\"6\",\"read_bytes\":\"259\",\"written_rows\":\"0\",\"written_bytes\":\"0\",\"total_rows_to_read\":\"0\",\"result_rows\":\"0\",\"result_bytes\":\"0\",\"elapsed_ns\":\"6038083\",\"memory_usage\":\"1153119\"}"
+      ],
+      [
+        "Content-Type",
+        "text/plain; charset=UTF-8"
+      ],
+      [
+        "Access-Control-Expose-Headers",
+        "X-ClickHouse-Query-Id,X-ClickHouse-Summary,X-ClickHouse-Server-Display-Name,X-ClickHouse-Format,X-ClickHouse-Timezone,X-ClickHouse-Exception-Code,X-ClickHouse-Exception-Tag"
+      ],
+      [
+        "X-ClickHouse-Query-Id",
+        "00000000-0000-4000-8000-000000002901"
+      ],
+      [
+        "X-ClickHouse-Format",
+        "JSONCompactEachRowWithNamesAndTypes"
+      ],
+      [
+        "X-ClickHouse-Timezone",
+        "UTC"
+      ],
+      [
+        "X-ClickHouse-Exception-Tag",
+        "wbfixturetagabcd"
+      ]
+    ],
+    "chunks": [
+      {
+        "delay_ms": 0,
+        "body": "[\"name\", \"engine\", \"comment\"]\n[\"String\", \"String\", \"String\"]\n[\"INFORMATION_SCHEMA\", \"Memory\", \"\"]\n[\"analytics\", \"Atomic\", \"Product analytics\"]\n[\"default\", \"Atomic\", \"\"]\n[\"information_schema\", \"Memory\", \"\"]\n[\"logs\", \"Atomic\", \"\"]\n[\"system\", \"Atomic\", \"\"]\n"
+      }
+    ]
+  }
+}

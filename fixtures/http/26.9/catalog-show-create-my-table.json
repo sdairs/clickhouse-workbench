@@ -1,0 +1,48 @@
+{
+  "server_version": "26.9.1.1312",
+  "case": "catalog-show-create-my-table",
+  "note": "A quoted name.",
+  "request": {
+    "sql": "/* chwb:schema */ SHOW CREATE TABLE analytics.`my table`",
+    "params": {}
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "X-ClickHouse-Summary",
+        "{\"read_rows\":\"1\",\"read_bytes\":\"98\",\"written_rows\":\"0\",\"written_bytes\":\"0\",\"total_rows_to_read\":\"0\",\"result_rows\":\"0\",\"result_bytes\":\"0\",\"elapsed_ns\":\"173375\",\"memory_usage\":\"1055383\"}"
+      ],
+      [
+        "Content-Type",
+        "text/plain; charset=UTF-8"
+      ],
+      [
+        "Access-Control-Expose-Headers",
+        "X-ClickHouse-Query-Id,X-ClickHouse-Summary,X-ClickHouse-Server-Display-Name,X-ClickHouse-Format,X-ClickHouse-Timezone,X-ClickHouse-Exception-Code,X-ClickHouse-Exception-Tag"
+      ],
+      [
+        "X-ClickHouse-Query-Id",
+        "00000000-0000-4000-8000-000000002921"
+      ],
+      [
+        "X-ClickHouse-Format",
+        "JSONCompactEachRowWithNamesAndTypes"
+      ],
+      [
+        "X-ClickHouse-Timezone",
+        "UTC"
+      ],
+      [
+        "X-ClickHouse-Exception-Tag",
+        "wbfixturetagabcd"
+      ]
+    ],
+    "chunks": [
+      {
+        "delay_ms": 0,
+        "body": "[\"statement\"]\n[\"String\"]\n[\"CREATE TABLE analytics.`my table`\\n(\\n    `a.b` String,\\n    `select` UInt8\\n)\\nENGINE = Memory\"]\n"
+      }
+    ]
+  }
+}

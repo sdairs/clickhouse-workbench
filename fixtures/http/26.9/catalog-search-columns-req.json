@@ -1,0 +1,50 @@
+{
+  "server_version": "26.9.1.1312",
+  "case": "catalog-search-columns-req",
+  "note": "Column names containing 'req'.",
+  "request": {
+    "sql": "/* chwb:schema */ SELECT database, table, name, type FROM system.columns WHERE positionCaseInsensitive(name, {q:String}) > 0 ORDER BY database, table, name LIMIT 500",
+    "params": {
+      "param_q": "req"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "X-ClickHouse-Summary",
+        "{\"read_rows\":\"2808\",\"read_bytes\":\"261683\",\"written_rows\":\"0\",\"written_bytes\":\"0\",\"total_rows_to_read\":\"0\",\"result_rows\":\"0\",\"result_bytes\":\"0\",\"elapsed_ns\":\"3180792\",\"memory_usage\":\"1181151\"}"
+      ],
+      [
+        "Content-Type",
+        "text/plain; charset=UTF-8"
+      ],
+      [
+        "Access-Control-Expose-Headers",
+        "X-ClickHouse-Query-Id,X-ClickHouse-Summary,X-ClickHouse-Server-Display-Name,X-ClickHouse-Format,X-ClickHouse-Timezone,X-ClickHouse-Exception-Code,X-ClickHouse-Exception-Tag"
+      ],
+      [
+        "X-ClickHouse-Query-Id",
+        "00000000-0000-4000-8000-000000002915"
+      ],
+      [
+        "X-ClickHouse-Format",
+        "JSONCompactEachRowWithNamesAndTypes"
+      ],
+      [
+        "X-ClickHouse-Timezone",
+        "UTC"
+      ],
+      [
+        "X-ClickHouse-Exception-Tag",
+        "wbfixturetagabcd"
+      ]
+    ],
+    "chunks": [
+      {
+        "delay_ms": 0,
+        "body": "[\"database\", \"table\", \"name\", \"type\"]\n[\"String\", \"String\", \"String\", \"String\"]\n[\"system\", \"replication_queue\", \"required_quorum\", \"UInt32\"]\n[\"system\", \"scheduler\", \"canceled_requests\", \"Nullable(UInt64)\"]\n[\"system\", \"scheduler\", \"dequeued_requests\", \"Nullable(UInt64)\"]\n[\"system\", \"scheduler\", \"inflight_requests\", \"Nullable(Int64)\"]\n[\"system\", \"scheduler\", \"max_requests\", \"Nullable(Int64)\"]\n[\"system\", \"scheduler\", \"rejected_requests\", \"Nullable(UInt64)\"]\n[\"system\", \"user_query_log\", \"http_request_url\", \"String\"]\n"
+      }
+    ]
+  }
+}
