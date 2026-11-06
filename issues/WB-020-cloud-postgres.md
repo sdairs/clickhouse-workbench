@@ -202,3 +202,5 @@ Vision item 1 (Cloud organizations with their ClickHouse and Postgres services).
   Merge-time fix (orchestrator): WB-019 and WB-020 both added a "Replace saved password" flag to
   `widgets/secret_reveal.rs` (`replacing` vs `replace`); kept WB-019's field name with WB-020's `replacing()`
   builder and `with_copy` extra secret.
+- 2026-11-06 — merge-time fix (orchestrator): the union merge sorted `actions.rs` by path; moved the five
+  `cloud.pg.*` actions into id order (before `cloud.reset-password`) so the sorted-ids test passes.
