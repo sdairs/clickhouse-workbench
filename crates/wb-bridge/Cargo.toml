@@ -4,9 +4,23 @@ version = "0.0.1"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+description = "ClickHouse Workbench's context bridge: MCP over a unix socket, and the wb-bridge-stdio shim."
+
+[[bin]]
+name = "wb-bridge-stdio"
+path = "src/bin/wb-bridge-stdio.rs"
 
 [dependencies]
+async-trait = "0.1.92"
+getrandom = "0.3.4"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 wb-core.workspace = true
+
+[dev-dependencies]
+tempfile = "3.27.0"
+tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "time"] }
 
 [lints]
 workspace = true

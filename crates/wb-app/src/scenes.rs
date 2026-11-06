@@ -17,6 +17,13 @@ pub type Scene = (&'static str, fn(&mut AppState));
 #[rustfmt::skip]
 pub static SCENES: &[Scene] = &[
     ("empty", |_| {}),
+    ("bridge-action-toast", crate::features::bridge::scenes::action_toast),
+    ("bridge-diff", crate::features::bridge::scenes::diff),
+    ("bridge-settings-conflict", crate::features::bridge::scenes::conflict),
+    ("bridge-settings-empty", crate::features::bridge::scenes::empty),
+    ("bridge-settings-error", crate::features::bridge::scenes::error),
+    ("bridge-settings-listening", crate::features::bridge::scenes::listening),
+    ("bridge-settings-starting", crate::features::bridge::scenes::starting),
     ("cloud-auth-api-key", crate::features::cloud_auth::scenes::api_key),
     ("cloud-auth-checking", crate::features::cloud_auth::scenes::checking),
     ("cloud-auth-env", crate::features::cloud_auth::scenes::env),

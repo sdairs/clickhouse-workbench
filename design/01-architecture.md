@@ -236,7 +236,7 @@ ecosystem (`keyring-core` plus the platform store), under `password/<TargetId ke
 
 A local MCP server over a unix socket (`~/.clickhouse/workbench/bridge.sock`, mode 0600) that agent harnesses
 started from the embedded terminal get in their MCP config. Harnesses launch MCP servers as stdio subprocesses, so the
-config points at `chwb mcp`, a small shim that connects to the socket with a per-session token. `wb-bridge` depends
+config points at `wb-bridge-stdio` (a `[[bin]]` of `wb-bridge`, shipped next to `chwb`), a small shim that connects to the socket with a per-session token. `wb-bridge` depends
 only on `wb-core`; schema, lineage and results come through a `ContextProvider` trait that `wb-app` implements. Read tools return the context snapshot (selected
 target, open tab SQL, last result summary, schema of the selected target, lineage summary, recent activity).
 Action tools ask the app to do UI things (open a query tab with SQL, focus a target, show the lineage graph,

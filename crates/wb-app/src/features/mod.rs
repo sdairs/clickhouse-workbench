@@ -11,6 +11,7 @@
 
 use crate::feature::Feature;
 
+pub mod bridge;
 pub mod cloud_auth;
 pub mod cloud_services;
 pub mod commandlog;
@@ -29,6 +30,7 @@ pub mod versions;
 
 #[rustfmt::skip]
 pub static FEATURES: &[&Feature] = &[
+    &bridge::FEATURE,
     &cloud_auth::FEATURE,
     &cloud_services::FEATURE,
     &commandlog::FEATURE,

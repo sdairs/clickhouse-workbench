@@ -44,13 +44,13 @@ hello and then copies stdin→socket and socket→stdout byte for byte. If the a
 MCP server. Shipped next to the app binary (`Contents/MacOS/wb-bridge-stdio`, WB-050); in dev, `target/<profile>/`.
 
 **MCP server.** Implements `initialize` (protocol version negotiation: offer the newest the SDK supports, accept
-`2025-06-18`, `2025-03-26`, `2024-11-05`), `tools/list`, `tools/call`, `ping`; capabilities `{ "tools": {} }`;
+`2025-11-25` (newest), `2025-06-18`, `2025-03-26`, `2024-11-05`), `tools/list`, `tools/call`, `ping`; capabilities `{ "tools": {} }`;
 `serverInfo { name: "clickhouse-workbench", version }`; `instructions`: three sentences saying these tools read the
 workbench's view and drive its UI, that infrastructure changes are made with `clickhousectl` (whose commands the
 tools quote), and that results are summaries. Use the `rmcp` crate if it can serve over an arbitrary
 `AsyncRead + AsyncWrite` pair at the pinned version; otherwise a hand-written ~300-line JSON-RPC loop (tools only).
 Every tool returns `structuredContent` (the JSON below) and the same JSON as one `text` content block; responses
-are capped at 64 KiB (lists truncate and set `"truncated": true`). Tool errors are `isError: true` results with
+are capped at 64 KiB (long strings such as SQL and lists truncate and set `"truncated": true`). Tool errors are `isError: true` results with
 `{"code": "...", "message": "..."}`; codes: `not_found`, `target_unreachable`, `target_idle` (never wakes a Cloud
 service), `not_available` (feature not built yet), `denied` (policy), `invalid_argument`, `rate_limited`.
 
@@ -86,7 +86,9 @@ is unambiguous, and say which key they resolved it to.
 ```rust
 pub struct BridgeServer; impl BridgeServer {
     pub async fn start(path: PathBuf, snap: watch::Receiver<Arc<ContextSnapshot>>, provider: Arc<dyn ContextProvider>,
-                       actions: mpsc::Sender<(SessionId, BridgeAction)>, sessions: SessionTokens) -> io::Result<Self>; }
+                       actions: mpsc::Sender<ActionRequest>, sessions: SessionTokens) -> Result<Self, StartError>; }
+/* ActionRequest { session, label, action: BridgeAction, reply: oneshot::Sender<Result<ActionReply, ToolError>> }:
+   action tools answer `{ "tab": id }`, which only the UI thread knows. StartError::Owned = another instance. */
 pub struct SessionTokens; impl SessionTokens { pub fn mint(&self, s: SessionId) -> Token; pub fn revoke(&self, s: SessionId); }
 pub struct ContextSnapshot { pub app_version: String, pub project: Option<PathBuf>, pub active_target: Option<TargetSummary>,
     pub selection: Selection /* Target | Table{target,db,table} | GraphNode | ActivityEvent | None */,
@@ -127,7 +129,7 @@ Tools (input schemas; all `"additionalProperties": false`):
 
 Settings section (key `bridge/settings`): status (`bridge/status`: listening / owned by another instance / error),
 socket path, connected sessions (`bridge/session/<id>`) with last call time and call count. Session inspector
-toggle `bridge/prod-rows/<session-id>`. Toasts for actions (`bridge/toast`). Scenes: `bridge-settings-listening`,
+toggle `bridge/prod-rows/<session-id>`. Toasts for actions (`toast/bridge-<n>`, toast keys never hold `/`). Scenes: `bridge-settings-listening`,
 `bridge-settings-conflict`, `bridge-action-toast`.
 
 ## Acceptance criteria
