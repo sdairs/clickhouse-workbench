@@ -15,27 +15,14 @@ pub fn view(s: &AppState, vcx: &mut ViewCtx<'_>, fs: &[&'static Feature]) -> El 
         .iter()
         .filter_map(|f| f.inspector)
         .find_map(|inspect| inspect(s, sel, vcx));
-    let heading = text("INSPECTOR")
-        .font(k.ty.text_xsmall_medium)
-        .color(k.c.text_muted);
     let content = match found {
-        None => col()
-            .key("shell/inspector/empty")
-            .w_full()
-            .grow(1.0)
-            .center()
-            .gap(4.0)
-            .px(16.0)
-            .child(
-                text("Nothing selected")
-                    .font(k.ty.ui_medium)
-                    .color(k.c.text_muted),
-            )
-            .child(
-                text("Select something to see its details.")
-                    .font(k.ty.small)
-                    .color(k.c.text_faint),
-            ),
+        None => super::empty_state(
+            k,
+            "shell/inspector/empty",
+            "Nothing selected",
+            super::empty_detail(k, "Select something to see its details."),
+        )
+        .pb(super::MAIN_FRAME_INSET),
         Some(ins) => filled(ins, vcx),
     };
     col()
@@ -43,9 +30,7 @@ pub fn view(s: &AppState, vcx: &mut ViewCtx<'_>, fs: &[&'static Feature]) -> El 
         .w_full()
         .h_full()
         .min_h(0.0)
-        .pt(12.0)
-        .gap(12.0)
-        .child(heading.px(16.0))
+        .child(super::pane_header(k, "shell/inspector/header", "Inspector"))
         .child(content)
 }
 
@@ -57,18 +42,21 @@ fn filled(ins: Inspector, vcx: &ViewCtx<'_>) -> El {
         let line = row()
             .w_full()
             .gap(6.0)
-            .items_start()
+            .center_y()
             .padding(8.0)
             .radius(6.0)
             .fill(k.c.layer_01)
             .border(1.0, k.c.border_muted)
             .child(
+                // One line, cut at the end (the program and subcommand lead, so they stay
+                // readable); the tooltip and the copy button carry the whole command.
                 text(format!("$ {cmd}"))
                     .font(k.ty.mono)
                     .color(k.c.text_base)
                     .selectable(true)
                     .selection_color(k.selection())
-                    .wrap()
+                    .truncate()
+                    .help_when_truncated(cmd.clone())
                     .grow(1.0)
                     .shrink(),
             )
@@ -88,6 +76,7 @@ fn filled(ins: Inspector, vcx: &ViewCtx<'_>) -> El {
         .key("shell/inspector/body")
         .w_full()
         .px(16.0)
+        .pt(4.0)
         .pb(16.0)
         .gap(14.0)
         .child(

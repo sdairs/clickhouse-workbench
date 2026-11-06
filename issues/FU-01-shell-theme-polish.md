@@ -42,4 +42,16 @@ Nits (do them if cheap):
 
 ## Files
 
-`wb-app/src/scenes/theme_gallery.rs`, `wb-app/src/shell/{mod,inspector,dock,toolbar}.rs`, demo inspector data.
+`wb-app/src/scenes/theme_gallery.rs`, `wb-app/src/shell/{mod,inspector,dock,toolbar,tabs}.rs` (`tabs.rs` holds the main
+pane's empty state), demo inspector data (`features/demo/mod.rs`, and its copy assertion in `shell/tests.rs`).
+
+## Log
+
+
+- 2026-11-06 — merged. Fixes 1–4 done: theme-gallery box sample is a joined table; its command is
+  `local clickhouse list --json`; one shared empty-state component, all three centred below a 36 pt header band (titles
+  at the same y in `--tree`); dock ⌃\` chips sized like Keybind's. Nits: 5 done (demo inspector rows and commands
+  agree: Cloud targets use `cloud service list/get`, local-dev offers `stop`); 6 done (one-line command cards cut with
+  "…" and a tooltip, copy copies all); 7 not changed — the sidebar toggle sits in the traffic-light inset, where
+  rune-kit's SplitView docs put it; 8 done (uppercase pane headers INVENTORY / INSPECTOR). Before/after snaps
+  reviewed. Left: no automated test pins the equal empty-state heights.

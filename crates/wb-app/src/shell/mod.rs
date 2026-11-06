@@ -17,7 +17,7 @@ pub mod state;
 mod tabs;
 mod toolbar;
 
-use rune::{Cx, El, Tx, col, text};
+use rune::{Align, Cx, El, TextCase, Tx, col, row, text};
 use rune_kit::shell::{PaneMotion, SplitView};
 use rune_kit::{Sidebar, SidebarSection};
 
@@ -122,35 +122,86 @@ fn sidebar(s: &AppState, vcx: &mut ViewCtx<'_>, fs: &[&'static Feature]) -> El {
         .flat_map(|(_, _, build)| build(s, vcx))
         .collect();
     let content = if sections.is_empty() {
-        col()
-            .key("shell/sidebar/empty")
-            .w_full()
-            .h_full()
-            .padding(16.0)
-            .gap(4.0)
-            .center()
-            .child(
-                text("Nothing here yet")
-                    .font(k.ty.ui_medium)
-                    .color(k.c.text_muted),
-            )
-            .child(
-                text("Servers, services and agents appear here.")
-                    .font(k.ty.small)
-                    .color(k.c.text_faint),
-            )
+        empty_state(
+            k,
+            "shell/sidebar/empty",
+            "Nothing here yet",
+            empty_detail(k, "Targets and agents appear here."),
+        )
+        .pb(MAIN_FRAME_INSET)
     } else {
-        sections
-            .into_iter()
-            .fold(Sidebar::new().label("Inventory"), Sidebar::section)
-            .build(k)
+        col().w_full().grow(1.0).min_h(0.0).child(
+            sections
+                .into_iter()
+                .fold(Sidebar::new().label("Inventory"), Sidebar::section)
+                .build(k),
+        )
     };
     col()
         .key("shell/sidebar")
         .w_full()
         .h_full()
         .min_h(0.0)
+        .child(pane_header(k, "shell/sidebar/header", "Inventory"))
         .child(content)
+}
+
+/// The band above a pane's body: the sidebar's and inspector's titles, and the main pane's
+/// tab strip, are all this tall, so the panes' bodies (and their empty states) start level.
+pub const PANE_HEADER_H: f32 = 36.0;
+
+/// `SplitView`'s default `frame_inset`: the main card stops this far above the dock while the
+/// side panes run down to it, so a side pane's empty state lifts by it to centre level with
+/// the main pane's.
+pub const MAIN_FRAME_INSET: f32 = 8.0;
+
+/// A side pane's title, in one style for the sidebar and inspector (02-ux: "INVENTORY",
+/// "INSPECTOR"): uppercase, extra-small medium, muted, 16 pt in, [`PANE_HEADER_H`] tall.
+fn pane_header(k: &rune_kit::Kit, key: &'static str, title: &str) -> El {
+    row()
+        .key(key)
+        .role("heading")
+        .label(title.to_owned())
+        .w_full()
+        .h(PANE_HEADER_H)
+        .px(16.0)
+        .center_y()
+        .child(
+            text(title.to_owned())
+                .text_case(TextCase::Uppercase)
+                .font(k.ty.text_xsmall_medium)
+                .color(k.c.text_muted)
+                .a11y_hidden(),
+        )
+}
+
+/// The shell's one empty state (sidebar, main pane, inspector): a strong title over a muted
+/// detail line, centred in the pane body below its header band, so every pane's empty state
+/// sits at the same height.
+pub fn empty_state(k: &rune_kit::Kit, key: &'static str, title: &str, detail: El) -> El {
+    col()
+        .key(key)
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .px(16.0)
+        .center()
+        .gap(8.0)
+        .child(
+            text(title.to_owned())
+                .font(k.ty.body_medium)
+                .color(k.c.text_strong),
+        )
+        .child(detail)
+}
+
+/// [`empty_state`]'s detail line as plain text.
+pub fn empty_detail(k: &rune_kit::Kit, line: &str) -> El {
+    text(line.to_owned())
+        .font(k.ty.ui)
+        .color(k.c.text_muted)
+        .wrap()
+        .align(Align::Center)
 }
 
 /// A built `SidebarRow` with the theme's selected-row look (the theme gallery's selection):

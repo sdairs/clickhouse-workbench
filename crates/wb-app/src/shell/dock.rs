@@ -1,8 +1,9 @@
 //! The bottom dock (app-built: rune-kit has none): a tab row of every feature's `DockSpec`
 //! items, the active item's view, and a grip on its top edge. Closed, only the row shows.
 
+use rune::TextStyle;
 use rune::{Cursor, Cx, El, Phase, col, el, row, text};
-use rune_kit::{ControlSize, IconButton, IconButtonVariant, Keybind};
+use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit};
 
 use super::state::{DOCK_HEIGHT, DOCK_MAX_FRACTION, DOCK_MIN};
 use crate::feature::{DockItem, DockSpec, Feature, ViewCtx};
@@ -118,7 +119,7 @@ pub fn view(
         .center_y()
         .child(tabs)
         .child(el().grow(1.0))
-        .child(Keybind::new(&["⌃", "`"]).build(k))
+        .child(dock_keybind(k))
         .child(toggle);
 
     let content = match items
@@ -199,4 +200,41 @@ pub fn view(
         root = root.child(grip);
     }
     root
+}
+
+/// The ⌃\` chips. rune-kit's `Keybind` draws every cap at 11 pt, where Inter's ⌃ is a small
+/// caret and its backtick a speck beside the ⌘K chips; these are the same 14 pt caps with the
+/// two glyphs drawn larger (the backtick in the mono face, whose grave is a real tick), so
+/// they read at the ⌘K chips' size.
+fn dock_keybind(k: &Kit) -> El {
+    let cap = |i: usize, glyph: &'static str, font: TextStyle, dy: f32| {
+        row()
+            .key(format!("key{i}"))
+            .min_w(14.0)
+            .h(14.0)
+            .px(4.0)
+            .center()
+            .radius(2.0)
+            .fill(k.c.layer_03)
+            .child(text(glyph).font(font).color(k.c.text_muted).offset(0.0, dy))
+            .a11y_hidden()
+    };
+    let ctrl = TextStyle {
+        size: 14.0,
+        line_height: 11.0,
+        ..k.ty.small_medium
+    };
+    let tick = TextStyle {
+        size: 24.0,
+        line_height: 11.0,
+        ..k.ty.mono
+    };
+    row()
+        .key("shell/dock/keybind")
+        .role("group")
+        .label("⌃ `")
+        .gap(2.0)
+        .center_y()
+        .child(cap(0, "⌃", ctrl, 1.5))
+        .child(cap(1, "`", tick, 6.0))
 }

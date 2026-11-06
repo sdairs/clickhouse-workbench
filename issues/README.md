@@ -101,7 +101,7 @@ Small fixes from the post-wave snapshot reviews, built in the next wave like any
 
 | ID | Title | Crate | Size | Depends on | Status |
 | --- | --- | --- | --- | --- | --- |
-| [FU-01](FU-01-shell-theme-polish.md) | Shell and theme-gallery polish (review of waves 1–2) | wb-app | S | 002, 003 | todo |
+| [FU-01](FU-01-shell-theme-polish.md) | Shell and theme-gallery polish (review of waves 1–2) | wb-app | S | 002, 003 | done |
 | [FU-02](FU-02-wave3-integration-seams.md) | Wire the wave-3 seams together (jobs/env-tags persistence, palette actions, waker, cancel) | wb-core, wb-app, wb-chctl | S | 006, 007, 009, 010, 022 | done |
 
 ## clickhousectl gaps
