@@ -24,7 +24,8 @@ It is the first screen a new user sees, so its empty states are the onboarding.
 
 ## Behaviour
 
-- **Tab**: kind `Fleet`, the first tab on a fresh workspace, reopened by `fleet.open` (⇧⌘H) if closed. It reads
+- **Tab**: kind `Fleet`, the main pane's home: with no tab open (a fresh workspace) the shell's empty pane shows it
+  (`shell/tabs.rs`'s `HOME` seam), and `fleet.open` (⇧⌘H) opens it as a singleton tab. It reads
   `InventoryStore`, `JobRunner`, WB-016's auth state and the activity provider; it starts no chctl calls except
   "Refresh all", which asks WB-006's scheduler to refresh every source now.
 - **Filters** (persisted in `workspace.json`): Location (All, Local, Cloud, Remote), Environment (Any, prod,
@@ -52,9 +53,9 @@ It is the first screen a new user sees, so its empty states are the onboarding.
 | 6 | warning | a prod-tagged target with `Status::Stopped` (idle does not count) | "<name> (prod) is stopped" | select target |
 | 7 | warning | a project with local Postgres targets and a `docker_unavailable` list error | "Docker isn't running (Postgres in <project>)" | Retry |
 | 8 | warning | a refresh source failing for more than 2 min | "Couldn't refresh <section> for <age>" | Retry |
-| 9 | warning | a prod-tagged Cloud service whose `ipAccessList` contains `0.0.0.0/0` | "<name> (prod) accepts connections from any IP" | open Overview |
+| 9 | warning | a prod-tagged Cloud service whose `ipAccessList` contains `0.0.0.0/0` (from the `service get` an open Service page holds: the inventory keeps no access list) | "<name> (prod) accepts connections from any IP" | open Overview |
 | 10 | info | one or more jobs running | "<n> job(s) running" | open the Jobs dock |
-| 11 | info | targets with a prod suggestion (WB-022) and no tag | "<n> target(s) look like prod but are untagged" | show them (sets the filter) |
+| 11 | info | targets with a prod suggestion (WB-022) and no tag | "<n> target(s) look like prod but are untagged" | show them (sets the Environment filter to "prod? (untagged)") |
 
   Items 5, 8 and 11 can be dismissed (×); a dismissal holds until the condition clears and comes back. Unknown
   status (not refreshed, auth needed) is never an attention item by itself (item 4 covers auth). Show 5 items, then
@@ -108,7 +109,7 @@ pub fn summarize(r: &CommandRecord) -> String;
   `fleet/attention/<item-key>/dismiss`, `fleet/attention/more`, `fleet/activity`, `fleet/activity/<i>`,
   `fleet/empty` (`<target-key>` = WB-006's `TargetId::key()`).
 - Scenes: `fleet-first-run`, `fleet-populated`, `fleet-attention`, `fleet-signed-out`, `fleet-filtered-none`,
-  `fleet-loading`. Plus `fleet-populated` at 1100×700 and 1600×1000 to check wrapping.
+  `fleet-loading`, `fleet-stale`. Plus `fleet-populated` at 1100×700 and 1600×1000 to check wrapping.
 
 ## Acceptance criteria
 
@@ -116,10 +117,10 @@ pub fn summarize(r: &CommandRecord) -> String;
       filters, treats idle prod as not attention, and honours dismissals until the condition clears — unit test
       per row plus an ordering test.
 - [ ] `summarize` covers every listed command and falls back to the argv — unit tests over fixture records.
-- [ ] Scenario `fleet-mixed`: cards for `/fixture/acme`, "Cloud · Acme Inc" and "Remote · k8s-onprem" in that
+- [ ] Scenario `fleet-mixed`: cards for `/fixture/acme`, "Cloud · Acme Example" and "Remote · k8s-onprem" in that
       order with the fixtures' rows — `--tree` assertions on `fleet/card/<id>/row/<key>`.
-- [ ] Scenario `fleet-attention`: the strip shows the failed service, the unreachable remote, "prod-eu (prod) is
-      stopped" and the failed job in that order; dismissing the job item hides it — `rune::Runtime` test.
+- [ ] Scenario `fleet-attention`: the strip shows the failed service, the unreachable remote, the failed job and
+      "prod-eu (prod) is stopped" in that order (critical before warning, oldest first); dismissing the job item hides it — `rune::Runtime` test.
 - [ ] Without WB-046 the activity list shows only mutating command-log records, newest first — `rune::Runtime`
       test with a pre-filled command log.
 - [ ] First-run scene shows the three entry points with their commands; the project empty state's button opens
@@ -136,11 +137,13 @@ pub fn summarize(r: &CommandRecord) -> String;
 
 ## Files
 
-- `workbench/crates/wb-app/src/features/fleet/` (new): `mod.rs`, `cards.rs`, `attention.rs`, `activity.rs`,
-  `summarize.rs`, `empty.rs`, `filters.rs`, `scenes.rs`.
+- `workbench/crates/wb-app/src/features/fleet/` (new): `mod.rs`, `cards.rs`, `rows.rs`, `attention.rs`, `activity.rs`,
+  `summarize.rs`, `empty.rs`, `filters.rs`, `scenes.rs`, `tests.rs`, `tests_runtime.rs`; `workbench/crates/wb-app/tests/fleet.rs` (`--tree`).
 - Scenarios (new): `workbench/fixtures/scenarios/fleet-mixed.toml`, `fleet-attention.toml`, `fleet-first-run.toml`
-  (they reuse WB-012/WB-015/WB-017/WB-020/WB-021 fixtures).
-- Registration lines: `features/mod.rs`, `actions.rs`, `scenes.rs` (the tab is a `TabSpec { kind: "fleet",
+  (they reuse WB-012/WB-015/WB-017/WB-020/WB-021 fixtures); `fixtures/chctl/cloud-service-list.fleet-attention.json`;
+  `fixtures/fleet/activity.jsonl` (command-log records for `summarize` and the activity list).
+- Registration lines: `features/mod.rs`, `state.rs`, `actions.rs`, `scenes.rs`, `persist.rs` (filters restore/save),
+  and the one-line `HOME` seam in `shell/tabs.rs` replacing the "Nothing open" placeholder (the tab is a `TabSpec { kind: "fleet",
   singleton: true, .. }` in this feature).
 
 ## Notes

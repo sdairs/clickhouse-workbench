@@ -1,0 +1,222 @@
+//! Recent activity: the last [`SHOWN`] lifecycle actions, newest first, from a
+//! [`RecentActivity`] provider. Until WB-046 registers its `ActivityStore` provider ([`provider`],
+//! one line), the fallback reads WB-008's command log: only records whose invocation was
+//! `mutating`, rendered "12:04 · Workbench · started test in ~/acme" with ✕ and the exit code
+//! for failures. Clicking an entry opens that record in the Command log dock.
+//!
+//! `poll` lands the command log into `State::activity` only when its generation moves.
+
+use std::time::Duration;
+
+use rune::{El, Tx, col, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize};
+use wb_chctl::{CommandRecord, Outcome};
+use wb_core::command_log::utc_hms;
+use wb_core::projects::abbreviate_home;
+
+use crate::feature::ViewCtx;
+use crate::state::AppState;
+use crate::theme::{self, StatusHue};
+
+/// Entries shown.
+pub const SHOWN: usize = 8;
+
+/// One line of the list.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ActivityLine {
+    /// `HH:MM` (UTC, as the command log shows times).
+    pub time: String,
+    /// "Workbench", "You", "Agent · claude".
+    pub actor: String,
+    /// "started test in ~/acme".
+    pub summary: String,
+    /// The exit code of a failure.
+    pub failed: Option<i32>,
+    /// The command-log record it opens.
+    pub record: Option<u64>,
+}
+
+impl ActivityLine {
+    /// "12:04 · Workbench · started test in ~/acme".
+    pub fn text(&self) -> String {
+        format!("{} · {} · {}", self.time, self.actor, self.summary)
+    }
+}
+
+/// Where recent activity comes from.
+pub trait RecentActivity {
+    /// The newest `n` entries, newest first.
+    fn recent(&self, n: usize) -> Vec<ActivityLine>;
+}
+
+/// The actor as people read it.
+pub fn actor(a: &str) -> String {
+    match a {
+        "app:workbench" => "Workbench".to_owned(),
+        "human" => "You".to_owned(),
+        "ci" => "CI".to_owned(),
+        a => match a.strip_prefix("agent:") {
+            Some(id) if !id.is_empty() => format!("Agent · {id}"),
+            _ => "Unknown".to_owned(),
+        },
+    }
+}
+
+/// The fallback provider: WB-008's command log.
+pub struct CommandLogActivity<'a> {
+    pub records: &'a [CommandRecord],
+}
+
+impl CommandLogActivity<'_> {
+    pub fn line(r: &CommandRecord) -> ActivityLine {
+        let hm = utc_hms(r.started_at);
+        let time = hm.get(..5).unwrap_or(&hm).to_owned();
+        let mut summary = super::summarize::summarize(r);
+        if let Some(cwd) = &r.cwd
+            && super::summarize::known(&r.args).is_some()
+            && r.args.first().is_some_and(|a| a == "local")
+        {
+            summary = format!("{summary} in {}", abbreviate_home(cwd));
+        }
+        let failed = match &r.outcome {
+            Outcome::Failed { exit, .. } => Some(*exit),
+            _ => None,
+        };
+        ActivityLine {
+            time,
+            actor: actor(&r.actor),
+            summary,
+            failed,
+            record: Some(r.id),
+        }
+    }
+}
+
+impl RecentActivity for CommandLogActivity<'_> {
+    fn recent(&self, n: usize) -> Vec<ActivityLine> {
+        let mut mine: Vec<&CommandRecord> = self.records.iter().filter(|r| r.mutating).collect();
+        mine.sort_by(|a, b| b.started_at.cmp(&a.started_at).then(b.id.cmp(&a.id)));
+        mine.into_iter().take(n).map(Self::line).collect()
+    }
+}
+
+/// The provider in use. Registration point: WB-046 replaces this one line with its store.
+pub fn provider<'a>(records: &'a [CommandRecord]) -> Box<dyn RecentActivity + 'a> {
+    Box::new(CommandLogActivity { records })
+}
+
+/// Lands the newest lines when the command log moved. True when they changed.
+pub fn land(s: &mut AppState) -> bool {
+    let log = &s.commandlog.log;
+    let g = log.generation();
+    if s.fleet.seen_log == Some(g) {
+        return false;
+    }
+    s.fleet.seen_log = Some(g);
+    let records = log.records();
+    let lines = provider(&records).recent(SHOWN);
+    if lines == s.fleet.activity {
+        return false;
+    }
+    s.fleet.activity = lines;
+    true
+}
+
+fn open_record(s: &mut AppState, id: u64, tx: &mut Tx) {
+    crate::features::commandlog::open_dock(s);
+    crate::features::commandlog::land(s);
+    crate::features::commandlog::select(s, id);
+    tx.wake_after(Duration::ZERO);
+}
+
+/// The list, or nothing when there is no activity yet.
+pub fn view(s: &AppState, vcx: &ViewCtx<'_>) -> Option<El> {
+    let lines = &s.fleet.activity;
+    if lines.is_empty() {
+        return None;
+    }
+    let th = vcx.th;
+    let k = th.kit;
+    let mut list = col()
+        .key("fleet/activity")
+        .role("list")
+        .label("Recent activity")
+        .w_full()
+        .gap(1.0);
+    for (i, l) in lines.iter().enumerate() {
+        let mut r = row()
+            .key(format!("fleet/activity/{i}"))
+            .role("listitem")
+            .label(l.text())
+            .w_full()
+            .h(26.0)
+            .px(8.0)
+            .gap(6.0)
+            .center_y()
+            .radius(k.radius.md)
+            .child(
+                text(l.time.clone())
+                    .font(k.ty.mono)
+                    .color(k.c.text_faint)
+                    .a11y_hidden(),
+            )
+            .child(
+                text(format!("· {} ·", l.actor))
+                    .font(k.ty.small)
+                    .color(k.c.text_muted)
+                    .a11y_hidden(),
+            )
+            .child(
+                text(l.summary.clone())
+                    .font(k.ty.ui)
+                    .color(k.c.text_base)
+                    .truncate()
+                    .help_when_truncated(l.summary.clone())
+                    .shrink()
+                    .a11y_hidden(),
+            );
+        if let Some(exit) = l.failed {
+            r = r
+                .child(theme::status_dot(th.t, StatusHue::Failed, false))
+                .child(
+                    text(format!("exit {exit}"))
+                        .key("exit")
+                        .font(k.ty.small)
+                        .color(k.c.text_faint),
+                );
+        }
+        if let Some(id) = l.record {
+            r = r.on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_record(s, id, tx));
+        }
+        list = list.child(k.interactive(r));
+    }
+    let footer = Button::new("Command log")
+        .variant(ButtonVariant::GhostMuted)
+        .control_size(ControlSize::Small)
+        .help("Open the full command log")
+        .on_press(|s: &mut AppState| crate::features::commandlog::open_dock(s))
+        .build(k)
+        .key("fleet/activity/all");
+    Some(
+        col()
+            .w_full()
+            .gap(6.0)
+            .child(
+                row()
+                    .w_full()
+                    .center_y()
+                    .child(super::heading(vcx, "Recent activity"))
+                    .child(rune::el().grow(1.0))
+                    .child(footer),
+            )
+            .child(
+                col()
+                    .w_full()
+                    .padding(4.0)
+                    .radius(k.radius.md)
+                    .fill(k.c.layer_01)
+                    .border(1.0, k.c.border_muted)
+                    .child(list),
+            ),
+    )
+}

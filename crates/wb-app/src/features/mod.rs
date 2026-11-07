@@ -25,6 +25,7 @@ pub mod demo;
 pub mod env_tags;
 pub mod explain;
 pub mod export;
+pub mod fleet;
 pub mod history;
 pub mod jobs;
 pub mod lineage;
@@ -57,6 +58,7 @@ pub static FEATURES: &[&Feature] = &[
     &env_tags::FEATURE,
     &explain::FEATURE,
     &export::FEATURE,
+    &fleet::FEATURE,
     &history::FEATURE,
     &jobs::FEATURE,
     &lineage::FEATURE,
