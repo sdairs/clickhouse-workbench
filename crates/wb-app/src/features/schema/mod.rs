@@ -341,14 +341,25 @@ fn row_item(
         NodeKind::Group | NodeKind::System => it = it.label_color(ink.muted),
         NodeKind::Failed => {
             let parent = r.id.strip_prefix("load/").unwrap_or_default().to_owned();
-            it = it.label_color(ink.danger).trailing(
-                Button::new("Retry")
-                    .control_size(ControlSize::Small)
-                    .variant(ButtonVariant::Ghost)
-                    .on_press(move |s: &mut AppState| retry(s, &parent))
-                    .build(k)
-                    .key("retry"),
-            );
+            let id = r.id.to_owned();
+            it = it
+                .label_color(ink.danger)
+                .trailing(
+                    Button::new("Details")
+                        .control_size(ControlSize::Small)
+                        .variant(ButtonVariant::Ghost)
+                        .on_press(move |s: &mut AppState| show_error(s, &id))
+                        .build(k)
+                        .key("details"),
+                )
+                .trailing(
+                    Button::new("Retry")
+                        .control_size(ControlSize::Small)
+                        .variant(ButtonVariant::Ghost)
+                        .on_press(move |s: &mut AppState| retry(s, &parent))
+                        .build(k)
+                        .key("retry"),
+                );
         }
         _ => {}
     }
@@ -484,8 +495,19 @@ pub fn reload_loaded(s: &mut AppState, target: &TargetId) {
     }
 }
 
+/// Selects the failed placeholder `id` and opens the inspector on its error (FU-14).
+fn show_error(s: &mut AppState, id: &str) {
+    s.schema.model_mut().select(id);
+    s.shell.selection = Selection::Item {
+        feature: ID,
+        id: id.to_owned(),
+    };
+    s.schema.error_details_open = true;
+    s.shell.inspector.set_open(true);
+}
+
 /// Retry a failed load under `parent` (a database, a table, or the root).
-fn retry(s: &mut AppState, parent: &str) {
+pub(super) fn retry(s: &mut AppState, parent: &str) {
     let Some(target) = s.schema.current.clone() else {
         return;
     };

@@ -252,6 +252,7 @@ pub static SCENES: &[Scene] = &[
     ("schema-50k", crate::features::schema::scenes::big),
     ("schema-databases", crate::features::schema::scenes::databases_scene),
     ("schema-error", crate::features::schema::scenes::error),
+    ("schema-error-notice", crate::features::schema::scenes::error_notice),
     ("schema-expanded", crate::features::schema::scenes::expanded),
     ("schema-filter", crate::features::schema::scenes::filter),
     ("schema-inspector", crate::features::schema::scenes::inspector),

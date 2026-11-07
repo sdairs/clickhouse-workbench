@@ -1,0 +1,15 @@
+# Schema load refused, with chctl's update notice (FU-14): every `cloud service query` on
+# `analytics` (m0-demo's running Cloud service without a password) exits 1 with ClickHouse's
+# 497 ACCESS_DENIED and then, as chctl does without `--json` when a newer release is cached, a
+# blank line and "There is a new version of clickhousectl…". The app must show the 497, not
+# the notice.
+#
+# Argv is chctl 0.5.0's `cloud service query <id> --org-id O --queries-file - --no-auto-enable
+# --format JSONCompactEachRowWithNamesAndTypes` (WB-024-c); the SQL arrives on stdin.
+name = "schema-error-notice"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["cloud", "service", "query", "00000000-0000-4000-8000-000000000002", "**"]
+exit = 1
+stderr = "chctl/cloud-service-query-access-denied-notice.stderr"

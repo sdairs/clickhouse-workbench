@@ -3,7 +3,9 @@
 //! with no server: scenes cannot await): `schema-loading`, `schema-databases`,
 //! `schema-expanded` (a database with all four groups, a table with columns), `schema-filter`
 //! (a server hit under an unexpanded database), `schema-error` (a database load failed),
-//! `schema-inspector` (DDL shown) and `schema-50k` (generated).
+//! `schema-error-notice` (FU-14: the load failed with chctl's update notice after the 497; the
+//! inspector shows the real error with Details and Retry), `schema-inspector` (DDL shown) and
+//! `schema-50k` (generated).
 
 use std::collections::HashMap;
 
@@ -221,6 +223,27 @@ pub fn error(s: &mut AppState) {
         ),
     );
     show(s, &t, &["db/analytics", "db/logs"], None);
+}
+
+/// chctl's stderr for a refused Query API statement, ending with its update notice.
+pub const ACCESS_DENIED_NOTICE: &str =
+    include_str!("../../../../../fixtures/chctl/cloud-service-query-access-denied-notice.stderr");
+
+/// The `logs` load failed as [`ACCESS_DENIED_NOTICE`] maps through `map_exit` and the Query
+/// API's error mapping, selected with the inspector open on its Details.
+pub fn error_notice(s: &mut AppState) {
+    let t = with_analytics(s);
+    let e = match wb_chctl::error::map_exit(Some(1), ACCESS_DENIED_NOTICE) {
+        Err(e) => super::load::load_error(&wb_query::chctl::map_error(e, None, 0)),
+        Ok(()) => "the fixture exited 0".into(),
+    };
+    s.schema
+        .target_mut(&t)
+        .db_marks
+        .insert("logs".into(), LoadMark::Failed(e));
+    s.schema.error_details_open = true;
+    show(s, &t, &["db/logs"], Some("load/db/logs"));
+    s.shell.inspector.set_open(true);
 }
 
 pub fn inspector(s: &mut AppState) {

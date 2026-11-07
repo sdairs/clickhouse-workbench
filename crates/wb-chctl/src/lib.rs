@@ -12,6 +12,7 @@ pub mod fake;
 pub mod invocation;
 pub mod locate;
 pub mod models;
+pub mod notice;
 pub mod record;
 pub mod redact;
 pub mod runner;

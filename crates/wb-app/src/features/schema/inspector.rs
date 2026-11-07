@@ -8,11 +8,12 @@
 //! `schema/inspector/refresh`.
 
 use rune::{El, Tx, col, rich, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::{Button, ButtonVariant, Card, Collapsible, ControlSize};
 use wb_core::Location;
 use wb_query::catalog::base_engine;
 
-use super::tree::{NodeId, bytes};
+use super::state::{LoadError, TargetSchema};
+use super::tree::{LoadMark, NodeId, bytes};
 use crate::feature::{Inspector, Selection, ViewCtx};
 use crate::state::AppState;
 
@@ -23,8 +24,19 @@ pub fn inspector(s: &AppState, sel: &Selection, vcx: &mut ViewCtx<'_>) -> Option
     if *feature != super::ID {
         return None;
     }
+    // The database list's placeholder (`load/root`) has no parent node.
+    if id == "load/root" {
+        let t = s.schema.cur()?;
+        return t
+            .databases_failed
+            .as_ref()
+            .map(|e| error(s, &NodeId::System, e, vcx));
+    }
     let node = NodeId::parse(id)?;
     let t = s.schema.cur()?;
+    if let NodeId::Load(parent) = &node {
+        return failure(t, parent).map(|e| error(s, parent, e, vcx));
+    }
     let k = vcx.th.kit;
     let label = |w: &str| text(w.to_owned()).font(k.ty.small).color(k.c.text_faint);
     let value = |v: String| text(v).font(k.ty.ui).color(k.c.text_base).wrap().w_full();
@@ -303,4 +315,78 @@ fn buttons(s: &AppState, node: &NodeId, vcx: &ViewCtx<'_>) -> El {
             .build(k)
             .key("schema/inspector/refresh"),
     )
+}
+
+/// The failed load under `parent`, if it failed.
+fn failure<'a>(t: &'a TargetSchema, parent: &NodeId) -> Option<&'a LoadError> {
+    let mark = match parent {
+        NodeId::Database(db) => t.db_marks.get(db),
+        NodeId::Object(db, tb) => t.col_marks.get(&(db.clone(), tb.clone())),
+        _ => return None,
+    };
+    match mark {
+        Some(LoadMark::Failed(e)) => Some(e),
+        _ => None,
+    }
+}
+
+/// A failed load as the 02-ux error envelope: the message, Details (the full exception or
+/// chctl's stderr tail) and Retry (FU-14). Keys: `schema/inspector/error`, `…/error/details`,
+/// `…/error/retry`.
+fn error(s: &AppState, parent: &NodeId, e: &LoadError, vcx: &mut ViewCtx<'_>) -> Inspector {
+    let k = vcx.th.kit;
+    let (title, what) = match parent {
+        NodeId::Database(db) => (db.clone(), format!("Couldn't load the objects of {db}")),
+        NodeId::Object(db, tb) => (
+            format!("{db}.{tb}"),
+            format!("Couldn't load the columns of {db}.{tb}"),
+        ),
+        _ => (
+            "Schema".to_owned(),
+            "Couldn't load the databases".to_owned(),
+        ),
+    };
+    // Retry reloads under the placeholder's parent; the root's is not a node id.
+    let parent = match parent {
+        NodeId::Database(_) | NodeId::Object(..) => parent.id(),
+        _ => "root".to_owned(),
+    };
+    let mut card = Card::new()
+        .title(what, Some(k.glyph.close))
+        .description(e.message.clone());
+    if let Some(d) = &e.details {
+        card = card.child(
+            Collapsible::new("Details", s.schema.error_details_open)
+                .child(
+                    text(d.clone())
+                        .key("schema/inspector/error/details")
+                        .font(k.ty.mono)
+                        .color(k.c.text_muted)
+                        .wrap()
+                        .selectable(true),
+                )
+                .on_toggle(|s: &mut AppState| {
+                    s.schema.error_details_open = !s.schema.error_details_open;
+                })
+                .build(k),
+        );
+    }
+    card = card.child(
+        row().pt(4.0).child(
+            Button::new("Retry")
+                .variant(ButtonVariant::Outline)
+                .control_size(ControlSize::Small)
+                .on_press(move |s: &mut AppState| super::retry(s, &parent))
+                .build(k)
+                .key("schema/inspector/error/retry"),
+        ),
+    );
+    Inspector {
+        title,
+        body: col()
+            .key("schema/inspector/error")
+            .w_full()
+            .child(card.accent(k.c.danger.fg).build(k)),
+        commands: Vec::new(),
+    }
 }
