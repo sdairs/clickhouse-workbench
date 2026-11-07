@@ -42,10 +42,12 @@ fn kv_row(key: String, name: &str, l: String, r: String, differ: bool, vcx: &Vie
     let v = |t: String| {
         text(t)
             .font(if head { k.ty.small_medium } else { k.ty.mono })
+            // A difference is told in words (the gap line), not amber: amber is for
+            // transitions only (FU-10).
             .color(if head {
                 k.c.text_muted
             } else if differ {
-                k.c.warning.fg
+                k.c.text_strong
             } else {
                 k.c.text_base
             })
@@ -136,7 +138,7 @@ pub fn version(s: &AppState, vcx: &ViewCtx<'_>) -> El {
             text(g)
                 .key("compare/version/gap")
                 .font(k.ty.small_medium)
-                .color(k.c.warning.fg)
+                .color(k.c.text_muted)
                 .pt(8.0),
         );
     }
@@ -197,10 +199,28 @@ pub fn rows_page(s: &AppState, vcx: &ViewCtx<'_>) -> El {
             crate::features::connections::history_view::thousands,
         )
     };
-    let exact = |i: usize, name: &str| match r.counts.exact[i].get(name) {
-        Some(Ok(n)) => crate::features::connections::history_view::thousands(*n),
-        Some(Err(_)) => "failed".to_owned(),
-        None => String::new(),
+    // Each count cell says what it holds, or why there is none (FU-10).
+    let exact = |i: usize, name: &str| -> (String, Option<String>) {
+        let inv = if i == 0 { &c.left } else { &c.right };
+        match r.counts.exact[i].get(name) {
+            Some(Ok(n)) => (
+                crate::features::connections::history_view::thousands(*n),
+                None,
+            ),
+            Some(Err(e)) => ("failed".to_owned(), Some(e.clone())),
+            None if !inv.objects.contains_key(name) => (
+                "absent".to_owned(),
+                Some("Not on this side, so there is nothing to count".to_owned()),
+            ),
+            None if r.counts.running => (
+                "counting…".to_owned(),
+                Some("Counting, 4 tables at a time".to_owned()),
+            ),
+            None => (
+                "not run".to_owned(),
+                Some("Count exactly runs SELECT count() for every table".to_owned()),
+            ),
+        }
     };
     let (ln, rn) = (target_name(s, &r.pair.left), target_name(s, &r.pair.right));
     let head = |t: String, w: f32| {
@@ -233,19 +253,51 @@ pub fn rows_page(s: &AppState, vcx: &ViewCtx<'_>) -> El {
             .child(head(format!("{ln} total_rows"), 104.0))
             .child(head(format!("{rn} total_rows"), 104.0))
             .child(head(format!("{ln} count()"), 92.0))
-            .child(head(format!("{rn} count()"), 92.0))
-            .child(row().w(20.0)),
+            .child(head(format!("{rn} count()"), 92.0)),
     );
     for o in c.objects.iter().filter(|o| worker::countable(&o.engine)) {
         let lt = c.left.objects.get(&o.name).and_then(|x| x.total_rows);
         let rt = c.right.objects.get(&o.name).and_then(|x| x.total_rows);
-        let warn = worker::counts_elsewhere(&o.engine);
         let cell = |t: String, w: f32| {
             text(t)
                 .font(k.ty.mono)
                 .color(k.c.text_base)
                 .w(w)
                 .align(Align::End)
+        };
+        // A count cell: the count (or why none, muted, with the reason as its tooltip) and, on
+        // an engine whose count() reads a remote source, a muted ⚠ inside the column.
+        let count_cell = |i: usize, w: f32| {
+            let inv = if i == 0 { &c.left } else { &c.right };
+            let engine = inv.objects.get(&o.name).map(|x| x.engine.as_str());
+            let (t, why) = exact(i, &o.name);
+            let mut cr = row()
+                .key(format!("compare/rows/{}/count/{i}", key_part(&o.name)))
+                .w(w)
+                .gap(4.0)
+                .center_y()
+                .justify_end();
+            if engine.is_some_and(worker::reads_remote) {
+                cr = cr.child(
+                    text("⚠")
+                        .key(format!("compare/rows/{}/remote/{i}", key_part(&o.name)))
+                        .font(k.ty.small)
+                        .color(k.c.text_faint)
+                        .label("count() reads this engine's remote source")
+                        .help(
+                            "A count() over this engine reads its remote source, which can be slow",
+                        ),
+                );
+            }
+            let v = text(t).font(k.ty.mono).color(if why.is_some() {
+                k.c.text_faint
+            } else {
+                k.c.text_base
+            });
+            cr.child(match why {
+                Some(h) => v.help(h),
+                None => v,
+            })
         };
         let engines = match (c.left.objects.get(&o.name), c.right.objects.get(&o.name)) {
             (Some(a), Some(b)) if a.engine != b.engine => format!("{} / {}", a.engine, b.engine),
@@ -276,19 +328,8 @@ pub fn rows_page(s: &AppState, vcx: &ViewCtx<'_>) -> El {
                 )
                 .child(cell(num(lt), 104.0))
                 .child(cell(num(rt), 104.0))
-                .child(cell(exact(0, &o.name), 92.0))
-                .child(cell(exact(1, &o.name), 92.0))
-                .child(if warn {
-                    text("⚠")
-                        .key(format!("compare/rows/{}/remote", key_part(&o.name)))
-                        .font(k.ty.small)
-                        .color(k.c.warning.fg)
-                        .w(20.0)
-                        .label("count() reads this engine's source")
-                        .help("A count() over this engine reads its source (another table, a buffer or a remote server)")
-                } else {
-                    row().w(20.0)
-                }),
+                .child(count_cell(0, 92.0))
+                .child(count_cell(1, 92.0)),
         );
     }
     out

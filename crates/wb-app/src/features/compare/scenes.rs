@@ -27,6 +27,9 @@ use crate::state::AppState;
 pub const PROJECT: &str = "/fixture/acme";
 pub const SCENARIO: &str = "connections-cloud.toml";
 pub const DB: &str = "raw";
+/// The diff pane's width at the 1280×800 snapshot, which a one-frame `--snap` never lays out:
+/// it decides split or unified (`summary::fits_split`).
+pub const SNAP_DIFF_W: f32 = 435.0;
 
 /// `workbench/fixtures/compare/`.
 pub fn fixtures_dir() -> PathBuf {
@@ -66,6 +69,7 @@ pub fn prime(s: &mut AppState) {
     }
     // The pairs file is the scene's own (a memory store headless).
     s.compare.store_loaded = true;
+    s.compare.diff_w = Some(SNAP_DIFF_W);
 }
 
 /// The ClickHouse target named `name`.
@@ -125,7 +129,7 @@ pub fn pairs(s: &mut AppState) {
     mapped.right_db = "analytics_prod".into();
     s.compare.store.touch(mapped);
     let mut named = ComparePair::new(st, p, DB, at(60 * 24 * 3));
-    named.name = Some("staging ↔ prod".into());
+    named.name = Some("staging ⇄ prod".into());
     s.compare.store.touch(named);
     open(s);
     s.compare.draft.left = Some(l);

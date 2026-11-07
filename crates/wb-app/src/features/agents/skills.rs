@@ -1,9 +1,10 @@
 //! The ClickHouse skills offer (WB-045). The first time a profile with a skills agent id is
 //! launched in a project (remembered per project and profile in `settings.toml`,
 //! `[agents.skills_offered]`), a banner above its terminal offers "Install ClickHouse skills for
-//! Claude Code" with the exact command: `clickhousectl skills --agent claude --json`, run with
+//! Claude Code" with the command a person would type, `clickhousectl skills --agent claude`, and
+//! the one "Install globally" runs (`… --global`); the app runs it with `--json` (FU-10), with
 //! cwd = the project (non-TTY, so chctl installs into the project; the universal `.agents/skills`
-//! target is always included). "Install globally" adds `--global`. A toast names the paths chctl
+//! target is always included). A toast names the paths chctl
 //! reports, or shows the error envelope's message.
 
 use std::path::{Path, PathBuf};
@@ -57,9 +58,12 @@ pub fn args(agent: &str, global: bool) -> Vec<String> {
     a
 }
 
-/// The command as the banner shows it.
-pub fn command(agent: &str, global: bool) -> String {
-    format!("clickhousectl {}", args(agent, global).join(" "))
+/// The command as the banner shows it: what a person would type, without the app's `--json`
+/// (FU-10).
+pub fn shown(agent: &str, global: bool) -> String {
+    let mut a = args(agent, global);
+    a.retain(|x| x != "--json");
+    format!("clickhousectl {}", a.join(" "))
 }
 
 /// Whether `profile` was offered skills in `project` already.
@@ -251,23 +255,51 @@ pub fn poll(s: &mut AppState) -> bool {
 pub fn banner(s: &AppState, session: SessionId, vcx: &ViewCtx<'_>) -> Option<El> {
     let o = s.agents.offer.as_ref().filter(|o| o.session == session)?;
     let k = vcx.th.kit;
-    let cmd = command(o.agent, false);
+    let cmd = shown(o.agent, false);
+    let global = shown(o.agent, true);
     let lead = text(format!("Install ClickHouse skills for {}", o.name))
         .font(k.ty.small_medium)
         .color(k.c.text_strong)
         .a11y_hidden();
-    let code = text(format!("$ {cmd}"))
-        .key(format!("{KEY}/command"))
-        .font(k.ty.mono)
-        .color(k.c.text_muted)
-        .selectable(true)
-        .selection_color(k.selection())
-        .truncate()
-        .help_when_truncated(cmd.clone())
-        .shrink();
-    let mut r = super::banner_row(k, KEY, &format!("Install ClickHouse skills for {}", o.name))
+    let code = |key: String, line: &str| {
+        text(format!("$ {line}"))
+            .key(key)
+            .font(k.ty.mono)
+            .color(k.c.text_muted)
+            .selectable(true)
+            .selection_color(k.selection())
+            .truncate()
+            .help_when_truncated(line.to_owned())
+            .shrink()
+            .min_w(0.0)
+    };
+    // Both commands show: Install's, and the one "Install globally" runs (FU-10).
+    let commands = rune::row()
+        .gap(16.0)
+        .min_w(0.0)
+        .flex_wrap()
+        .child(code(format!("{KEY}/command"), &cmd))
+        .child(
+            rune::row()
+                .gap(6.0)
+                .min_w(0.0)
+                .center_y()
+                .child(
+                    text("globally")
+                        .font(k.ty.small)
+                        .color(k.c.text_faint)
+                        .a11y_hidden(),
+                )
+                .child(code(format!("{KEY}/global-command"), &global)),
+        );
+    let words = rune::col()
+        .gap(2.0)
+        .min_w(0.0)
+        .shrink()
         .child(lead)
-        .child(code)
+        .child(commands);
+    let mut r = super::banner_row(k, KEY, &format!("Install ClickHouse skills for {}", o.name))
+        .child(words)
         .child(rune::el().grow(1.0));
     match o.running {
         Some(global) => {
@@ -295,7 +327,7 @@ pub fn banner(s: &AppState, session: SessionId, vcx: &ViewCtx<'_>) -> Option<El>
                     Button::new("Install globally")
                         .variant(ButtonVariant::Ghost)
                         .control_size(ControlSize::Small)
-                        .help(command(o.agent, true))
+                        .help(global.clone())
                         .on_press(|s: &mut AppState| install(s, true))
                         .build(k)
                         .key(format!("{KEY}/global")),
@@ -319,14 +351,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_banner_shows_the_command_without_json() {
+        assert_eq!(
+            shown("claude", false),
+            "clickhousectl skills --agent claude"
+        );
+        assert_eq!(
+            shown("claude", true),
+            "clickhousectl skills --agent claude --global"
+        );
+    }
+
+    #[test]
     fn args_and_command() {
         assert_eq!(
             args("claude", false),
             ["skills", "--agent", "claude", "--json"]
         );
         assert_eq!(
-            command("agents", true),
-            "clickhousectl skills --agent agents --global --json"
+            args("agents", true),
+            ["skills", "--agent", "agents", "--global", "--json"]
         );
     }
 

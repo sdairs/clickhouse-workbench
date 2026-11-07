@@ -85,10 +85,13 @@ pub fn session_body(s: &AppState, id: SessionId, vcx: &ViewCtx<'_>) -> Option<El
     let k = vcx.th.kit;
     let key = format!("agents/missing/{}", p.id);
     let prof = p.id.clone();
-    let mut buttons = row().gap(8.0).child(
+    // Where the choice is kept is a detail: the button's tooltip, not the message (FU-10).
+    let kept = format!("Kept in settings.toml as [terminal.agents.{}] binary", p.id);
+    let mut buttons = row().gap(8.0).flex_wrap().center().child(
         Button::new("Choose binary…")
             .variant(ButtonVariant::Neutral)
             .control_size(ControlSize::Small)
+            .help(kept)
             .on_press_tx(move |s: &mut AppState, tx: &mut Tx| choose_binary(s, id, &prof, tx))
             .build(k)
             .key(format!("{key}/choose")),
@@ -116,9 +119,8 @@ pub fn session_body(s: &AppState, id: SessionId, vcx: &ViewCtx<'_>) -> Option<El
             .key(format!("{key}/close")),
     );
     let line = format!(
-        "No \u{201c}{}\u{201d} on your login shell's PATH. Install it, or choose the binary \
-         (kept in settings.toml as [terminal.agents.{}] binary).",
-        p.binary, p.id
+        "No \u{201c}{}\u{201d} on your login shell's PATH. Install it, or choose the binary.",
+        p.binary
     );
     let detail = col()
         .center()

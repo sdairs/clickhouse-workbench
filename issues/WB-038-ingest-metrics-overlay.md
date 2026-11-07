@@ -44,13 +44,13 @@ previous `MetricRows` for counter deltas):
 | `Consumes` endpoint → Kafka table | Δ`num_messages_read` / Δt summed over the table's consumers; first sample shows "—"; errors are the exceptions the consumers hold | `kafka_consumers` |
 | `Consumes` endpoint → S3Queue / AzureQueue | files and `rows_processed` with `processing_end_time` in the window; failed files as errors | `s3queue_metadata_cache` / `azure_queue_metadata_cache` |
 | `Ingests` pipe → table, and any edge into a table with no better basis | destination's NewPart `rows / window` | `part_log` |
-| Table / MV node badge | NewPart rows/s and last insert time (inner-table rows go to the owning MV) | `part_log` |
+| Table / MV node badge | errors only; NewPart rows/s and last insert time stay in the overlay for the edges and the inspector (rates live in edge chips, FU-10; inner-table rows go to the owning MV) | `part_log` |
 | Refreshable MV node | `every <schedule> · last <last_success_duration_ms> · next <next_refresh_time>`, status, exception | `view_refreshes` (already fetched by WB-035; refreshed with metrics) |
 | Dictionary node | last update, loading duration, `last_exception` | `system.dictionaries` (its own read: WB-035's rows lack `loading_start_time` and `loading_duration`) |
 
 Reference edges (`Reads`, `Lookup`, `LoadsFrom`, `DependsOn`, `Unions`, `InnerStorage`) carry no rows: no metrics,
-no label chip. On a card the refresh line is split to fit: `every 1h · next 13:00` as the second line and
-`last 2.1 s` beside the name.
+no label chip. On a card the refresh line is split to fit: `every 1 h · next 13:00` as its own second line (cut at the
+end, never in the middle) and `last 2.1 s` beside the name; a dictionary shows `load 5 ms` there (FU-10).
 
 Labels: `12.3k/s`, `210/s`, `<1/s`, `0/s`, `—` (no basis). Edge width grows with `log10(rows/s)` from 1.5 to 5 pt.
 An edge with errors > 0 draws in the danger colour with a count chip; selecting it (label chip press) puts the
@@ -159,7 +159,9 @@ inside cards. Label text uses `TextStyle::features("'tnum' 1")` so numbers don't
       `rune::Runtime` test on `lineage-metrics-logs-off`.
 - [ ] Polling stops when the tab is hidden and resumes on show; `rune::Runtime` test counting `FakeClickHouse` requests.
 - [ ] Every metric query uses `clusterAllReplicas('default', …)` for Cloud targets and plain tables otherwise; unit test.
-- [ ] Scenes reviewed as `--snap` PNGs: labels legible at zoom 1 and hidden below zoom 0.5 (labels fade, edges stay).
+- [ ] Scenes reviewed as `--snap` PNGs: labels legible at zoom 1 and hidden below zoom 0.3 (labels fade, edges stay;
+      FU-10 lowered it from 0.5 and grows the chips up to 1.3× as the camera zooms out, so a graph fitted whole with
+      metrics on still reads its rates).
 
 ## Out of scope
 

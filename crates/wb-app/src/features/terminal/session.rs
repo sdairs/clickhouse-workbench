@@ -135,16 +135,6 @@ impl TerminalSession {
         self.profile(profiles)
             .is_some_and(|p| p.kind == ProfileKind::Agent)
     }
-
-    /// The exit marker the tab shows: `✓` for 0, `✕ <code>` otherwise.
-    pub fn exit_marker(&self) -> Option<String> {
-        match &self.state {
-            SessionState::Exited { code: Some(0), .. } => Some("✓".to_owned()),
-            SessionState::Exited { code: Some(c), .. } => Some(format!("✕ {c}")),
-            SessionState::Exited { code: None, .. } => Some("✕".to_owned()),
-            _ => None,
-        }
-    }
 }
 
 /// An OSC title as a tab shows it: control characters dropped, at most 80 characters.

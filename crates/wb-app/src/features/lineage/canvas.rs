@@ -161,6 +161,13 @@ pub fn fit(tab: &mut LineageTab) -> bool {
 /// centred on its densest viewport's worth of cards ([`densest`]), so the first show is a
 /// populated, readable region rather than ~4 pt cards or the world's empty corner.
 pub fn fit_readable(tab: &mut LineageTab) -> bool {
+    fit_readable_at(tab, FIT_FLOOR, FIT_MIN)
+}
+
+/// [`fit_readable`] with its floor and fallback zoom: metrics on (`fit_whole`) fits the whole graph
+/// down to the chips' zoom ([`super::metrics_view::LABEL_ZOOM`]), else (a graph too big for even
+/// that) opens at that zoom on the densest region (FU-10).
+pub fn fit_readable_at(tab: &mut LineageTab, floor: f32, fallback: f32) -> bool {
     let (Some([vw, vh]), Some(sh)) = (tab.viewport, tab.shown.as_ref()) else {
         tab.fit_pending = true;
         return false;
@@ -169,10 +176,10 @@ pub fn fit_readable(tab: &mut LineageTab) -> bool {
     let z_fit = (0.95 * vw / w.max(1.0))
         .min(0.95 * vh / h.max(1.0))
         .min(FIT_MAX);
-    if z_fit >= FIT_FLOOR {
+    if z_fit >= floor {
         return fit(tab);
     }
-    let z = FIT_MIN;
+    let z = fallback;
     let centres: Vec<[f32; 2]> = sh
         .layout
         .nodes
@@ -226,7 +233,12 @@ fn densest(centres: &[[f32; 2]], win: [f32; 2]) -> Option<[f32; 2]> {
 
 pub fn fit_if_pending(tab: &mut LineageTab) {
     if tab.fit_pending {
-        fit_readable(tab);
+        if tab.fit_whole {
+            let z = super::metrics_view::LABEL_ZOOM;
+            fit_readable_at(tab, z, z);
+        } else {
+            fit_readable(tab);
+        }
     }
 }
 

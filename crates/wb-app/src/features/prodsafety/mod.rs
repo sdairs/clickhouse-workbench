@@ -14,8 +14,9 @@
 //! - **The frame** ([`frame`], WB-025's `prod_frame` slot): a 2 pt `prod_frame` top edge, the
 //!   lock chip ("read-only" outlined while locked, "writes allowed" filled) and the banner.
 //!
-//! Keys: `prodsafety/frame`, `prodsafety/strip`, `prodsafety/lock`, `prodsafety/warning`
-//! (`…/run`, `…/unlock`, `…/cancel`); the dialog keeps WB-022's `env_tags/confirm*` keys.
+//! Keys: `prodsafety/frame`, `prodsafety/strip`, `prodsafety/lock`, `prodsafety/relock`,
+//! `prodsafety/warning` (`…/run`, `…/unlock`, `…/cancel`); the dialog keeps WB-022's
+//! `env_tags/confirm*` keys.
 
 pub mod banner;
 #[cfg(test)]
@@ -102,6 +103,17 @@ impl State {
     pub fn warning(&self, tab: TabId) -> Option<&Warning> {
         self.tabs.get(&tab)?.warning.as_ref()
     }
+}
+
+/// Whether "Run read-only" can do anything for `class`: `readonly=2` refuses every write, DDL,
+/// destructive and administration statement except `SET` (a session setting), so the others are
+/// only offered "Unlock to run" (FU-10). A read, and an unknown statement (it may still be one),
+/// are offered.
+pub fn readonly_can_run(class: &StatementClass) -> bool {
+    matches!(
+        class,
+        StatementClass::Read | StatementClass::Admin("SET") | StatementClass::Unknown
+    )
 }
 
 /// The tab's target, when it is prod (by its tag, through WB-022's policy).
@@ -220,7 +232,8 @@ fn confirm_destructive(
         ConfirmRequest {
             title: format!("Run {verb} on {name}?"),
             body,
-            commands: statements,
+            // SQL, not a shell command: a plain mono block, no `$` (FU-10).
+            code: Some(statements.join("\n")),
             confirm_label: "Run".to_owned(),
             ..ConfirmRequest::new(level, name, move |s: &mut AppState, ok| {
                 if ok {

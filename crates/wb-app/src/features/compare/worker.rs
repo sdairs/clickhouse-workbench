@@ -237,7 +237,57 @@ pub fn countable(engine: &str) -> bool {
     )
 }
 
-/// A `count()` over this engine reads somewhere else (a remote source or other tables).
-pub fn counts_elsewhere(engine: &str) -> bool {
-    !engine.contains("MergeTree") && !matches!(engine, "Memory" | "Log" | "TinyLog" | "StripeLog")
+/// A `count()` over this engine reads a remote source (WB-039: `PostgreSQL`, `URL`, …), so the
+/// row counts warn there; `Merge`, `Buffer` and `Null` read only this server.
+pub fn reads_remote(engine: &str) -> bool {
+    let family = engine.split('(').next().unwrap_or(engine);
+    matches!(
+        family,
+        "PostgreSQL"
+            | "MaterializedPostgreSQL"
+            | "MySQL"
+            | "MongoDB"
+            | "Redis"
+            | "SQLite"
+            | "ODBC"
+            | "JDBC"
+            | "URL"
+            | "S3"
+            | "S3Queue"
+            | "AzureBlobStorage"
+            | "AzureQueue"
+            | "HDFS"
+            | "Hive"
+            | "Iceberg"
+            | "IcebergS3"
+            | "IcebergAzure"
+            | "IcebergHDFS"
+            | "DeltaLake"
+            | "Hudi"
+            | "Kafka"
+            | "RabbitMQ"
+            | "NATS"
+            | "Distributed"
+            | "ExternalDistributed"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_remote_reading_engines_warn() {
+        for e in ["PostgreSQL", "URL", "S3", "MySQL", "Distributed"] {
+            assert!(super::reads_remote(e), "{e}");
+        }
+        for e in [
+            "MergeTree",
+            "SharedMergeTree",
+            "Merge",
+            "Buffer",
+            "Null",
+            "Memory",
+        ] {
+            assert!(!super::reads_remote(e), "{e}");
+        }
+    }
 }

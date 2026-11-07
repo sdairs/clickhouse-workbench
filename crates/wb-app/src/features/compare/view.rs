@@ -21,6 +21,13 @@ use crate::shell::{self, TabId};
 use crate::state::AppState;
 use crate::theme::{StatusHue, status_dot};
 
+/// ⇄: two opposed arrows.
+static SWAP: rune::Icon = rune::Icon {
+    name: "wb-compare-swap",
+    view: 16.0,
+    body: r#"<path d="M3 5.5H12.5M10 3L12.5 5.5L10 8M13 10.5H3.5M6 8L3.5 10.5L6 13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+};
+
 pub fn tab_view(s: &AppState, _: TabId, _: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) -> El {
     let k = vcx.th.kit;
     let mut c = col()
@@ -155,10 +162,13 @@ fn db_select(s: &AppState, side: Side, vcx: &mut ViewCtx<'_>) -> El {
             .collect(),
         _ => Vec::new(),
     };
+    // No target yet: nothing to pick from, so the picker reads "—" and stays off (FU-10).
+    let none = target.is_none();
+    let current = if none { "—".to_owned() } else { current };
     if !options.contains(&current) {
         options.insert(0, current.clone());
     }
-    Select::new(format!("compare/{}-db", side.id()), &options)
+    let select = Select::new(format!("compare/{}-db", side.id()), &options)
         .label(match side {
             Side::Left => "Left database",
             Side::Right => "Right database",
@@ -166,7 +176,8 @@ fn db_select(s: &AppState, side: Side, vcx: &mut ViewCtx<'_>) -> El {
         .appearance(SelectAppearance::Inline)
         .current(Some(current.as_str()))
         .width(150.0)
-        .open(s.compare.db_open == Some(side))
+        .disabled(none)
+        .open(s.compare.db_open == Some(side) && !none)
         .on_toggle(move |s: &mut AppState| {
             let open = s.compare.db_open != Some(side);
             s.compare.db_open = open.then_some(side);
@@ -192,7 +203,18 @@ fn db_select(s: &AppState, side: Side, vcx: &mut ViewCtx<'_>) -> El {
                 }
             }
         })
-        .build(k, vcx.layer)
+        .build(k, vcx.layer);
+    // Boxed like the target chip, so the pair reads target · database on each side.
+    row()
+        .key(format!("compare/{}-db/box", side.id()))
+        .h(28.0)
+        .pl(2.0)
+        .center_y()
+        .radius(k.radius.md)
+        .fill(k.c.layer_02)
+        .border(1.0, k.c.border_muted)
+        .opacity(if none { 0.6 } else { 1.0 })
+        .child(select)
 }
 
 fn header(s: &AppState, vcx: &mut ViewCtx<'_>) -> El {
@@ -207,6 +229,8 @@ fn header(s: &AppState, vcx: &mut ViewCtx<'_>) -> El {
         .is_some_and(|(r, p)| r.pair.same_sides(&p));
     let drift = s.compare.comparison().is_some_and(|c| c.has_drift());
     let run_label = if same { "Compare again" } else { "Compare" };
+    // "Compare again" waits until both sides are awake (FU-10).
+    let asleep = same && super::waiting_for_wake(s);
     row()
         .key("compare/header")
         .w_full()
@@ -222,14 +246,16 @@ fn header(s: &AppState, vcx: &mut ViewCtx<'_>) -> El {
         .child(target_combo(s, Side::Left, vcx))
         .child(db_select(s, Side::Left, vcx))
         .child(
-            Button::new("⇄")
-                .variant(ButtonVariant::GhostMuted)
+            // A visible ⇄ (FU-10): a drawn glyph, the text one is a speck at button size.
+            rune_kit::IconButton::new(&SWAP)
+                .variant(rune_kit::IconButtonVariant::Neutral)
                 .control_size(ControlSize::Small)
+                .label("Swap sides")
+                .help("Swap sides")
                 .disabled(!ready)
                 .on_press(super::swap)
                 .build(k)
-                .key("compare/swap")
-                .help("Swap sides"),
+                .key("compare/swap"),
         )
         .child(target_combo(s, Side::Right, vcx))
         .child(db_select(s, Side::Right, vcx))
@@ -238,10 +264,15 @@ fn header(s: &AppState, vcx: &mut ViewCtx<'_>) -> El {
             Button::new(run_label)
                 .variant(ButtonVariant::Outline)
                 .control_size(ControlSize::Small)
-                .disabled(!ready)
+                .disabled(!ready || asleep)
                 .on_press(super::run_draft)
                 .build(k)
-                .key("compare/run"),
+                .key("compare/run")
+                .help(if asleep {
+                    "Wake the idle side first"
+                } else {
+                    "Read both sides again"
+                }),
         )
         .child(
             Button::new("Generate migration")
@@ -387,30 +418,51 @@ fn side_card(s: &AppState, side: Side, vcx: &ViewCtx<'_>) -> El {
     let label = |t: String| text(t).font(k.ty.small_medium).color(k.c.text_strong);
     match &r.sides[side.i()] {
         SideState::Ready(d) => {
-            let detail = if d.missing_db {
-                format!("{db} not found on this server")
-            } else {
-                format!(
-                    "{db} · {} · {} objects",
-                    d.facts.version,
-                    d.inv.objects.len()
-                )
-            };
             c = c
                 .label(format!("{name}: loaded"))
                 .child(status_dot(th.t, StatusHue::Running, false))
-                .child(label(name))
-                .child(
-                    text(detail)
+                .child(label(name));
+            if d.missing_db {
+                c = c.child(
+                    text(format!("{db} not found on this server"))
                         .font(k.ty.small)
                         .color(k.c.text_muted)
-                        .truncate(),
+                        .truncate()
+                        .shrink()
+                        .min_w(0.0),
                 );
+            } else {
+                // The database and the count never cut; the version gives way (FU-10).
+                let n = d.inv.objects.len();
+                c = c
+                    .child(
+                        text(format!(
+                            "{db} · {n} object{}",
+                            if n == 1 { "" } else { "s" }
+                        ))
+                        .font(k.ty.small)
+                        .color(k.c.text_muted),
+                    )
+                    .child(
+                        text(format!("· {}", d.facts.version))
+                            .font(k.ty.small)
+                            .color(k.c.text_faint)
+                            .truncate()
+                            .help_when_truncated(d.facts.version.clone())
+                            .shrink()
+                            .min_w(0.0),
+                    );
+            }
         }
         SideState::Loading { step, what } => {
+            let doing = if *what == super::AWAKING {
+                format!("{db} · awaking…")
+            } else {
+                format!("{db} · reading {what}… ({step}/{STEPS})")
+            };
             c = c
                 .role("progressbar")
-                .label(format!("{name}: reading {what}"))
+                .label(format!("{name}: {doing}"))
                 .child(
                     Spinner::new()
                         .size(12.0)
@@ -418,63 +470,110 @@ fn side_card(s: &AppState, side: Side, vcx: &ViewCtx<'_>) -> El {
                         .build(k),
                 )
                 .child(label(name))
-                .child(
-                    text(format!("{db} · reading {what} ({step}/{STEPS})"))
-                        .font(k.ty.small)
-                        .color(k.c.text_muted),
-                );
+                .child(text(doing).font(k.ty.small).color(k.c.text_muted));
         }
         SideState::NeedsWake => {
+            // The one Wake button is in the Objects page's message (FU-10).
             c = c
+                .label(format!("{name}: idle"))
                 .child(status_dot(th.t, StatusHue::Transition, false))
-                .child(label(name.clone()))
-                .child(text("idle").font(k.ty.small).color(k.c.text_muted))
-                .child(spacer())
-                .child(
-                    Button::new(format!("Wake {name} to compare"))
-                        .variant(ButtonVariant::Outline)
-                        .control_size(ControlSize::Small)
-                        .on_press(move |s: &mut AppState| super::wake(s, side))
-                        .build(k)
-                        .key(format!("{key}/wake")),
-                );
-        }
-        SideState::Failed(e) => {
-            c = c
-                .label(format!("{name}: failed"))
-                .child(status_dot(th.t, StatusHue::Failed, false))
                 .child(label(name))
-                .child(
-                    text(e.message.clone())
-                        .key(format!("{key}/error"))
-                        .font(k.ty.small)
-                        .color(k.c.danger.fg)
-                        .truncate()
-                        .shrink()
-                        .min_w(0.0)
-                        .help(e.details.clone().unwrap_or_else(|| e.message.clone())),
-                );
+                .child(text("idle").font(k.ty.small).color(k.c.text_muted));
         }
+        SideState::Failed(e) => return failed_card(s, side, &name, e, vcx),
+    }
+    c
+}
+
+/// A side that couldn't be read: FU-05's shared "Couldn't refresh" row (✕, the error without
+/// the target's name again, Retry), with the full error under "Details" (FU-10).
+fn failed_card(
+    s: &AppState,
+    side: Side,
+    name: &str,
+    e: &crate::features::connections::ErrorView,
+    vcx: &ViewCtx<'_>,
+) -> El {
+    let th = vcx.th;
+    let k = th.kit;
+    let key = format!("compare/side/{}", side.id());
+    let message = e
+        .message
+        .strip_prefix(&format!("{name}: "))
+        .unwrap_or(&e.message)
+        .to_owned();
+    let open = s.compare.error_open == Some(side);
+    let mut buttons = row().gap(4.0).center_y().child(
+        Button::new("Retry")
+            .variant(ButtonVariant::Outline)
+            .control_size(ControlSize::Small)
+            .on_press(move |s: &mut AppState| super::retry(s, side))
+            .build(k)
+            .key(format!("{key}/retry")),
+    );
+    if e.details.is_some() {
+        buttons = buttons.child(
+            Button::new(if open { "Details ▴" } else { "Details ▾" })
+                .variant(ButtonVariant::GhostMuted)
+                .control_size(ControlSize::Small)
+                .on_press(move |s: &mut AppState| {
+                    s.compare.error_open = (s.compare.error_open != Some(side)).then_some(side);
+                })
+                .build(k)
+                .key(format!("{key}/details-toggle"))
+                .expanded(open),
+        );
+    }
+    let row_el = shell::refresh_failed_row(th, &message)
+        .trailing(buttons)
+        .build(k)
+        .key(format!("{key}/error"))
+        .label(format!("{name}: {message}"));
+    let mut c = col()
+        .key(key.clone())
+        .w(0.0)
+        .grow(1.0)
+        .min_w(0.0)
+        .px(4.0)
+        .radius(k.radius.md)
+        .fill(k.c.layer_01)
+        .border(1.0, k.c.border_muted)
+        .child(row_el);
+    if open && let Some(d) = &e.details {
+        c = c.child(
+            text(format!("{}\n{d}", e.message))
+                .key(format!("{key}/details"))
+                .font(k.ty.mono)
+                .color(k.c.text_muted)
+                .wrap()
+                .selectable(true)
+                .w_full()
+                .px(10.0)
+                .pb(8.0),
+        );
     }
     c
 }
 
 fn sides(s: &AppState, vcx: &ViewCtx<'_>) -> El {
     let k = vcx.th.kit;
-    let mut r = row()
+    let r = row()
         .w_full()
         .gap(8.0)
         .center_y()
         .child(side_card(s, Side::Left, vcx))
-        .child(text("⇄").font(k.ty.ui).color(k.c.text_faint))
+        .child(text("⇄").font(k.ty.ui).color(k.c.text_muted))
         .child(side_card(s, Side::Right, vcx));
+    // The databases' engines (an expected difference) under the cards, so the cards keep their
+    // width for the counts (FU-10).
+    let mut c = col().w_full().gap(4.0).child(r);
     if let Some(note) = s.compare.comparison().and_then(|c| c.database_note()) {
-        r = r.child(
+        c = c.child(
             text(note)
                 .key("compare/db-engine")
                 .font(k.ty.small)
                 .color(k.c.text_faint),
         );
     }
-    r
+    c
 }

@@ -192,6 +192,9 @@ pub struct LineageTab {
     pub fit_pending: bool,
     /// The person moved the camera since the last fit.
     pub moved: bool,
+    /// Pending fits take the whole graph, however small (metrics on: every node, edge chip and
+    /// lane header in view; FU-10), instead of [`canvas::fit_readable`]'s floor.
+    pub fit_whole: bool,
     pub shown: Option<Arc<Shown>>,
     /// Lit nodes and edges; `None` lights everything.
     pub lit: Option<Arc<Lit>>,
@@ -220,6 +223,7 @@ impl LineageTab {
             viewport: None,
             fit_pending: true,
             moved: false,
+            fit_whole: false,
             shown: None,
             lit: None,
             cull: None,

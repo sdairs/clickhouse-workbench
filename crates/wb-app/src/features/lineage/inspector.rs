@@ -41,6 +41,26 @@ pub fn inspector(s: &AppState, sel: &Selection, vcx: &mut ViewCtx<'_>) -> Option
     })
 }
 
+/// An edge kind as words (`writes to`, not `WritesTo`; FU-10).
+pub fn edge_word(kind: wb_lineage::EdgeKind) -> &'static str {
+    use wb_lineage::EdgeKind as E;
+    match kind {
+        E::Triggers => "triggers",
+        E::WritesTo => "writes to",
+        E::Reads => "reads",
+        E::Lookup => "looks up",
+        E::LoadsFrom => "loads from",
+        E::DependsOn => "depends on",
+        E::Consumes => "consumes",
+        E::Ingests => "ingests",
+        E::Routes => "routes to",
+        E::Flushes => "flushes to",
+        E::Unions => "unions",
+        E::Replicates => "replicates",
+        E::InnerStorage => "stores in",
+    }
+}
+
 /// Where the node's facts came from.
 fn source_command(target: &TargetId, node: &Node) -> String {
     match (node.kind, target) {
@@ -263,7 +283,7 @@ fn body(s: &AppState, id: TabId, tab: &LineageTab, sh: &Shown, n: &Node, vcx: &V
         let mut r = row()
             .key(format!("inspector/lineage/edge/{i}"))
             .role("button")
-            .label(format!("{:?} {arrow} {other}", e.kind))
+            .label(format!("{} {arrow} {other}", edge_word(e.kind)))
             .w_full()
             .gap(6.0)
             .py(3.0)
@@ -272,7 +292,7 @@ fn body(s: &AppState, id: TabId, tab: &LineageTab, sh: &Shown, n: &Node, vcx: &V
             .radius(k.radius.sm)
             .center_y()
             .child(
-                text(format!("{:?}", e.kind))
+                text(edge_word(e.kind))
                     .font(k.ty.text_xsmall_medium)
                     .color(k.c.text_muted)
                     .w(72.0),

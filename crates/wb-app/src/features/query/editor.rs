@@ -22,7 +22,9 @@ use crate::state::AppState;
 pub const INDENT: &str = "  ";
 
 /// The editor for `tab`.
-pub fn view(id: TabId, tab: &QueryTab, k: &Kit) -> El {
+/// `prod`: the tab is under WB-049's frame, whose red top edge is the signal there, so the focus
+/// outline (a yellow rule under the banner) is left off (FU-10).
+pub fn view(id: TabId, tab: &QueryTab, prod: bool, k: &Kit) -> El {
     let style = k.ty.mono;
     let spans = decorations(tab, k);
     let field = text_input(&tab.edit, style)
@@ -57,7 +59,7 @@ pub fn view(id: TabId, tab: &QueryTab, k: &Kit) -> El {
             stick_bottom: false,
         })
         .child(field);
-    if focused {
+    if focused && !prod {
         e = e.outline(1.0, 0.0, k.c.border_focus);
     }
     e

@@ -90,7 +90,8 @@ while any agent session runs:
   is visible. TUIs animate a spinner while working, so silence is a good signal. Cleared on the next keystroke
   into the session or new non-cursor output.
 - **running** — otherwise.
-Waiting turns the dot amber with a "needs input" badge and, when the window isn't focused, a dock badge (Rune has no
+Waiting keeps the green dot (the session is live; waiting is a resting state, so not amber, which is for
+transitions) and adds a neutral "needs input" badge, the same word and glyphs in the sidebar and the dock's tab (FU-10), and, when the window isn't focused, a dock badge (Rune has no
 app-icon badge API at the pinned rev, so until it does the in-app signals are the dot and WB-042's tab bell).
 
 **Sidebar.** AGENTS section rows: `<profile> · <project basename>`, status dot, elapsed time; click focuses the

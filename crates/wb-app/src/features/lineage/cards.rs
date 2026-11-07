@@ -29,6 +29,11 @@ const NAME_CH: f32 = 7.5;
 const SMALL_CH: f32 = 6.0;
 /// A chip's padding plus its gap from the text before it.
 const CHIP_PAD: f32 = 16.0;
+/// The widest metrics text a refreshable MV's card takes: its last run, the next run appended to
+/// its schedule, and a short cadence line as a whole.
+const RMV_LAST: &str = "last 999 ms";
+const RMV_NEXT: &str = " · next 00:00";
+const RMV_CADENCE: &str = "every 12 h · next 00:00";
 
 /// A card's size, for the layout: wide enough for the name plus its size chip, and the
 /// second line plus its state badge, clamped to 160–260.
@@ -42,7 +47,17 @@ pub fn size(n: &Node) -> [f32; 2] {
     let badge = badge(n).map_or(0.0, |(l, _)| chars(l) * SMALL_CH + CHIP_PAD);
     let name = chars(&n.name) * NAME_CH + chip;
     let sub = chars(&subtitle(n)) * SMALL_CH + badge;
-    [(name.max(sub) + CHROME_W).clamp(MIN_W, MAX_W), HEIGHT]
+    // A refreshable MV under metrics shows its last run beside the name (with the badge) and its
+    // whole cadence on the second line (`every 1 h · next 10:00`), so its card is sized for both
+    // whether or not metrics are on, and the layout stays put when they turn on (FU-10).
+    let w = if n.kind == NodeKind::RefreshableView {
+        let name = name + chars(RMV_LAST) * SMALL_CH + 6.0 + badge;
+        let cadence = (chars(&subtitle(n)) + chars(RMV_NEXT)).max(chars(RMV_CADENCE)) * SMALL_CH;
+        name.max(cadence)
+    } else {
+        name.max(sub)
+    };
+    [(w + CHROME_W).clamp(MIN_W, MAX_W), HEIGHT]
 }
 
 /// A node id as an element-key part: `/` (Rune's path separator) and `%` percent-encoded.
@@ -202,15 +217,21 @@ pub fn card(
         name_row = name_row.child(text(bytes(b)).font(k.ty.text_xsmall).color(k.c.text_faint));
     }
     let sub = super::metrics_view::card_subtitle(s, id, n).unwrap_or_else(|| subtitle(n));
-    let mut sub_row = row().w_full().gap(6.0).center_y().child(
-        text(sub)
-            .font(k.ty.text_xsmall)
-            .color(k.c.text_muted)
-            .truncate_middle()
-            .grow(1.0)
-            .shrink()
-            .min_w(0.0),
-    );
+    // A refreshable MV's cadence is its own line, cut at the end, and its badge moves up beside
+    // the name so the cadence keeps the width (FU-10).
+    let cadence = super::metrics_view::is_cadence(s, id, n);
+    let sub_text = text(sub.clone())
+        .font(k.ty.text_xsmall)
+        .color(k.c.text_muted)
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0);
+    let sub_text = if cadence {
+        sub_text.truncate().help_when_truncated(sub)
+    } else {
+        sub_text.truncate_middle()
+    };
+    let mut sub_row = row().w_full().gap(6.0).center_y().child(sub_text);
     sub_row = sub_row.children(super::metrics_view::card_chip(s, id, n, th));
     if let Some((label, danger)) = badge(n) {
         let (fg, bg) = if danger {
@@ -218,16 +239,19 @@ pub fn card(
         } else {
             (k.c.text_muted, k.c.layer_03)
         };
-        sub_row = sub_row.child(
-            row()
-                .key(format!("{}/badge", key(n.id.as_str())))
-                .h(16.0)
-                .px(5.0)
-                .radius(4.0)
-                .center()
-                .fill(bg)
-                .child(text(label).font(k.ty.text_xsmall_medium).color(fg)),
-        );
+        let b = row()
+            .key(format!("{}/badge", key(n.id.as_str())))
+            .h(16.0)
+            .px(5.0)
+            .radius(4.0)
+            .center()
+            .fill(bg)
+            .child(text(label).font(k.ty.text_xsmall_medium).color(fg));
+        if cadence {
+            name_row = name_row.child(b);
+        } else {
+            sub_row = sub_row.child(b);
+        }
     }
     let body = col()
         .grow(1.0)

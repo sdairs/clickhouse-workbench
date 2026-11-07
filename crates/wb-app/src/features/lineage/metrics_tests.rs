@@ -1,5 +1,5 @@
 //! WB-038 tests: the metric SQL (Cloud reads through `clusterAllReplicas`), the scenes' trees
-//! (labels, the danger edge, the legend with logs off, no toast), labels fading below zoom 0.5, the
+//! (labels, the danger edge, the legend with logs off, no toast), labels fading below zoom 0.3, the
 //! `M` toggle and its persistence, and over `FakeClickHouse` polling that stops while the tab is
 //! hidden and a runtime failure that turns a basis off without a toast.
 
@@ -18,7 +18,7 @@ use wb_query::fake::{FakeClickHouse, cassette::Cassette};
 use wb_query::http::{HttpDirect, HttpEndpoint};
 use wb_query::transport::{Caps, Resolved, Route};
 
-use super::super::{metrics_scenes, metrics_view, scenes};
+use super::super::{cards, metrics_scenes, metrics_view, scenes};
 use super::*;
 
 const DT: f64 = 1.0 / 60.0;
@@ -112,7 +112,7 @@ fn reads_are_tagged_read_only_and_carry_log_comment_where_settings_reach() {
 }
 
 #[test]
-fn the_traffic_scene_labels_edges_at_zoom_one() {
+fn the_traffic_scene_fits_the_whole_graph_and_labels_its_edges() {
     let rt = runtime(metrics_scenes::traffic);
     let labels = chip_labels(&rt);
     assert!(labels.len() >= 10, "{labels:?}");
@@ -126,8 +126,16 @@ fn the_traffic_scene_labels_edges_at_zoom_one() {
         rt.find("lineage/metrics/legend").is_some(),
         "the legend shows"
     );
-    assert_eq!(tab(&rt).cam.zoom, 1.0);
+    // Fitted whole (FU-10): every node in view, below zoom 1, labels still shown and grown.
+    let z = tab(&rt).cam.zoom;
+    assert!((metrics_view::LABEL_ZOOM..1.0).contains(&z), "{z}");
     assert_eq!(tab(&rt).cam.labels.get(), 1.0);
+    assert!(metrics_view::label_scale(z) > 1.0);
+    let sh = tab(&rt).shown.clone().expect("shown");
+    let vp = [720.0, 600.0];
+    let pan = tab(&rt).cam.pan;
+    assert!(pan[0] >= 0.0 && pan[1] >= 0.0, "{pan:?}");
+    assert!(sh.size[0] * z + pan[0] <= vp[0] + 0.5 && sh.size[1] * z + pan[1] <= vp[1] + 0.5);
 }
 
 fn tab(rt: &Runtime<AppState>) -> &super::super::LineageTab {
@@ -198,13 +206,13 @@ fn kafka_edges_rate_from_the_second_sample() {
 }
 
 #[test]
-fn labels_fade_below_half_zoom_while_edges_stay() {
+fn labels_fade_below_label_zoom_while_edges_stay() {
     let mut rt = runtime(metrics_scenes::traffic);
     let id = tab_id(&rt);
     {
         let t = rt.state.lineage.tabs.get_mut(&id).unwrap();
         let pan = t.cam.pan;
-        t.cam.set(pan, 0.4);
+        t.cam.set(pan, 0.25);
     }
     for _ in 0..30 {
         rt.frame(DT);
@@ -213,7 +221,7 @@ fn labels_fade_below_half_zoom_while_edges_stay() {
     assert!(rt.find("lineage/edges").is_some(), "the edges stay");
     let t = rt.state.lineage.tabs.get_mut(&id).unwrap();
     let pan = t.cam.pan;
-    t.cam.set(pan, 0.5);
+    t.cam.set(pan, metrics_view::LABEL_ZOOM);
     assert_eq!(t.cam.labels.get(), 1.0);
 }
 
@@ -419,4 +427,86 @@ fn a_denied_log_turns_its_basis_off_for_the_session_without_a_toast() {
         label_of(&r.rt, "lineage/metrics/legend/query_views_log").as_deref(),
         Some("query_views_log off")
     );
+}
+
+/// FU-10 item 10: the Kafka chain fits whole on its first layout (no node or edge past the
+/// canvas edge), with its chips still shown.
+#[test]
+fn the_kafka_scene_fits_the_whole_graph_with_its_chips() {
+    let rt = runtime(metrics_scenes::kafka);
+    let t = tab(&rt);
+    let z = t.cam.zoom;
+    assert!(z >= metrics_view::LABEL_ZOOM, "{z}");
+    assert_eq!(t.cam.labels.get(), 1.0);
+    let sh = t.shown.clone().expect("shown");
+    let (vp, pan) = ([720.0, 600.0], t.cam.pan);
+    assert!(pan[0] >= 0.0 && pan[1] >= 0.0, "{pan:?}");
+    assert!(sh.size[0] * z + pan[0] <= vp[0] + 0.5 && sh.size[1] * z + pan[1] <= vp[1] + 0.5);
+}
+
+/// FU-10 items 10/12: an edge chip stays in the gap between its cards (it grows only as far as
+/// the gap allows, and a wide one stacks its error count), so neither card is covered.
+#[test]
+fn edge_chips_stay_between_their_cards() {
+    let rt = runtime(metrics_scenes::traffic);
+    let sh = tab(&rt).shown.clone().expect("shown");
+    let ov = shown_overlay(&rt.state, tab_id(&rt)).expect("an overlay");
+    let rect = |k: &str| rt.presented(k).map(|p| p.0);
+    let mut checked = 0;
+    for e in &sh.graph.edges {
+        if !ov.edges.contains_key(&e.id) {
+            continue;
+        }
+        let Some(c) = rect(&metrics_view::label_key(&e.id)) else {
+            continue;
+        };
+        for n in [&e.from, &e.to] {
+            let Some(r) = rect(&cards::key(n.as_str())) else {
+                continue;
+            };
+            let overlap = c[0] < r[0] + r[2] - 0.5
+                && r[0] < c[0] + c[2] - 0.5
+                && c[1] < r[1] + r[3] - 0.5
+                && r[1] < c[1] + c[3] - 0.5;
+            assert!(
+                !overlap,
+                "{:?} chip {c:?} covers {} {r:?}",
+                e.id,
+                n.as_str()
+            );
+        }
+        checked += 1;
+    }
+    assert!(checked >= 10, "{checked}");
+    // The failed refresh's chip is the widest: it stacks rather than spill onto the cards.
+    let (_, stacked) = metrics_view::chip_fit("0 refreshes", Some("1 err"), 0.45, 90.0);
+    assert!(stacked);
+    let (f, stacked) = metrics_view::chip_fit("333/s", None, 0.45, 90.0);
+    assert!(!stacked && f > 1.0, "{f}");
+}
+
+/// FU-10 item 12: a refreshable MV's card is wide enough for its whole cadence line.
+#[test]
+fn a_refreshable_card_fits_its_whole_cadence() {
+    let rt = runtime(metrics_scenes::traffic);
+    let id = tab_id(&rt);
+    let sh = tab(&rt).shown.clone().expect("shown");
+    let mut seen = 0;
+    for n in sh
+        .graph
+        .nodes
+        .iter()
+        .filter(|n| metrics_view::is_cadence(&rt.state, id, n))
+    {
+        let line = metrics_view::card_subtitle(&rt.state, id, n).expect("a cadence");
+        assert!(line.contains(" · next "), "{line}");
+        let w = cards::size(n)[0];
+        assert!(
+            w - 72.0 >= line.chars().count() as f32 * 6.0,
+            "{}: {w} for {line}",
+            n.name
+        );
+        seen += 1;
+    }
+    assert!(seen >= 2, "{seen}");
 }

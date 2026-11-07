@@ -52,6 +52,9 @@ Terminal backend is alacritty only: no Ghostty work.
 14. **SQL is not a shell command.** `prodsafety-drop-confirm` shows the statement as a plain mono SQL line, no `$`.
 15. **One ellipsis.** "…" everywhere ("Reading both sides…", "reading metrics…", "Choose binary…").
 16. Nit: `query-prod-unlocked` shows "2 rows" twice; keep the status line.
+    The second "2 rows" is the results tab bar's count (`features/results/panes.rs`), which is outside this
+    issue's Files and shows on every query tab, not only prod: it stays until an issue owning `features/results`
+    drops it.
 
 ## Part B — behaviour bugs
 
@@ -71,3 +74,9 @@ Terminal backend is alacritty only: no Ghostty work.
 `features/{agents,compare,lineage,prodsafety,terminal,query}` (query toolbar only), plus WB-045's issue text for item 1.
 
 ## Log
+
+- 2026-11-07 — merged. Wave-7 review fixes for the new views: agents "needs input" off amber; Compare inspector filled,
+  "same" hunks drawn neutral, wake copy fixed, database picker disabled without a target; lineage metrics fitted on
+  first layout, chips kept inside the card gap, `WritesTo` no longer shown; prod banner rule removed, locked tabs no
+  longer offer "Run read-only" for writes/DDL; SQL shown without a `$` prompt; duplicate "2 rows" dropped. Doc drift:
+  WB-038 label-hide zoom now 0.3 (`LABEL_ZOOM`), WB-039 notes. Passed round 3.

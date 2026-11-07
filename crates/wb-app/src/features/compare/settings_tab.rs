@@ -60,7 +60,7 @@ impl Group {
         match self {
             Group::Session => "Session settings (system.settings, changed)",
             Group::Server => "Server settings (system.server_settings, changed)",
-            Group::Service => "Cloud service settings (cloud service settings list)",
+            Group::Service => "Cloud service settings",
         }
     }
 

@@ -2,18 +2,16 @@
 //! `fixtures/lineage/metrics/`: `lineage-metrics` (seed with traffic), `lineage-metrics-errors` (a
 //! failing MV, its edge picked), `lineage-metrics-logs-off` (no part_log, no query_views_log),
 //! `lineage-metrics-kafka` (two samples, so the Kafka edge has a rate) and
-//! `lineage-metrics-loading` (on, nothing read yet). The camera sits at zoom 1 so labels show.
+//! `lineage-metrics-loading` (on, nothing read yet). Each fits the whole graph on its first layout,
+//! as turning metrics on does (FU-10), so no node, chip or lane header is cut.
 
-use wb_lineage::{EdgeId, MetricRows, NodeId};
+use wb_lineage::{EdgeId, MetricRows};
 
 use super::metrics;
 use super::scenes::{local, prime, seed_tab};
 use super::source::{FixtureLineageSource, fixtures_dir};
 use crate::shell::TabId;
 use crate::state::AppState;
-
-/// The canvas size at the 1280×800 snapshot (as WB-035's scenes use).
-const SNAP_VIEWPORT: [f32; 2] = [720.0, 600.0];
 
 /// `fixtures/lineage/metrics/<name>`.
 pub fn rows(name: &str) -> MetricRows {
@@ -41,20 +39,21 @@ pub fn turn_on(s: &mut AppState, id: TabId) {
     }
 }
 
-/// Zoom 1, centred on `node`, kept on the first live layout too.
-fn camera_on(s: &mut AppState, id: TabId, node: &str, dx: f32) {
-    let Some(tab) = s.lineage.tabs.get_mut(&id) else {
-        return;
-    };
-    let Some(sh) = tab.shown.clone() else { return };
-    tab.viewport = Some(SNAP_VIEWPORT);
-    tab.cam.set([0.0, 0.0], 1.0);
-    if let Some(b) = sh.layout.node(&NodeId(node.into())) {
-        let r = super::canvas::world_rect(&sh, b.rect);
-        super::canvas::centre_on(tab, [r[0] + r[2] / 2.0 + dx, r[1] + r[3] / 2.0]);
+/// The canvas size at the 1280×800 snapshot with the legend row (a one-frame `--snap` never sees
+/// a layout, so the fit uses it).
+const SNAP_VIEWPORT: [f32; 2] = [720.0, 600.0];
+
+/// The whole graph fitted as metrics fit it (down to the chips' zoom), at the snapshot's canvas
+/// size now and on the first live layout.
+fn fit_whole(s: &mut AppState, id: TabId) {
+    if let Some(tab) = s.lineage.tabs.get_mut(&id) {
+        tab.fit_whole = true;
+        tab.viewport = Some(SNAP_VIEWPORT);
+        tab.fit_pending = true;
+        super::canvas::fit_if_pending(tab);
+        tab.viewport = None;
+        tab.fit_pending = true;
     }
-    tab.viewport = None;
-    tab.fit_pending = false;
 }
 
 fn seed_with(s: &mut AppState, samples: &[MetricRows]) -> TabId {
@@ -68,7 +67,7 @@ fn seed_with(s: &mut AppState, samples: &[MetricRows]) -> TabId {
 
 pub fn traffic(s: &mut AppState) {
     let id = seed_with(s, &[rows("seed-traffic.json")]);
-    camera_on(s, id, "t:raw.mv_land", -130.0);
+    fit_whole(s, id);
 }
 
 pub fn errors(s: &mut AppState) {
@@ -78,18 +77,18 @@ pub fn errors(s: &mut AppState) {
         id,
         EdgeId("t:raw.mv_geo->t:mart.events_geo:WritesTo".into()),
     );
-    camera_on(s, id, "t:raw.mv_geo", 0.0);
+    fit_whole(s, id);
 }
 
 pub fn logs_off(s: &mut AppState) {
     let id = seed_with(s, &[rows("logs-off.json")]);
-    camera_on(s, id, "t:raw.mv_land", -130.0);
+    fit_whole(s, id);
 }
 
 pub fn loading(s: &mut AppState) {
     let id = seed_tab(s);
     turn_on(s, id);
-    camera_on(s, id, "t:raw.mv_land", -130.0);
+    fit_whole(s, id);
 }
 
 pub fn kafka(s: &mut AppState) {
@@ -106,5 +105,5 @@ pub fn kafka(s: &mut AppState) {
     for m in kafka_samples().into_iter().take(2) {
         metrics::prime(s, &local(), m);
     }
-    camera_on(s, id, "t:raw.mv_kafka", -150.0);
+    fit_whole(s, id);
 }

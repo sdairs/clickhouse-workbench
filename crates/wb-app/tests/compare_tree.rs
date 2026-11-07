@@ -1,7 +1,7 @@
 #![allow(clippy::expect_used)]
 //! WB-039's `--tree` assertions through the built `chwb` binary: `compare-local-vs-cloud` (events
-//! selected: the split diff with the expected engine annotations on the right side, at the engine
-//! line) and `compare-one-side-error` (the left unreachable: the right's objects show, the diff and
+//! selected: the diff, unified at 1280 pt, with the expected engine annotations on the right side
+//! at the engine line) and `compare-one-side-error` (the left unreachable: the right's objects show, the diff and
 //! Generate migration are off).
 
 use std::path::{Path, PathBuf};
@@ -60,7 +60,7 @@ fn shown(els: &[Value], key: &str) -> String {
 }
 
 #[test]
-fn events_shows_a_split_diff_annotated_on_the_engine_line() {
+fn events_shows_its_diff_annotated_on_the_engine_line() {
     let els = tree("compare-local-vs-cloud");
     let diff = rect(find(&els, "compare/diff").expect("the diff"));
     assert!(find(&els, "compare/summary/row/events").is_some());
@@ -72,11 +72,10 @@ fn events_shows_a_split_diff_annotated_on_the_engine_line() {
     );
     let policy = shown(&els, "compare/note/0-r-1");
     assert!(policy.contains("storage_policy"), "{policy}");
+    // At 1280 a side can't hold the longest DDL line, so the diff is unified, not wrapped mid-token
+    // (FU-10; the split view is checked at a wider window in `compare::tests`).
     let note = rect(find(&els, "compare/note/0-r-0").expect("note"));
-    assert!(
-        note[0] >= diff[0] + diff[2] / 2.0 - 8.0,
-        "{note:?} in {diff:?}"
-    );
+    assert!(note[0] >= diff[0], "{note:?} in {diff:?}");
     // It sits right under the `ENGINE = MergeTree` line (the last line above it naming an engine).
     let engine_line = els
         .iter()
@@ -86,7 +85,7 @@ fn events_shows_a_split_diff_annotated_on_the_engine_line() {
                 .is_some_and(|t| t.contains("MergeTree") && !t.contains("Expected"))
         })
         .map(rect)
-        .filter(|r| r[1] < note[1] && r[0] >= diff[0] + diff[2] / 2.0 - 8.0)
+        .filter(|r| r[1] < note[1] && r[0] >= diff[0])
         .map(|r| r[1] + r[3])
         .fold(f64::MIN, f64::max);
     assert!(
