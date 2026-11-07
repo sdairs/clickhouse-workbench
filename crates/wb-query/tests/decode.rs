@@ -4,7 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)] // tests panic on failure by design
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use proptest::prelude::*;
 use serde_json::Value;
@@ -78,7 +78,15 @@ fn load(path: &Path) -> Fixture {
     }
 }
 
-fn all_fixtures() -> Vec<Fixture> {
+/// Every captured fixture, read once per test binary. The split property runs many cases;
+/// re-reading the directory for each one let a fixture being (re)captured mid-run fail a case
+/// that the decoder never saw (FU-09), so all tests share one snapshot.
+fn all_fixtures() -> &'static [Fixture] {
+    static ALL: OnceLock<Vec<Fixture>> = OnceLock::new();
+    ALL.get_or_init(read_all_fixtures)
+}
+
+fn read_all_fixtures() -> Vec<Fixture> {
     let mut out = Vec::new();
     for dir in std::fs::read_dir(fixtures_dir()).unwrap() {
         let dir = dir.unwrap().path();
@@ -148,7 +156,7 @@ fn result(events: Vec<QueryEvent>) -> (ResultSet, QueryEvent) {
 fn type_strings_in_fixtures_round_trip() {
     let mut seen = 0;
     for f in all_fixtures() {
-        for e in decode(&f) {
+        for e in decode(f) {
             if let QueryEvent::Schema(s) = e {
                 for c in &s.columns {
                     assert!(
@@ -451,18 +459,21 @@ fn sorting_is_typed_with_nulls_last() {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(64))]
+    // `PROPTEST_CASES=5000` for a long run; 64 by default.
+    #![proptest_config(ProptestConfig::with_cases(
+        std::env::var("PROPTEST_CASES").ok().and_then(|n| n.parse().ok()).unwrap_or(64)
+    ))]
     #[test]
     fn random_splits_give_identical_events(cuts in proptest::collection::vec(0usize..12_000, 0..24)) {
         for f in all_fixtures() {
             let mut cuts = cuts.clone();
             cuts.sort_unstable();
-            let whole = format!("{:?}", decode(&f));
-            let split = format!("{:?}", decode_split(&f, &cuts, 100_000));
+            let whole = format!("{:?}", decode(f));
+            let split = format!("{:?}", decode_split(f, &cuts, 100_000));
             prop_assert_eq!(&whole, &split, "{}", f.name);
             let byte_by_byte: Vec<usize> = if f.body.len() < 1500 { (0..f.body.len()).collect() } else { vec![] };
             if !byte_by_byte.is_empty() {
-                prop_assert_eq!(&whole, &format!("{:?}", decode_split(&f, &byte_by_byte, 100_000)));
+                prop_assert_eq!(&whole, &format!("{:?}", decode_split(f, &byte_by_byte, 100_000)));
             }
         }
     }

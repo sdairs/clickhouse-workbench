@@ -157,7 +157,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "response": { "status": status, "headers": headers, "chunks": chunks },
         });
         let path = out.join(format!("{}.json", case.name));
-        std::fs::write(&path, serde_json::to_string_pretty(&doc)? + "\n")?;
+        // Write then rename, so tests reading the directory never see a half-written cassette.
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, serde_json::to_string_pretty(&doc)? + "\n")?;
+        std::fs::rename(&tmp, &path)?;
         println!("{} → {status}", path.display());
     }
     Ok(())
