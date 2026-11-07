@@ -232,7 +232,9 @@ impl PipesFetch {
             self.org.as_str(),
         ])
         .json()
-        .label("Read ClickPipes for lineage");
+        .label("Read ClickPipes for lineage")
+        // A per-service fan-out (Map and Lineage): never ahead of a person's Run (D-18).
+        .background();
         if let Some(cwd) = &self.cwd {
             inv = inv.cwd(cwd.clone());
         }
@@ -240,10 +242,69 @@ impl PipesFetch {
     }
 }
 
-/// The real source: `system.*` over the target's transport, plus ClickPipes for Cloud services.
+/// A Cloud service's ClickPipes as read once, kept in the shared facts cache (FU-21:
+/// `wb_core::FactsCache`, kind `ClickPipes`) so the Map and Lineage read each service once per
+/// 10 minutes.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PipesFact {
+    pub rows: Vec<ClickPipeRow>,
+    /// `clickpipe list` exited 4.
+    pub need_sign_in: bool,
+    /// Another failure's message.
+    pub error: Option<String>,
+}
+
+impl PipesFact {
+    /// A read's outcome as a fact.
+    pub fn of(r: &Result<Vec<ClickPipeRow>, ChctlError>) -> Self {
+        match r {
+            Ok(rows) => PipesFact {
+                rows: rows.clone(),
+                ..PipesFact::default()
+            },
+            Err(ChctlError::AuthRequired { .. }) => PipesFact {
+                need_sign_in: true,
+                ..PipesFact::default()
+            },
+            Err(e) => PipesFact {
+                error: Some(e.to_string()),
+                ..PipesFact::default()
+            },
+        }
+    }
+
+    /// The warning a lineage fetch reports for it.
+    pub fn warning(&self) -> Option<FetchWarning> {
+        if self.need_sign_in {
+            Some(FetchWarning::PipesNeedSignIn)
+        } else {
+            self.error.clone().map(FetchWarning::PipesFailed)
+        }
+    }
+
+    /// What a lineage fetch that read the pipes itself found: its rows and warnings.
+    pub fn from_parts(rows: &[ClickPipeRow], warnings: &[FetchWarning]) -> Self {
+        let mut p = PipesFact {
+            rows: rows.to_vec(),
+            ..PipesFact::default()
+        };
+        for w in warnings {
+            match w {
+                FetchWarning::PipesNeedSignIn => p.need_sign_in = true,
+                FetchWarning::PipesFailed(m) => p.error = Some(m.clone()),
+                FetchWarning::Capped(_) => {}
+            }
+        }
+        p
+    }
+}
+
+/// The real source: `system.*` over the target's transport, plus ClickPipes for Cloud services
+/// (from `known_pipes` when the shared cache has them, else read with `pipes`).
 pub struct QueryLineageSource {
     pub resolve: Resolve,
     pub pipes: Option<PipesFetch>,
+    pub known_pipes: Option<PipesFact>,
     pub cloud: bool,
 }
 
@@ -280,9 +341,13 @@ impl LineageSource for QueryLineageSource {
             }
             Err(e) => return Err(q(e)),
         };
-        let clickpipes = match &self.pipes {
-            None => Vec::new(),
-            Some(p) => {
+        let clickpipes = match (&self.known_pipes, &self.pipes) {
+            (Some(k), _) => {
+                warnings.extend(k.warning());
+                k.rows.clone()
+            }
+            (None, None) => Vec::new(),
+            (None, Some(p)) => {
                 match wb_chctl::json::<Vec<ClickPipeRow>>(p.chctl.as_ref(), p.invocation()).await {
                     Ok(rows) => rows,
                     Err(ChctlError::AuthRequired { .. }) => {
@@ -311,6 +376,53 @@ impl LineageSource for QueryLineageSource {
             warnings,
         })
     }
+}
+
+/// The real source: WB-024's transport from the query feature's resolver, and ClickPipes for
+/// Cloud services through the auth-aware chctl (an exit 4 reaches WB-016's sign-in flow).
+pub fn query_source(s: &crate::state::AppState, t: &TargetId) -> Arc<dyn LineageSource> {
+    let target = s.inventory.store.get(t).cloned();
+    let resolver = s.query.resolver.clone();
+    let resolve: Resolve = Arc::new(move || {
+        let target = target.clone().ok_or_else(|| {
+            LineageError::NotReady("the target is not in the inventory yet: refresh".into())
+        })?;
+        resolver(&target)
+            .map(|r| r.transport)
+            .map_err(|e| LineageError::NotReady(format!("{}: {e}", target.display_name)))
+    });
+    let chctl = crate::features::cloud_auth::aware_chctl(s).or_else(|| {
+        s.services
+            .fake()
+            .map(|f| f.clone() as Arc<dyn wb_chctl::Chctl>)
+    });
+    // ClickPipes read in the last 10 minutes (by the Map or an earlier fetch) are not read again.
+    let known_pipes = s
+        .inventory
+        .facts
+        .fresh::<PipesFact>(
+            t,
+            wb_core::FactKind::ClickPipes,
+            s.lineage.now.max(s.map.now),
+        )
+        .map(|p| (*p).clone());
+    let pipes = match (t, chctl) {
+        (TargetId::CloudService { org, id }, Some(chctl)) if known_pipes.is_none() => {
+            Some(PipesFetch {
+                chctl,
+                org: org.clone(),
+                service: id.clone(),
+                cwd: crate::features::cloud_auth::cloud_cwd(s),
+            })
+        }
+        _ => None,
+    };
+    Arc::new(QueryLineageSource {
+        resolve,
+        cloud: matches!(t, TargetId::CloudService { .. }),
+        pipes,
+        known_pipes,
+    })
 }
 
 #[derive(serde::Deserialize)]

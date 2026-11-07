@@ -116,6 +116,8 @@ fn targets(s: &AppState, q: &str) -> Vec<PaletteItem> {
     s.inventory
         .store
         .iter()
+        // The active organization's Cloud targets only (FU-21).
+        .filter(|t| s.inventory.in_active_scope(t))
         .filter_map(|t| {
             let title = match t.kind {
                 Engine::ClickHouse => t.display_name.clone(),

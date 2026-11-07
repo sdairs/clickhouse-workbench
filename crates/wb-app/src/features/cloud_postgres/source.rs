@@ -75,7 +75,8 @@ pub fn org_transitional(s: &AppState, org: &str) -> bool {
 /// Watches each org's Postgres list (and unwatches orgs that went), and retimes it. True when
 /// the store changed.
 pub fn sync(s: &mut AppState) -> bool {
-    let orgs: Vec<String> = s.inventory.orgs.iter().map(|o| o.id.clone()).collect();
+    // The orgs the inventory polls (FU-21: expanded ones, and the active one's first load).
+    let orgs: Vec<String> = s.inventory.polled_orgs();
     let want: Vec<String> = orgs.iter().filter(|o| lists(s, o)).cloned().collect();
     let mut changed = false;
     let gone: Vec<String> = s
@@ -87,6 +88,11 @@ pub fn sync(s: &mut AppState) -> bool {
         .collect();
     for org in gone {
         s.inventory.scheduler.unwatch(&kind(&org));
+        s.cloud_postgres.watched.retain(|o| *o != org);
+        if s.inventory.orgs.iter().any(|o| o.id == org) {
+            // Collapsed, not gone: its loaded rows stay for open tabs.
+            continue;
+        }
         let at = s.cloud_postgres.now;
         changed |= !s
             .inventory
@@ -97,7 +103,6 @@ pub fn sync(s: &mut AppState) -> bool {
                 at,
             })
             .is_empty();
-        s.cloud_postgres.watched.retain(|o| *o != org);
     }
     let slow = s.inventory.scheduler.cadence().cloud;
     for org in &want {

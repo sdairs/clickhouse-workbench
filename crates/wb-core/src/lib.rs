@@ -11,6 +11,7 @@ pub mod compare_pairs;
 pub mod consumers;
 pub mod driver;
 pub mod env_tags;
+pub mod facts_cache;
 pub mod history;
 pub mod inventory;
 pub mod jobs;
@@ -27,6 +28,7 @@ pub mod target_id;
 
 pub use driver::{Completion, Driver, InlineDriver, Request, TokioDriver, Wake};
 pub use env_tags::{EnvTags, Suggestion, suggest};
+pub use facts_cache::{FactKind, FactsCache};
 pub use inventory::InventoryStore;
 pub use jobs::{Job, JobEvent, JobId, JobRunner, JobSpec, JobState};
 pub use model::{

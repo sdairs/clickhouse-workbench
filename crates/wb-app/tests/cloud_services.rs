@@ -86,8 +86,12 @@ fn left_of_label(els: &[serde_json::Value], row_key: &str) -> f64 {
 fn mixed_rows_details_and_warehouse_indentation() {
     let dir = out_dir("mixed");
     let els = tree("cloud-services-mixed", None, "0.2", &dir);
-    let section = shown(&els, &format!("cloud_services/section/{ORG}")).unwrap_or_default();
-    assert!(section.contains("Cloud · Acme Example"), "{section}");
+    // FU-21: one ClickHouse Cloud section, the organization a row in it, active.
+    let section = shown(&els, "cloud_services/section").unwrap_or_default();
+    assert!(section.contains("ClickHouse Cloud"), "{section}");
+    let org = shown(&els, &format!("cloud_services/org/{ORG}")).unwrap_or_default();
+    assert!(org.contains("Acme Example"), "{org}");
+    assert!(find(&els, &format!("cloud_services/org/{ORG}/active")).is_some());
     for (id, name, detail) in [
         ("5", "prod-eu", "25.8"),
         // FU-12 1: no room for the whole detail beside the name, so its first part, whole.

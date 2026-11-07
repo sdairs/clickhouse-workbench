@@ -22,7 +22,7 @@ the budget itself, ClickHouse yellow (brand), "hibernating" stays `?`.
    dot or "active" pill as Local's project uses; not a colour alone). Expanding fetches that organization's
    `cloud service list` and `cloud postgres list` once, then polls it every 30 s while expanded and visible.
    Collapsed organizations are not polled. Clicking an organization's name makes it active (and expands it).
-   Expanded state and the active organization persist (`state.toml`). First run: the organization from
+   Expanded state and the active organization persist (`workspace.json`, `extra.cloud_services`). First run: the organization from
    `cloud org list` with the most recent use, else the first, is active and expanded; the rest collapsed.
 2. **Active organization as context.** Query target pickers (WB-025 target chip, ⌘K "Open query tab on…"), Compare's
    pickers, the Map, Fleet's Cloud card and Cloud activity list only the active organization's services. Each shows
@@ -71,3 +71,10 @@ tests.rs}`, `features/lineage/source.rs` (cache use only), `features/fleet` Clou
 `wb-core/src/facts_cache.rs`, `state.rs`/persist registration lines, fixtures. Do not build the budget (FU-20 owns `budget.rs`, `services.rs`'s spawn path and the runner).
 
 ## Log
+
+- 2026-11-07 — merged. D-18 part 2. Landed: sidebar ClickHouse Cloud section with collapsed orgs, active-org marker
+  and persisted state; services fetched and polled only for expanded/active orgs; pickers, Compare, Map, Fleet Cloud
+  card and activity scoped to the active org; Map one org, ≤20 per-service facts with "Load 20 more", 10-minute
+  `facts_cache` shared with Lineage, 10-minute auto refresh and forced Refresh; background Cloud loops pause after
+  60 s unfocused; scenario `cloud-nine-orgs.toml` and the five sidebar/picker/map scenes. Passed round 4 (fixes:
+  Postgres page unfocused polling, Read replicas nesting, test file split under 800 lines).

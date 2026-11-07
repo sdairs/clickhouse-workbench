@@ -7,7 +7,7 @@
 //!   raw view and the `get` command. `get` returns no credentials: when the keychain has no
 //!   password the page links to Reset password.
 //! - Polling: every 5 s in a transitional state, else 30 s, while the page shows; held while the
-//!   window is hidden or Cloud is paused; failures back off to the Cloud cap. A job on the service
+//!   window is hidden, unfocused past a minute, or Cloud is paused; failures back off to the Cloud cap. A job on the service
 //!   polls it instead. WB-017's Refresh (which clears the shell's `last_poll`) polls at once.
 //! - `resource_not_found` removes the target and the shell says "This service no longer exists".
 
@@ -20,7 +20,7 @@ use serde_json::Value;
 use wb_chctl::models::cloud_postgres::PostgresService;
 use wb_chctl::{ChctlError, Invocation, Output};
 use wb_core::secrets::{Redactor, SecretKind};
-use wb_core::{Scope, Target, TargetId, Update, Visibility, map};
+use wb_core::{Scope, Target, TargetId, Update, map};
 
 use super::page_cards::{access, card, copy_button, kv, kv_with, line, or_dash, pair, raw, tags};
 use super::{actions, source, status};
@@ -185,7 +185,8 @@ pub fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         return changed;
     };
     let sched = &s.inventory.scheduler;
-    if sched.visibility() == Visibility::Hidden || sched.cloud_paused() {
+    // Hidden, unfocused past a minute (FU-21) or paused by an exit 4.
+    if sched.background_paused() || sched.cloud_paused() {
         if let Some(p) = s.cloud_postgres.pages.get_mut(&tab) {
             p.held = true;
         }

@@ -321,7 +321,11 @@ pub fn build(s: &AppState) -> Vec<Card<'_>> {
                 auth_required: false,
             });
         }
-        for o in orgs {
+        // The active organization's card only (FU-21, D-18): switch it in the sidebar.
+        for o in orgs
+            .into_iter()
+            .filter(|o| inv.active_org() == Some(o.id.as_str()))
+        {
             let mut all: Vec<&Target> = cloud_services::rows::ordered(inv.store.iter(), &o.id)
                 .into_iter()
                 .map(|(_, t)| t)

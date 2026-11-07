@@ -124,9 +124,12 @@ pub fn org_rows(s: &AppState, org: &str, vcx: &mut ViewCtx<'_>) -> (usize, Vec<E
                 .count(unlinked)
                 .build(k)
                 .key(key.clone());
+            // Nested under the org like its service rows (FU-21): one INDENT in, so its title
+            // lines up with a depth-1 row's content and the next org row doesn't read as under it.
             let el = row()
                 .key(format!("{key}/group"))
                 .w_full()
+                .pl(rune_kit::shell::INDENT)
                 .child(header)
                 .on_press(move |s: &mut AppState| select_id(s, sel_id.clone()));
             out.push(if stale { el.opacity(0.55) } else { el });
@@ -151,7 +154,8 @@ fn row_el(s: &AppState, place: Place, t: &Target, stale: bool, vcx: &mut ViewCtx
         Place::Unlinked => status::replica_detail(t, false),
     };
     // The "Read replicas" header groups the unlinked ones; a linked one sits under its primary.
-    let depth = if place == Place::Linked { 1 } else { 0 };
+    // One level under the org row (FU-21); a linked replica one more.
+    let depth = if place == Place::Linked { 2 } else { 1 };
     let busy = status::transitional(t) || actions::job_running(s, &t.id);
     // Busy shows as the shared transition dot, pulsing, not a trailing spinner (FU-11 item 15).
     let (hue, pulse) = if busy {

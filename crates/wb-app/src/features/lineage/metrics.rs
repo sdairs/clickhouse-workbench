@@ -30,7 +30,7 @@ use rune::Tx;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use wb_chctl::{CommandRecord, CommandSink, Invocation, Outcome};
-use wb_core::{Target, TargetId, Visibility};
+use wb_core::{Target, TargetId};
 use wb_lineage::overlay::{
     DictionaryMetricRow, KafkaConsumerRow, PartLogRow, QueueFileRow, RefreshMetricRow, ViewLogRow,
     attribute_inner,
@@ -325,7 +325,8 @@ pub fn restore(s: &mut AppState, id: TabId, v: &Value) {
 
 /// The tab metrics read for right now: a Lineage tab in front, metrics on, the window visible.
 pub fn visible(s: &AppState) -> Option<(TabId, TargetId)> {
-    if s.inventory.scheduler.visibility() == Visibility::Hidden {
+    // Hidden, or unfocused past a minute (FU-21): background reads stop.
+    if s.inventory.scheduler.background_paused() {
         return None;
     }
     let id = super::active(s)?;

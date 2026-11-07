@@ -1,0 +1,98 @@
+[
+  {
+    "id": "00000000-0000-4000-8907-000000000001",
+    "name": "gamma-prod",
+    "provider": "aws",
+    "region": "us-east-1",
+    "state": "running",
+    "clickhouseVersion": "25.8.1.8909",
+    "endpoints": [
+      {
+        "protocol": "https",
+        "host": "gamma-prod.us-east-1.aws.example.invalid",
+        "port": 8443,
+        "username": "default"
+      }
+    ],
+    "numReplicas": 2,
+    "minReplicas": 2,
+    "maxReplicas": 2,
+    "replicaMemoryGb": 8,
+    "minReplicaMemoryGb": 8,
+    "maxReplicaMemoryGb": 8,
+    "idleScaling": true,
+    "idleTimeoutMinutes": 15,
+    "ipAccessList": [],
+    "createdAt": "2026-03-04T09:30:00Z",
+    "isPrimary": true,
+    "isReadonly": false,
+    "releaseChannel": "default",
+    "dataWarehouseId": "00000000-0000-4000-8907-000000000001",
+    "privateEndpointIds": [],
+    "tags": []
+  },
+  {
+    "id": "00000000-0000-4000-8907-000000000002",
+    "name": "gamma-staging",
+    "provider": "aws",
+    "region": "us-east-1",
+    "state": "idle",
+    "clickhouseVersion": "25.8.1.8909",
+    "endpoints": [
+      {
+        "protocol": "https",
+        "host": "gamma-staging.us-east-1.aws.example.invalid",
+        "port": 8443,
+        "username": "default"
+      }
+    ],
+    "numReplicas": 2,
+    "minReplicas": 2,
+    "maxReplicas": 2,
+    "replicaMemoryGb": 8,
+    "minReplicaMemoryGb": 8,
+    "maxReplicaMemoryGb": 8,
+    "idleScaling": true,
+    "idleTimeoutMinutes": 15,
+    "ipAccessList": [],
+    "createdAt": "2026-03-04T09:30:00Z",
+    "isPrimary": true,
+    "isReadonly": false,
+    "releaseChannel": "default",
+    "dataWarehouseId": "00000000-0000-4000-8907-000000000002",
+    "privateEndpointIds": [],
+    "tags": []
+  },
+  {
+    "id": "00000000-0000-4000-8907-000000000003",
+    "name": "gamma-dev",
+    "provider": "aws",
+    "region": "us-east-1",
+    "state": "stopped",
+    "clickhouseVersion": "25.8.1.8909",
+    "endpoints": [
+      {
+        "protocol": "https",
+        "host": "gamma-dev.us-east-1.aws.example.invalid",
+        "port": 8443,
+        "username": "default"
+      }
+    ],
+    "numReplicas": 2,
+    "minReplicas": 2,
+    "maxReplicas": 2,
+    "replicaMemoryGb": 8,
+    "minReplicaMemoryGb": 8,
+    "maxReplicaMemoryGb": 8,
+    "idleScaling": true,
+    "idleTimeoutMinutes": 15,
+    "ipAccessList": [],
+    "createdAt": "2026-03-04T09:30:00Z",
+    "isPrimary": true,
+    "isReadonly": false,
+    "releaseChannel": "default",
+    "dataWarehouseId": "00000000-0000-4000-8907-000000000003",
+    "privateEndpointIds": [],
+    "tags": []
+  }
+]

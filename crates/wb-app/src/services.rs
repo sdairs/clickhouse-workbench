@@ -166,9 +166,16 @@ impl Services {
         Arc::new(Budgeted::new(inner, self.budget.clone(), lane))
     }
 
+    /// Marks the window unfocused or focused, as `App::on_focus` does (tests drive it).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn set_unfocused(&mut self, unfocused: bool) {
+        self.unfocused = unfocused;
+    }
+
     fn visibility(&self) -> Visibility {
         match &self.handle {
-            // Headless, or before the window is ready.
+            // Headless, or before the window is ready (tests may mark it unfocused).
+            None if self.unfocused => Visibility::Visible,
             None => Visibility::Focused,
             Some(h) if !h.is_visible() => Visibility::Hidden,
             Some(_) if self.unfocused => Visibility::Visible,
@@ -241,10 +248,10 @@ pub fn install(app: App<AppState>) -> App<AppState> {
     })
 }
 
-fn on_focus(s: &mut AppState, focused: bool, _tx: &mut Tx) {
+fn on_focus(s: &mut AppState, focused: bool, tx: &mut Tx) {
     s.services.unfocused = !focused;
-    let v = s.services.visibility();
-    s.inventory.scheduler.set_visibility(v, 0.0);
+    // The next poll hands the scheduler the change with the app time (FU-21's dormancy).
+    tx.wake_after(Duration::ZERO);
 }
 
 /// After the first frame: the runtime, then the fake or `locate` + the runner.

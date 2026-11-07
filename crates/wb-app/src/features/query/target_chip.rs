@@ -81,14 +81,7 @@ fn target_combo(s: &AppState, id: TabId, vcx: &mut ViewCtx<'_>) -> El {
     let k = vcx.th.kit;
     let th = vcx.th;
     let current = s.query.tabs.get(&id).and_then(|t| t.target.clone());
-    let mut targets: Vec<_> = s
-        .inventory
-        .store
-        .iter()
-        .filter(|t| t.kind == Engine::ClickHouse)
-        .collect();
-    targets.sort_by(|a, b| a.display_name.cmp(&b.display_name));
-    let options: Vec<ComboboxOption> = targets
+    let mut options: Vec<ComboboxOption> = picker_targets(s, current.as_ref())
         .iter()
         .map(|t| {
             let mut o = ComboboxOption::new(t.id.key(), t.display_name.clone());
@@ -100,6 +93,9 @@ fn target_combo(s: &AppState, id: TabId, vcx: &mut ViewCtx<'_>) -> El {
             o
         })
         .collect();
+    if let Some(note) = org_note(s) {
+        options.push(note);
+    }
     let chosen = current.as_ref().and_then(|c| s.inventory.store.get(c));
     let mut trigger = row()
         .key("query/target-chip")
@@ -121,6 +117,22 @@ fn target_combo(s: &AppState, id: TabId, vcx: &mut ViewCtx<'_>) -> El {
             );
             if let Some(b) = badge::env_badge(t.env.as_ref(), th) {
                 trigger = trigger.child(b);
+            }
+            if let Some(org) = other_org(s, &t.id) {
+                // A tab on another organization's service keeps working and says whose it is;
+                // once its org has gone unrefreshed for 5 minutes, that its status may be old.
+                let stale = s.inventory.unpolled_stale(t, s.cloud_services.now);
+                let note = if stale {
+                    format!("· {org} · not refreshed")
+                } else {
+                    format!("· {org}")
+                };
+                trigger = trigger.child(
+                    text(note)
+                        .key("query/target-org")
+                        .font(k.ty.small)
+                        .color(k.c.text_muted),
+                );
             }
         }
         None => {
@@ -156,6 +168,49 @@ fn target_combo(s: &AppState, id: TabId, vcx: &mut ViewCtx<'_>) -> El {
         s.query.target_combo.close();
     })
     .build(k, vcx.layer)
+}
+
+/// What the target picker lists: ClickHouse targets, the active organization's Cloud services
+/// only (FU-21, D-18), plus the tab's own target whatever its organization; by name.
+pub fn picker_targets<'a>(s: &'a AppState, current: Option<&TargetId>) -> Vec<&'a wb_core::Target> {
+    let mut targets: Vec<_> = s
+        .inventory
+        .store
+        .iter()
+        .filter(|t| t.kind == Engine::ClickHouse)
+        .filter(|t| s.inventory.in_active_scope(t) || current == Some(&t.id))
+        .collect();
+    targets.sort_by(|a, b| a.display_name.cmp(&b.display_name));
+    targets
+}
+
+/// The picker's id for the org note (disabled: it only says where the list comes from).
+pub const ORG_NOTE_ID: &str = "query/org-note";
+
+/// "Org: <name> · change in the sidebar", the last (disabled) option while an org is active.
+pub fn org_note(s: &AppState) -> Option<ComboboxOption> {
+    let name = s.inventory.active_org_entry()?.name.clone();
+    let mut o = ComboboxOption::new(ORG_NOTE_ID, format!("Org: {name}"));
+    o.detail = "change in the sidebar".to_owned();
+    o.disabled = true;
+    Some(o)
+}
+
+/// The org name of a Cloud target outside the active organization.
+pub fn other_org(s: &AppState, t: &TargetId) -> Option<String> {
+    let (TargetId::CloudService { org, .. } | TargetId::CloudPostgres { org, .. }) = t else {
+        return None;
+    };
+    if s.inventory.active_org() == Some(org.as_str()) {
+        return None;
+    }
+    Some(
+        s.inventory
+            .orgs
+            .iter()
+            .find(|o| &o.id == org)
+            .map_or_else(|| org.clone(), |o| o.name.clone()),
+    )
 }
 
 /// Points the tab at `target`: ends its session and takes the target's last database.

@@ -1,6 +1,6 @@
 //! `rune::Runtime` and unit tests of the Map tab (WB-036): a target card opens its Service page,
 //! the compare chip opens Compare on the pair, an idle Cloud service is never queried (its own
-//! `FakeClickHouse` sees nothing, `FakeChctl` only `clickpipe list`), stale facts draw at 40% with
+//! `FakeClickHouse` sees nothing, and no chctl call names it: FU-21), stale facts draw at 40% with
 //! "as of", lanes filter, and the Mermaid source is supported and draws.
 
 #![allow(
@@ -272,28 +272,21 @@ fn an_idle_cloud_service_is_never_queried() {
     let mut rt = runtime_on(s);
     for _ in 0..400 {
         rt.frame(DT);
-        let done = rt
-            .state
-            .map
-            .facts
-            .entries
-            .get(&staging)
-            .is_some_and(|e| e.fetched_at.is_some() && !e.loading)
-            && rt.state.map.facts.inflight() == 0;
+        let done = !other_fake.requests().is_empty() && rt.state.map.facts.inflight() == 0;
         if done {
             break;
         }
         std::thread::sleep(Duration::from_millis(5));
     }
-    let e = rt
-        .state
-        .map
-        .facts
-        .entries
-        .get(&staging)
-        .expect("staging's facts");
-    assert!(e.pipes.is_some(), "its ClickPipes came from chctl");
-    assert!(e.graph.is_none());
+    assert!(
+        rt.state
+            .map
+            .facts
+            .entries
+            .get(&staging)
+            .is_none_or(|e| !e.has_facts()),
+        "an idle service gets no facts"
+    );
     assert!(
         idle_fake.requests().is_empty(),
         "{:?}",
@@ -307,16 +300,8 @@ fn an_idle_cloud_service_is_never_queried() {
         unreachable!()
     };
     let calls = rt.state.services.fake().expect("the fake").calls();
-    let about: Vec<&Vec<String>> = calls
-        .iter()
-        .map(|c| &c.args)
-        .filter(|a| a.iter().any(|x| x == id))
-        .collect();
-    assert!(!about.is_empty());
     assert!(
-        about
-            .iter()
-            .all(|a| a.starts_with(&["cloud".into(), "clickpipe".into(), "list".into()])),
-        "{about:?}"
+        !calls.iter().any(|c| c.args.iter().any(|x| x == id)),
+        "no chctl call names the idle service: {calls:?}"
     );
 }

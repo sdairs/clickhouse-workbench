@@ -151,9 +151,10 @@ pub enum Status { Running, Stopped, Starting, Stopping, Idle, Awaking, Provision
   path separator, so no dynamic key part may contain one.
 - **InventoryStore** holds every target keyed by `TargetId`; the sidebar, fleet view, map and target pickers
   all read it. Refreshes merge by id, so rows keep their keys (Rune animates moves, not replaces).
-- **Refresh scheduler**: local status every 5 s while the window is visible, Cloud lists every 30 s, a target
-  under a running job every 2–5 s with backoff; everything pauses when the window is hidden and refreshes on
-  focus. Watching the chctl journal and `.clickhouse/` (CHG-02, WB-047) turns most polling into events.
+- **Refresh scheduler**: local status every 5 s while the window is visible, Cloud lists every 30 s (expanded
+  organizations only, D-18), a target under a running job every 2–5 s with backoff; everything pauses when the
+  window is hidden, Cloud also after a minute unfocused, and refreshes on focus. Per-service facts (ClickPipes,
+  lineage, clusters) live 10 minutes in `wb_core::FactsCache`, shared by the Map and Lineage (FU-21). Watching the chctl journal and `.clickhouse/` (CHG-02, WB-047) turns most polling into events.
 - **JobRunner**: a `Job` is a named long operation (create service, start, install version, wake) with steps,
   progress, its commands, and a terminal state. The dock's Jobs tab and toasts read it; jobs survive tab
   switches and are listed again after a restart if still pending.

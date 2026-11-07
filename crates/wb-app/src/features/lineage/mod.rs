@@ -43,7 +43,8 @@ use crate::action::Action;
 use crate::feature::{CloseVerdict, Feature, Selection, TabSpec, TabTitle};
 use crate::shell::TabId;
 use crate::state::AppState;
-use source::{FetchWarning, LineageError, LineageSource, PipesFetch, QueryLineageSource};
+pub use source::query_source;
+use source::{FetchWarning, LineageError, LineageSource};
 
 /// The tab kind, and the feature's id and key prefix.
 pub const KIND: &str = "lineage";
@@ -151,6 +152,8 @@ pub struct Cached {
 pub struct Landed {
     target: TargetId,
     result: Result<Data, LineageError>,
+    /// The fetch reused ClickPipes already fresh in the shared cache, so it read none.
+    pipes_cached: bool,
 }
 
 /// What a tab draws: the graph after the database filter, its layout and the world geometry.
@@ -279,40 +282,6 @@ impl State {
     }
 }
 
-/// The real source: WB-024's transport from the query feature's resolver, and ClickPipes for
-/// Cloud services through the auth-aware chctl (an exit 4 reaches WB-016's sign-in flow).
-pub fn query_source(s: &AppState, t: &TargetId) -> Arc<dyn LineageSource> {
-    let target = s.inventory.store.get(t).cloned();
-    let resolver = s.query.resolver.clone();
-    let resolve: source::Resolve = Arc::new(move || {
-        let target = target.clone().ok_or_else(|| {
-            LineageError::NotReady("the target is not in the inventory yet: refresh".into())
-        })?;
-        resolver(&target)
-            .map(|r| r.transport)
-            .map_err(|e| LineageError::NotReady(format!("{}: {e}", target.display_name)))
-    });
-    let chctl = crate::features::cloud_auth::aware_chctl(s).or_else(|| {
-        s.services
-            .fake()
-            .map(|f| f.clone() as Arc<dyn wb_chctl::Chctl>)
-    });
-    let pipes = match (t, chctl) {
-        (TargetId::CloudService { org, id }, Some(chctl)) => Some(PipesFetch {
-            chctl,
-            org: org.clone(),
-            service: id.clone(),
-            cwd: crate::features::cloud_auth::cloud_cwd(s),
-        }),
-        _ => None,
-    };
-    Arc::new(QueryLineageSource {
-        resolve,
-        cloud: matches!(t, TargetId::CloudService { .. }),
-        pipes,
-    })
-}
-
 /// The active tab, when it is a Lineage tab.
 pub fn active(s: &AppState) -> Option<TabId> {
     let id = s.shell.tabs.active()?;
@@ -411,6 +380,16 @@ fn ensure(s: &mut AppState, target: &TargetId, force: bool) {
             return;
         }
     }
+    // The same freshness `source::query_source` checks: ClickPipes it reuses are not re-stamped.
+    let pipes_cached = s
+        .inventory
+        .facts
+        .fresh::<source::PipesFact>(
+            target,
+            wb_core::FactKind::ClickPipes,
+            s.lineage.now.max(s.map.now),
+        )
+        .is_some();
     let src = (s.lineage.source)(s, target);
     let handle = s.services.runtime_handle();
     let generation = s.lineage.next_generation;
@@ -425,7 +404,11 @@ fn ensure(s: &mut AppState, target: &TargetId, force: bool) {
     s.lineage.cache.entry(target.clone()).or_default().loading = true;
     s.lineage.fetch.request(target.clone(), move |t: TargetId| {
         let result = block_on(handle, src.fetch(&t)).map(|f| build(f, generation));
-        Landed { target: t, result }
+        Landed {
+            target: t,
+            result,
+            pipes_cached,
+        }
     });
 }
 
@@ -488,6 +471,14 @@ fn land(s: &mut AppState, l: Landed) {
     c.stale = false;
     match l.result {
         Ok(d) => {
+            // A Cloud service's ClickPipes go to the shared cache for the Map (FU-21), when this
+            // fetch read them: reused ones keep their own read time, so the TTL still holds.
+            if matches!(l.target, TargetId::CloudService { .. }) && !l.pipes_cached {
+                let fact = source::PipesFact::from_parts(&d.inputs.clickpipes, &d.warnings);
+                s.inventory
+                    .facts
+                    .put(&l.target, wb_core::FactKind::ClickPipes, fact, now);
+            }
             c.data = Some(Arc::new(d));
             c.error = None;
         }

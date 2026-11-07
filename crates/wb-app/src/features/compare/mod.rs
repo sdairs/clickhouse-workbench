@@ -371,6 +371,8 @@ pub fn clickhouse_targets(s: &AppState) -> Vec<&wb_core::Target> {
         .store
         .iter()
         .filter(|t| t.kind == Engine::ClickHouse)
+        // The active organization's Cloud services only (FU-21).
+        .filter(|t| s.inventory.in_active_scope(t))
         .collect();
     v.sort_by(|a, b| a.display_name.cmp(&b.display_name));
     v

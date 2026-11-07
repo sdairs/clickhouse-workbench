@@ -114,8 +114,14 @@ pub fn cloud(s: &mut AppState, ts: Ts) -> bool {
     if !s.cloud_auth.signed_in() || s.cloud_auth.hold {
         return false;
     }
-    let orgs: Vec<String> = s.inventory.orgs.iter().map(|o| o.id.clone()).collect();
-    let visible = s.inventory.scheduler.visibility() != wb_core::Visibility::Hidden;
+    // The active organization only, and nothing while Cloud is dormant (FU-21).
+    let orgs: Vec<String> = s
+        .inventory
+        .active_org()
+        .map(str::to_owned)
+        .into_iter()
+        .collect();
+    let visible = !s.inventory.scheduler.background_paused();
     let due = s.activity.poller.due_cloud(ts, &orgs, visible);
     if due.is_empty() {
         return false;
