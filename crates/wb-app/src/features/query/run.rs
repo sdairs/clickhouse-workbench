@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::{Instant, SystemTime};
 
 use rune::Tx;
-use wb_core::{Engine, Location, SafetyPolicy, Status, Target};
+use wb_core::{Engine, Location, Status, Target};
 use wb_query::error::{ConnectHint, QueryError};
 use wb_query::lex::{Tok, tokens};
 use wb_query::session::SessionNotice;
@@ -223,7 +223,9 @@ pub fn start_plan(
         return false;
     };
     let resolver = resolver.unwrap_or_else(|| s.query.resolver.clone());
-    let readonly = SafetyPolicy::new(&s.env_tags.tags).query_readonly_default(&target);
+    let Some(readonly) = crate::features::prodsafety::gate(s, tab, &target, &planned) else {
+        return false;
+    };
     let max_rows = match s.store.settings.default_row_limit {
         0 => wb_query::transport::DEFAULT_MAX_ROWS,
         n => n,

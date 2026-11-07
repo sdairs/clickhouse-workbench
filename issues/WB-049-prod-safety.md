@@ -46,7 +46,7 @@ queries next to prod all day; the agent supervisor rolls back what an agent did 
   | `Read` | `SELECT`, `WITH…SELECT`, `SHOW`, `DESCRIBE`/`DESC`, `EXPLAIN` (any), `EXISTS`, `USE`, `VALUES` |
   | `Write(Data)` | `INSERT`, `UPDATE`, `DELETE FROM … WHERE …`, `ALTER … UPDATE`, `OPTIMIZE` |
   | `Write(Ddl)` | `CREATE`, `ALTER` (other), `RENAME`, `EXCHANGE`, `ATTACH`, `MOVE` |
-  | `Destructive` | `DROP`, `TRUNCATE`, `DETACH`, `ALTER … DELETE / DROP / CLEAR / DETACH / REPLACE …`, `DELETE FROM` without `WHERE` |
+  | `Destructive` | `DROP`, `TRUNCATE`, `DETACH`, `REPLACE` / `CREATE OR REPLACE` (they swap out the old table's data), `ALTER … DELETE / DROP / CLEAR / DETACH / REPLACE …`, `DELETE FROM` without `WHERE` |
   | `Admin` | `SYSTEM`, `KILL`, `GRANT`, `REVOKE`, `SET` (session settings), `BACKUP`, `RESTORE`, `UNDROP` |
   | `Unknown` | anything else, and any statement containing a `readonly` setting override |
 
@@ -54,7 +54,8 @@ queries next to prod all day; the agent supervisor rolls back what an agent did 
   aid, not a security boundary; the server's `readonly` is the boundary.
 - **Warning before run** on any prod tab: a non-`Read` statement shows an inline banner over the editor
   (`prodsafety/warning`) "This looks like a write (DROP) on prod-eu" with Run anyway / Cancel when unlocked, or
-  "Unlock to run" when locked. `Destructive` on an unlocked prod tab additionally needs WB-022's dialog
+  "Unlock to run" when locked (over HTTP also "Run read-only", which sends it with `readonly=2` so the server
+  refuses a write with code 164; over the Query API only "Unlock to run"). `Destructive` on an unlocked prod tab additionally needs WB-022's dialog
   (`confirm::request`) at `Confirmation::TypedName`, with the statement in place of the command list.
   Non-prod tabs: `Destructive` gets `Confirmation::Simple`.
 - **Red frame**: prod query editors draw a 2 pt `editor.prod_frame` top edge and a "read-only" chip while

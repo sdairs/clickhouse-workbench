@@ -305,9 +305,9 @@ fn view(s: &AppState, id: TabId, _cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) 
         .child(side_pane::wrap(s, id, main, vcx))
 }
 
-/// WB-049's slot: the prod frame and read-only chip over the editor. Nothing until it lands.
-fn prod_frame(_s: &AppState, _id: TabId, _vcx: &mut ViewCtx<'_>) -> Option<El> {
-    None
+/// WB-049's slot: the prod frame, lock chip and write warning over the editor.
+fn prod_frame(s: &AppState, id: TabId, vcx: &mut ViewCtx<'_>) -> Option<El> {
+    crate::features::prodsafety::frame(s, id, vcx)
 }
 
 /// The results area: WB-026's entries, sub-tabs and grid.

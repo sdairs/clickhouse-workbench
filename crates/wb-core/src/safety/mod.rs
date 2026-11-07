@@ -12,6 +12,8 @@
 //! | Remove — local (deletes data) | Simple | TypedName | TypedName |
 //! | Delete — Cloud service or Postgres | TypedName | TypedName | TypedName |
 
+pub mod query;
+
 use crate::env_tags::EnvTags;
 use crate::model::{EnvTag, Location, Target};
 use crate::target_id::TargetId;

@@ -33,6 +33,7 @@ pub mod local_lifecycle;
 pub mod local_postgres;
 pub mod local_servers;
 pub mod palette;
+pub mod prodsafety;
 pub mod projects;
 pub mod query;
 pub mod remotes;
@@ -66,6 +67,7 @@ pub static FEATURES: &[&Feature] = &[
     &local_postgres::FEATURE,
     &local_servers::FEATURE,
     &palette::FEATURE,
+    &prodsafety::FEATURE,
     &projects::FEATURE,
     &query::FEATURE,
     &remotes::FEATURE,
