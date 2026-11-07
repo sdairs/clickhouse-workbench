@@ -32,6 +32,10 @@ Runs in parallel with FU-16, FU-17 and FU-18, so it must not touch:
 
 This issue owns `features/jobs`, so every toast-overlap scene from the other groups is item 15 here.
 
+
+> **Note (2026-11-07):** FU-21 (D-18) changes the sidebar's Cloud section, the active organization and what the
+> Map/Fleet/pickers list. Build on FU-21 once it has merged; drop any item here that FU-21 made moot.
+
 ## Part A — behaviour and wrong state
 
 1. **Nothing-to-migrate is reachable (high).** `migration-preview-nothing` shows the "Left already matches right"

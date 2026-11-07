@@ -164,3 +164,26 @@ live in WB-002.
 
 ClickCode is one more agent profile in the launcher (WB-045), configured like any other harness through the generic
 MCP config file and environment variables. No ClickCode-specific integration in the prototype.
+
+## D-18 — Cloud request budget and the active organization
+
+Decided with the user on 2026-11-07, after the real app made 370 clickhousectl calls in four minutes on an account
+with 9 organizations and about 150 services. 64 of those calls got HTTP 429; the Map alone fired 127 per-service
+`cloud clickpipe list` calls in a burst.
+
+- **One request budget.** Every Cloud invocation (any `cloud …` command, including `cloud service query`) takes a
+  token from one app-wide token bucket before it is spawned. Identical read invocations in flight are merged. A
+  `rate_limited` result pauses all Cloud calls together, using Retry-After when chctl reports it and otherwise
+  exponential backoff, and the UI shows one rate-limited state rather than per-call failures. Mutating commands
+  queue at the front, are never merged, and are never retried automatically. Local commands are not budgeted.
+- **The active organization.** The sidebar has one ClickHouse Cloud section that lists the organizations collapsed.
+  An organization's services and Postgres are fetched only once it is expanded or made active, and only expanded
+  organizations are polled. Exactly one organization is active, marked in the sidebar. Query target pickers, the
+  Map, Fleet's Cloud card and Cloud activity show the active organization only; you switch organization in the
+  sidebar. A target that is already open stays usable whatever the active organization is.
+- **Per-service fan-out is lazy and cached.** Per-service reads (ClickPipes, lineage and schema queries) run only
+  for running services that are on screen or that the person asked for, behind a cap with "Load N more". Results are
+  cached per service and shared across features. The Map refreshes slowly (minutes) and has a forced Refresh.
+
+Rejected: concurrency limits per feature (they bound parallelism, not requests per second, and don't add up across
+features), and fetching every organization in the background "to be ready".

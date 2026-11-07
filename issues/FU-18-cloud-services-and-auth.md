@@ -40,6 +40,10 @@ The labels fixed in item 13 are copied verbatim into FU-17, so both issues land 
 
 Size L: if it doesn't fit one branch, build Parts A–B and C–D as two branches (one catalogue row, as WB-024 does).
 
+
+> **Note (2026-11-07):** FU-21 (D-18) changes the sidebar's Cloud section, the active organization and what the
+> Map/Fleet/pickers list. Build on FU-21 once it has merged; drop any item here that FU-21 made moot.
+
 ## Part A — Cloud services and Postgres
 
 1. **Postgres create shows the new service (high).** In `cloud-pg-password`, the reveal dialog is for `pg-analytics`,

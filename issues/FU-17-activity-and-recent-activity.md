@@ -30,6 +30,10 @@ Use the labels FU-18 fixes for the sidebar, as written here, so the two match wi
 - rejected heading "Cloud needs you to sign in again";
 - spawn failure "Couldn't run clickhousectl".
 
+
+> **Note (2026-11-07):** FU-21 (D-18) changes the sidebar's Cloud section, the active organization and what the
+> Map/Fleet/pickers list. Build on FU-21 once it has merged; drop any item here that FU-21 made moot.
+
 ## Part A — activity summaries and outcomes
 
 1. **Log a start only when it ends (high, FU-11 #22).** `local-start-running-job`: Recent activity shows

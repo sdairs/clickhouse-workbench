@@ -120,6 +120,8 @@ Small fixes from the post-wave snapshot reviews, built in the next wave like any
 | [FU-17](FU-17-activity-and-recent-activity.md) | Activity, Fleet and command log: failure/unknown wording, log on completion, one summary mapper, Fleet agrees with the sidebar | wb-core, wb-app | M | FU-15, 046, FU-11 | todo |
 | [FU-18](FU-18-cloud-services-and-auth.md) | Cloud services and auth (Postgres create row, prod tag + typed Stop, scrim, wizard gates, auth actions), local/versions fixes | wb-core, wb-app | L | FU-15, FU-12, FU-13 | todo |
 | [FU-19](FU-19-map-migration-lineage-dock.md) | Map, migration, compare, lineage, dock, toasts and palette (ClickPipes sign-in, lane headers, fit, expected counts) | wb-lineage, wb-app | M | FU-15, FU-10, FU-12 | todo |
+| [FU-20](FU-20-cloud-request-budget.md) | App-wide Cloud request budget: token bucket, merged reads, one shared 429 pause (D-18) | wb-chctl, wb-core, wb-app | M | 004, 006 | todo |
+| [FU-21](FU-21-active-org-and-lazy-cloud.md) | The active organization: lazy Cloud sidebar, org-scoped pickers and Map, cached Map (D-18) | wb-core, wb-app | L | 017, 025, 036 | todo |
 
 ## clickhousectl gaps
 
