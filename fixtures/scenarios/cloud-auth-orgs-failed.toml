@@ -1,0 +1,29 @@
+# FU-13: signed in with OAuth, but the first `cloud org list` fails (a network error) before any
+# org landed: the sidebar's Cloud section says so, with Retry.
+name = "cloud-auth-orgs-failed"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--global", "--json"]
+stdout = "chctl/local-clickhouse-list.empty.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+stdout = "chctl/local-clickhouse-list.populated.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.oauth.json"
+
+[[rule]]
+argv = ["cloud", "org", "list", "--json"]
+exit = 1
+stderr = "chctl/errors/network-error.stderr"

@@ -3,10 +3,16 @@
 //! secret never in argv); sign-out; and exit 4 from every Cloud command handled in one place.
 //!
 //! - [`cloud_cwd`] is where every Cloud invocation runs: the active project, else
-//!   `~/.clickhouse/workbench/home/` (created on demand). `poll` keeps `Inventory::cloud_cwd` on it.
+//!   `~/.clickhouse/workbench/home/` (created before a real run hands it out: [`watch`]). `poll`
+//!   keeps `Inventory::cloud_cwd` on it.
 //! - `cloud auth status --json` runs after the first frame, on a project switch, after login and
-//!   logout, after an exit 4, on the person's Refresh, and on focus when the last check is older
-//!   than 5 min.
+//!   logout, after an exit 4, on the person's Refresh or Retry, and on focus when the last check
+//!   is older than 5 min or wasn't signed in. While not signed in it also runs when
+//!   `~/.clickhouse/tokens.json` or the cwd's `.clickhouse/credentials.json` changes (a login in a
+//!   terminal); a usable answer after an unusable one resumes Cloud and refreshes every list.
+//! - A check that can't run (chctl missing, bad cwd) shows "Couldn't run clickhousectl" with the
+//!   reason and Retry in the chip's popover and the sidebar's Cloud section, which also carries
+//!   Sign in whenever the state isn't signed in ([`section`]).
 //! - Exit 4: a refresh failure pauses Cloud kinds (WB-006) and a job fails with `auth_required`
 //!   (WB-010); one-off invocations through [`auth_aware::AuthAware`] report it. A write refused
 //!   under OAuth toasts "This needs an API key"; anything else turns the state to "sign in again"
@@ -16,7 +22,8 @@
 //!
 //! Keys: `cloud_auth/chip`, `cloud_auth/popover` (`…/signin`, `…/use-key`, `…/refresh`, `…/copy`,
 //! `…/command`, `…/error`, `…/orgs`), `cloud_auth/logout` (`…/menu`, `…/all`, `…/oauth`,
-//! `…/api-keys`), `cloud_auth/section`, `cloud_auth/signin`, `cloud_auth/use-key`,
+//! `…/api-keys`), `cloud_auth/section` (`…/panel`, `…/message`, `…/details`, `…/retry`,
+//! `…/orgs`, `…/orgs-retry`), `cloud_auth/signin`, `cloud_auth/use-key`,
 //! `cloud_auth/banner` (`…/signin`, `…/use-key`), `cloud_auth/oauth` (`…/code`, `…/url`,
 //! `…/copy`, `…/open`, `…/waiting`, `…/output`, `…/error`, `…/retry`, `…/cancel`),
 //! `cloud_auth/key` (`…/id`, `…/secret`, `…/where`, `…/docs`, `…/error`, `…/cancel`,
@@ -29,8 +36,10 @@ pub mod chip;
 pub mod key_dialog;
 pub mod oauth;
 pub mod scenes;
+pub mod section;
 pub mod state;
 pub mod status;
+pub mod watch;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -52,7 +61,7 @@ pub static FEATURE: Feature = Feature {
     id: "cloud_auth",
     sidebar: Some(SidebarSpec {
         order: 200,
-        sections: chip::sections,
+        sections: section::sections,
     }),
     toolbar: &[ToolbarSpec {
         slot: ToolbarSlot::Trailing,
@@ -217,22 +226,11 @@ fn land_logout(s: &mut AppState) -> bool {
     true
 }
 
-/// Keeps the inventory's Cloud cwd on [`cloud_cwd`], creating the workbench home on demand for
-/// the real chctl, and re-checks on a project switch.
+/// Keeps the inventory's Cloud cwd on [`cloud_cwd`] (which creates the workbench home in a real
+/// run: this poll runs before the scheduler's first tick), and re-checks on a project switch.
 fn follow_project(s: &mut AppState) {
     let cwd = cloud_cwd(s);
     if s.inventory.cloud_cwd != cwd {
-        let real = matches!(
-            s.cloud_auth.backend,
-            Some(status::Backend::Tokio { bin: Some(_), .. })
-        );
-        if real
-            && s.projects.active_path().is_none()
-            && let Some(d) = &cwd
-            && let Err(e) = std::fs::create_dir_all(d)
-        {
-            log::warn!("cloud_auth: can't create {}: {e}", d.display());
-        }
         s.inventory.cloud_cwd = cwd;
     }
     let project = s.projects.active_path().map(Path::to_path_buf);
@@ -246,7 +244,8 @@ fn follow_project(s: &mut AppState) {
     }
 }
 
-/// Re-checks on focus when the last check is older than 5 minutes.
+/// Re-checks on focus when the last check is older than 5 minutes, or at once when it wasn't
+/// signed in (a login in a terminal, then back to the app).
 fn follow_focus(s: &mut AppState, now: f64) {
     let v = s.inventory.scheduler.visibility();
     let ca = &mut s.cloud_auth;
@@ -255,9 +254,10 @@ fn follow_focus(s: &mut AppState, now: f64) {
     }
     let refocused = v == Visibility::Focused && ca.last_visibility.is_some();
     ca.last_visibility = Some(v);
-    let stale = ca
-        .last_check
-        .is_none_or(|t| now - t >= status::FOCUS_RECHECK_SECS);
+    let stale = !ca.signed_in()
+        || ca
+            .last_check
+            .is_none_or(|t| now - t >= status::FOCUS_RECHECK_SECS);
     if refocused && stale {
         status::request(s, Reason::Focus);
     }
@@ -308,6 +308,25 @@ fn observe_exit4(s: &mut AppState) {
     }
 }
 
+/// chctl couldn't be found or started at all (`Services::error`, no backend): the check can't
+/// run, so say so rather than "checking…" for ever.
+fn no_chctl(s: &mut AppState) {
+    let ca = &s.cloud_auth;
+    if ca.backend.is_some() || ca.failure().is_some() {
+        return;
+    }
+    let Some(e) = &s.services.error else {
+        return;
+    };
+    let details = e.clone();
+    let ca = &mut s.cloud_auth;
+    ca.check = Check::Failed(state::Failure {
+        title: state::COULDNT_RUN.to_owned(),
+        details,
+    });
+    ca.changed();
+}
+
 /// The `FEATURE` poll.
 fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     s.cloud_auth.now = now;
@@ -319,6 +338,7 @@ fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
             status::request(s, Reason::Startup);
         }
     }
+    no_chctl(s);
     follow_project(s);
     follow_focus(s, now);
     observe_exit4(s);
@@ -329,10 +349,11 @@ fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     changed |= land_logout(s);
     changed |= oauth::poll(s, now);
     changed |= key_dialog::poll(s, now);
+    let watching = watch::poll(s, now);
     // A login or logout may have queued a check: start it in this frame.
     changed |= status::issue(s, now);
     changed |= status::land(s);
-    let next = [oauth::deadline(s), key_dialog::deadline(s)]
+    let next = [oauth::deadline(s), key_dialog::deadline(s), watching]
         .into_iter()
         .flatten()
         .fold(None, |a: Option<f64>, t| Some(a.map_or(t, |a| a.min(t))));
@@ -347,5 +368,7 @@ fn overlays(s: &AppState, _cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) {
     key_dialog::overlay(s, vcx);
 }
 
+#[cfg(test)]
+mod real_run_tests;
 #[cfg(test)]
 mod tests;
