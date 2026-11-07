@@ -1,0 +1,4 @@
+map = ["analytics_prod", "analytics"]
+expected = [
+    '1: DatabaseRenamed',
+]

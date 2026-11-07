@@ -47,7 +47,7 @@ Filters: category chips and a name search.
 **Normalization** (pure, `features/compare/normalize.rs`, applied to both sides before diffing, token-aware via
 `wb_query::lex::tokens` (WB-024) so literals and quoted identifiers are never rewritten):
 1. Start from the server's `formatQueryOrNull(create_table_query)` (multi-line, canonical spacing). If the function is
-   unknown on that server, fall back to `SHOW CREATE TABLE <db>.<name> FORMAT TSVRaw` per object (4 at a time), and
+   unknown on that server, fall back to `SHOW CREATE TABLE <db>.<name>` per object (4 at a time, read as rows like every other read), and
    failing that the raw `create_table_query` with whitespace outside literals collapsed.
 2. Remove `UUID '<uuid>'` clauses; replace `.inner_id.<uuid>` with `.inner_id.<mv>`; replace literal UUIDs inside
    Keeper paths with `{uuid}`.
@@ -70,7 +70,9 @@ Atomic, shown once in the header), and a definer user. Anything else is drift.
 **Diff.** Selecting an object builds `FileDiff::from_texts("<db>.<name>", left, right)`; "different" objects of the
 whole comparison go into one `DiffState` in summary order so `]`/`[` (file) and `j`/`k` (hunk) work via
 `diff.key(ev, tx)`, and selecting a summary row calls `scroll_to_file`. Mode is split (`set_mode`), and unchanged
-ranges fold. Only-left / only-right objects show a one-sided diff against an empty text.
+ranges fold. Only-left / only-right objects show a one-sided diff against an empty text. "Expected only" objects (equal once
+normalized) show the servers' own text with the annotations, so the hidden difference stays visible; identical
+objects are collapsed files at the end.
 
 **Version tab.** Left and right `version()`, `uptime()`, `timezone()` and `system.build_options` rows `VERSION_DESCRIBE`,
 `VERSION_GITHASH`, `BUILD_TYPE`, `SYSTEM`, side by side; a version difference is highlighted with the major/minor gap.
@@ -119,15 +121,15 @@ SELECT name, value FROM system.server_settings WHERE changed ORDER BY name;
 
 ```rust
 pub struct ComparePair { pub left: TargetId, pub right: TargetId, pub left_db: String, pub right_db: String,
-                         pub name: Option<String>, pub last_used: DateTime<Utc> }   // wb-core/src/compare_pairs.rs
+                         pub name: Option<String>, pub last_used: SystemTime }   // wb-core/src/compare_pairs.rs
 pub struct SideInventory { pub target: TargetId, pub database: String, pub db_engine: String, pub version: String,
                            pub objects: BTreeMap<String, ObjectDef>, pub columns: BTreeMap<String, Vec<ColumnDef>>,
                            pub merge_tree_defaults: BTreeMap<String, String> }
 pub struct ObjectDef { pub name: String, pub engine: String, pub ddl: String, pub raw: String, pub total_rows: Option<u64> }
 pub enum Category { OnlyLeft, OnlyRight, Different, ExpectedOnly, Same }
-pub enum Expected { EngineFamily { left: String, right: String }, DefaultSetting(String), DatabaseRenamed, DatabaseEngine, Definer }
+pub enum Expected { EngineFamily { left: String, right: String }, DefaultSetting(String), DatabaseRenamed, DatabaseEngine, Definer(String) }
 pub struct Normalized { pub text: String, pub expected: Vec<(usize /* line */, Expected)> }
-pub fn normalize(ddl: &str, side: &SideInventory, map: Option<(&str, &str)>) -> Normalized;
+pub fn normalize(ddl: &str, side: &dyn SideFacts /* merge_tree_defaults */, map: Option<(&str, &str)>) -> Normalized;
 pub struct ObjectComparison { pub name: String, pub category: Category, pub reason: String,
                               pub left: Option<Normalized>, pub right: Option<Normalized> }
 pub struct Comparison { pub pair: ComparePair, pub left: SideInventory, pub right: SideInventory, pub objects: Vec<ObjectComparison> }
@@ -183,7 +185,7 @@ targets.
 ## Files
 
 `workbench/crates/wb-app/src/features/compare/` (`mod.rs`, `load.rs`, `normalize.rs`, `compare.rs`, `view.rs`,
-`settings_tab.rs`, `cloud_defaults.toml`, `scenes.rs`), `workbench/crates/wb-core/src/compare_pairs.rs`,
+`objects_view.rs`, `pages.rs`, `summary.rs`, `worker.rs`, `settings_tab.rs`, `cloud_defaults.toml`, `scenes.rs`, tests), `workbench/crates/wb-core/src/compare_pairs.rs`,
 `workbench/fixtures/compare/`, chctl fixture `fixtures/chctl/cloud-service-settings-list.json`. Registration points:
 `features/mod.rs`, `actions.rs` (`compare.open`, one entry per remembered pair), `scenes.rs`.
 
@@ -194,3 +196,10 @@ targets.
   draw pairs without importing this feature.
 - Normalization is deliberately conservative: when unsure, show the difference. Expected-difference rules live in
   one place (`normalize.rs`) so WB-040 can ask "is this difference expected?" the same way.
+
+## Log
+
+
+- 2026-11-07 — merged. Landed: `features/compare/` (two-target compare: objects, version, settings; summary table and
+  DDL diff; one-side inventory and error states). Verifier round 1: `view.rs` over 800 lines (split into
+  `objects_view.rs`), and the diff now takes 3/5 of the width per the wireframe. Passed round 2.

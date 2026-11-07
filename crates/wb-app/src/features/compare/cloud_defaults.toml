@@ -1,0 +1,36 @@
+# Settings ClickHouse Cloud changes on every service (WB-039's Settings tab tags them
+# "Cloud default" rather than hiding them). A best-effort list, read from Cloud services'
+# `system.settings` / `system.server_settings` with `changed`; extend it when a Cloud release
+# adds one. Names only: values vary with the service's size.
+
+session = [
+    "async_insert_busy_timeout_max_ms",
+    "cloud_mode",
+    "cloud_mode_database_engine",
+    "cloud_mode_engine",
+    "database_replicated_allow_only_replicated_engine",
+    "distributed_ddl_entry_format_version",
+    "distributed_ddl_output_mode",
+    "enable_filesystem_cache_on_write_operations",
+    "insert_distributed_sync",
+    "load_balancing",
+    "max_memory_usage",
+    "max_threads",
+    "parallel_replicas_for_cloud",
+    "s3_max_connections",
+    "throw_on_unsupported_query_inside_transaction",
+]
+
+server = [
+    "background_pool_size",
+    "background_schedule_pool_size",
+    "mark_cache_size",
+    "max_concurrent_queries",
+    "max_server_memory_usage",
+    "max_table_size_to_drop",
+    "path",
+    "uncompressed_cache_size",
+]
+
+# `cloud service settings list` names the service's configured settings; none are defaults.
+service = []

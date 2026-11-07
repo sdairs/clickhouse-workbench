@@ -66,7 +66,7 @@ Size: **S** ≤ half a day of agent work, **M** ≤ a day, **L** more (split it 
 | [WB-036](WB-036-infra-map.md) | Infrastructure map across Local / Cloud / Remote | wb-lineage, wb-app | M | 023, 035 | todo |
 | [WB-037](WB-037-connections-view.md) | Connections: who connects to a service | wb-core, wb-app | M | 017, 022, 024-b | done |
 | [WB-038](WB-038-ingest-metrics-overlay.md) | Throughput and errors on lineage edges | wb-lineage, wb-app | M | 035 | done |
-| [WB-039](WB-039-environment-compare.md) | Compare two targets: schema diff, version, settings | wb-core, wb-app | L | 006, 024-b, 029 | todo |
+| [WB-039](WB-039-environment-compare.md) | Compare two targets: schema diff, version, settings | wb-core, wb-app | L | 006, 024-b, 029 | done |
 | [WB-040](WB-040-migration-script.md) | Migration script from a compare (left to match right, never auto-applied) | wb-app | M | 039 | todo |
 
 ## M4 — Terminal and agents

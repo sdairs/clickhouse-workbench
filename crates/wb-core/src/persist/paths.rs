@@ -25,6 +25,8 @@ pub enum FileKind {
     Commands,
     /// `consumers.toml`: client groups pinned as named consumers (WB-037).
     Consumers,
+    /// `compare-pairs.toml`: remembered compare pairs (WB-039).
+    ComparePairs,
 }
 
 /// How a file is encoded.
@@ -36,7 +38,7 @@ pub enum Format {
 }
 
 impl FileKind {
-    pub const ALL: [FileKind; 7] = [
+    pub const ALL: [FileKind; 8] = [
         FileKind::Settings,
         FileKind::Workspace,
         FileKind::Remotes,
@@ -44,6 +46,7 @@ impl FileKind {
         FileKind::Jobs,
         FileKind::Commands,
         FileKind::Consumers,
+        FileKind::ComparePairs,
     ];
 
     /// The file name under the root.
@@ -56,14 +59,17 @@ impl FileKind {
             FileKind::Jobs => "jobs.json",
             FileKind::Commands => "commands.jsonl",
             FileKind::Consumers => "consumers.toml",
+            FileKind::ComparePairs => "compare-pairs.toml",
         }
     }
 
     pub fn format(self) -> Format {
         match self {
-            FileKind::Settings | FileKind::Remotes | FileKind::EnvTags | FileKind::Consumers => {
-                Format::Toml
-            }
+            FileKind::Settings
+            | FileKind::Remotes
+            | FileKind::EnvTags
+            | FileKind::Consumers
+            | FileKind::ComparePairs => Format::Toml,
             FileKind::Workspace | FileKind::Jobs => Format::Json,
             FileKind::Commands => Format::JsonLines,
         }

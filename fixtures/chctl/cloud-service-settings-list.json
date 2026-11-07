@@ -1,0 +1,20 @@
+{
+  "settings": [
+    {
+      "name": "async_insert",
+      "value": "1"
+    },
+    {
+      "name": "max_execution_time",
+      "value": 600
+    },
+    {
+      "name": "max_memory_usage",
+      "value": 17179869184
+    },
+    {
+      "name": "mark_cache_ram_ratio",
+      "value": "0.25"
+    }
+  ]
+}
