@@ -72,7 +72,7 @@ stdout = "chctl/cloud-service-get.stopped.json"
 argv = ["cloud", "saved-query", "list", "00000000-0000-4000-8000-000000000002", "**"]
 when = "saved-error"
 exit = 1
-stderr = "chctl/errors/network-error.stderr"
+stderr = "chctl/errors/network-error.details.stderr"
 
 [[rule]]
 argv = ["cloud", "saved-query", "list", "00000000-0000-4000-8000-000000000002", "**"]

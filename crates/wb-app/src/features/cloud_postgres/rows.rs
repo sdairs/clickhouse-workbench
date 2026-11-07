@@ -3,7 +3,7 @@
 //!
 //! - Primaries by name, each followed by the replicas the app has a recorded link for (depth 1).
 //! - The Cloud API reports no link from a replica to its primary, so every other replica sits in
-//!   a "Read replicas" group at the end of the org ("replica · primary unknown"); the inspector
+//!   a "Read replicas" group at the end of the org (detail: its version, as a primary's); the inspector
 //!   says why.
 //! - A stale Postgres list keeps its rows, dimmed, with a "Couldn't refresh Postgres" row.
 
@@ -171,7 +171,6 @@ fn row_el(s: &AppState, place: Place, t: &Target, stale: bool, vcx: &mut ViewCtx
         (None, Some(sg)) => ch_rows::chip_w(k, &format!("{}?", sg.tag.label())),
         (None, None) => 0.0,
     };
-    let extras = env_w;
     let fit_with = |extras: f32| {
         ch_rows::fit_detail(
             k,
@@ -184,10 +183,10 @@ fn row_el(s: &AppState, place: Place, t: &Target, stale: bool, vcx: &mut ViewCtx
     };
     // One Postgres marker (FU-11 item 4): a whole `pg17` detail is the marker; otherwise (another
     // state, or the detail cut or gone) the PG chip is.
-    let mut fit = fit_with(extras);
+    let mut fit = fit_with(env_w);
     let chip = fit != ch_rows::DetailFit::Full || local_postgres::rows::needs_pg_chip(&detail);
     if chip {
-        fit = fit_with(extras + ch_rows::chip_w(k, "PG"));
+        fit = fit_with(env_w + ch_rows::chip_w(k, "PG"));
     }
     let shrink_detail = fit != ch_rows::DetailFit::Full;
     match fit {
@@ -200,7 +199,9 @@ fn row_el(s: &AppState, place: Place, t: &Target, stale: bool, vcx: &mut ViewCtx
                 r = r.trailing(e);
             }
         }
-        ch_rows::DetailFit::Cut(w) => r = r.trailing(trailing_detail(k, Some((&detail, w)), env)),
+        ch_rows::DetailFit::Lead(n) => {
+            r = r.trailing(trailing_detail(k, Some(&ch_rows::lead(&detail, n)), env));
+        }
         ch_rows::DetailFit::Drop => r = r.trailing(trailing_detail(k, None, env)),
     }
     let (on_sel, on_dbl) = (t.id.clone(), t.id.clone());
@@ -234,8 +235,8 @@ fn row_el(s: &AppState, place: Place, t: &Target, stale: bool, vcx: &mut ViewCtx
     el
 }
 
-/// The cut detail (if any), the `PG` badge and the env tag as one trailing group.
-fn trailing_detail(k: &rune_kit::Kit, detail: Option<(&str, f32)>, env: Option<El>) -> El {
+/// The shortened detail (if any), the `PG` badge and the env tag as one trailing group.
+fn trailing_detail(k: &rune_kit::Kit, detail: Option<&str>, env: Option<El>) -> El {
     let c = &k.c;
     let badge = row()
         .a11y_hidden()
@@ -250,7 +251,7 @@ fn trailing_detail(k: &rune_kit::Kit, detail: Option<(&str, f32)>, env: Option<E
         .key("trailing")
         .gap(6.0)
         .center_y()
-        .children(detail.map(|(d, w)| ch_rows::cut_detail(k, d, w)))
+        .children(detail.map(|d| ch_rows::lead_detail(k, d)))
         .child(badge)
         .children(env)
 }
@@ -367,7 +368,12 @@ pub fn inspect(s: &AppState, sel: &Selection, vcx: &mut ViewCtx<'_>) -> Option<I
         .gap(12.0)
         .child(fields);
     if status::is_replica(t) && !s.cloud_postgres.replica_of.contains_key(pg) {
-        body = body.child(muted(REPLICA_WHY.to_owned()));
+        // One short line; the whole reason is the Read replicas section's (FU-12 6).
+        body = body.child(
+            muted(REPLICA_SHORT.to_owned())
+                .key("cloud_postgres/inspector/replica-why")
+                .help(REPLICA_WHY),
+        );
     }
     if let Some(msg) = s.cloud_postgres.delete_errors.get(&tid.key()) {
         body = body.child(
@@ -414,13 +420,13 @@ pub fn inspect(s: &AppState, sel: &Selection, vcx: &mut ViewCtx<'_>) -> Option<I
     Some(Inspector {
         title: t.display_name.clone(),
         body,
-        commands: vec![
-            source::command(&source::get_args(org, pg)),
-            source::command(&source::list_args(org)),
-        ],
+        // One card, as the ClickHouse inspector (FU-12 4).
+        commands: vec![source::command(&source::get_args(org, pg))],
     })
 }
 
+/// [`REPLICA_WHY`] in a replica's inspector.
+pub const REPLICA_SHORT: &str = "Cloud doesn't report which primary it follows.";
 /// Why replicas sit apart.
 pub const REPLICA_WHY: &str = "ClickHouse Cloud reports which services are read replicas but \
      not which primary each one follows, so replicas the app didn't create are listed here.";

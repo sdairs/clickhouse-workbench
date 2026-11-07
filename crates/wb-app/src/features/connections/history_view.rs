@@ -120,7 +120,8 @@ pub(super) fn history_section(
             "connections/history/error",
             "Couldn't read query_log",
             e,
-            v.is_some_and(|v| v.details_open),
+            super::view::Block::History,
+            v,
             vcx.th,
         ),
         Some(Ok(History::NoQueryLog)) => super::panels::no_query_log(t, vcx),
@@ -217,7 +218,11 @@ fn history_table(s: &AppState, vcx: &ViewCtx<'_>) -> El {
             .align(Align::End),
     )
     .column(TableColumn::new("seen", "Seen").width(68.0))
-    .column(TableColumn::new("pin", "").width(36.0).align(Align::End))
+    .column(
+        TableColumn::new("pin", "")
+            .width(super::view::ACTION_W)
+            .align(Align::Center),
+    )
     .cell(move |s: &AppState, i: usize, col: &str| {
         let Some(g) = s.connections.groups.get(i) else {
             return Cell::text("");

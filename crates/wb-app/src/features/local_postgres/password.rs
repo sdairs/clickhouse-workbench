@@ -23,6 +23,7 @@ use super::toast_key;
 use crate::feature::ViewCtx;
 use crate::features::jobs::{ToastKind, ToastSpec};
 use crate::state::AppState;
+use crate::widgets::modal::Modal as _;
 use crate::widgets::secret_reveal::{COPY_CLEAR, MASK, Save, SecretReveal};
 
 pub const KEY: &str = "local_postgres/password";
@@ -284,20 +285,9 @@ pub fn overlay(r: &Reveal, vcx: &mut ViewCtx<'_>) {
             .border(1.0, c.border_muted)
             .child(content)
     };
+    // Read-only, copyable text, not fields (FU-12 10).
     let plain = |part: &str, name: &str, v: String| {
-        row()
-            .w_full()
-            .gap(8.0)
-            .center_y()
-            .child(label(name))
-            .child(value_box(
-                text(v)
-                    .key(key(part))
-                    .font(k.ty.mono)
-                    .color(c.text_base)
-                    .selectable(true)
-                    .selection_color(k.selection()),
-            ))
+        crate::widgets::secret_reveal::plain_field(k, &key(part), name, v, &name.to_lowercase())
     };
     let shown = if sr.revealed {
         text(sr.secret().expose().to_owned())
@@ -440,7 +430,7 @@ pub fn overlay(r: &Reveal, vcx: &mut ViewCtx<'_>) {
         .click_outside(false)
         .on_close(done)
         .child(body)
-        .build(k, vcx.layer);
+        .mount(k, vcx.layer);
 }
 
 fn confirm(vcx: &ViewCtx<'_>) -> El {

@@ -7,8 +7,8 @@ use std::borrow::Cow;
 
 use rune::{Align, El, Icon, Tx, col, el, row, spacer, text};
 use rune_kit::{
-    Button, ButtonVariant, Card, Cell, Collapsible, ControlSize, IconButton, IconButtonVariant,
-    Spinner, Switch, Table, TableColumn, TableStyle,
+    Button, ButtonVariant, Cell, ControlSize, IconButton, IconButtonVariant, Spinner, Switch,
+    Table, TableColumn, TableStyle,
 };
 use wb_core::TargetId;
 
@@ -22,6 +22,8 @@ use crate::state::AppState;
 use crate::theme::{StatusHue, Theme, status_dot};
 
 pub(super) const ROW_H: f32 = 28.0;
+/// The trailing icon column of both tables (✕ kill, pin).
+pub(super) const ACTION_W: f32 = 36.0;
 pub(super) const HEADER_H: f32 = 32.0;
 /// Live shows at most this many rows before it scrolls.
 const LIVE_ROWS: usize = 8;
@@ -183,43 +185,68 @@ pub(super) fn loading(vcx: &ViewCtx<'_>, key: &str, label: String) -> El {
         )
 }
 
+/// Which read an error card is for: its Details state and what Retry reads again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Block {
+    Live,
+    History,
+}
+
+/// The shared error envelope (FU-12 2): ✕ title, the short message, Details, Retry.
 pub(super) fn error_card(
     t: &TargetId,
     key: &str,
     title: &str,
     e: &ErrorView,
-    open: bool,
+    block: Block,
+    v: Option<&View>,
     th: &Theme,
 ) -> El {
     let k = th.kit;
-    // The failed glyph (02-ux ✕), not the card's placeholder dash.
-    let mut card = Card::new()
-        .title(title.to_owned(), Some(k.glyph.close))
-        .description(e.message.clone());
-    if let Some(d) = &e.details {
-        let t = t.clone();
-        card = card.child(
-            Collapsible::new("Details", open)
-                .child(
-                    text(d.clone())
-                        .key(format!("{key}/details"))
-                        .font(k.ty.mono)
-                        .color(k.c.text_muted)
-                        .wrap()
-                        .selectable(true),
-                )
-                .on_toggle(move |s: &mut AppState| {
-                    if let Some(v) = s.connections.views.get_mut(&t) {
-                        v.details_open = !v.details_open;
-                    }
-                })
-                .build(k),
-        );
-    }
-    el().key(key.to_owned())
-        .w_full()
+    let open = v.is_some_and(|v| match block {
+        Block::Live => v.live_details_open,
+        Block::History => v.details_open,
+    });
+    let busy = v.is_some_and(|v| match block {
+        Block::Live => v.live_busy,
+        Block::History => v.history_busy,
+    });
+    let (tt, rt) = (t.clone(), t.clone());
+    let retry = Button::new("Retry")
+        .variant(ButtonVariant::Neutral)
+        .control_size(ControlSize::Small)
+        .disabled(busy)
+        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            match block {
+                Block::Live => super::fetch_live(s, &rt),
+                Block::History => super::fetch_history(s, &rt),
+            }
+            tx.wake_after(std::time::Duration::ZERO);
+        })
+        .build(k)
+        .key(format!("{key}/retry"));
+    el().w_full()
         .max_w(560.0)
-        .child(card.accent(k.c.danger.fg).build(k))
+        .child(crate::widgets::error_envelope::build(
+            k,
+            crate::widgets::error_envelope::Envelope {
+                key,
+                title,
+                message: &e.message,
+                details: e.details.as_deref(),
+                guidance: &[],
+                open,
+            },
+            move |s: &mut AppState| {
+                if let Some(v) = s.connections.views.get_mut(&tt) {
+                    match block {
+                        Block::Live => v.live_details_open = !v.live_details_open,
+                        Block::History => v.details_open = !v.details_open,
+                    }
+                }
+            },
+            vec![retry],
+        ))
 }
 
 pub(super) fn table_style(vcx: &ViewCtx<'_>) -> TableStyle {
@@ -305,7 +332,8 @@ fn live_section(
             "connections/live/error",
             "Couldn't read running queries",
             e,
-            v.is_some_and(|v| v.details_open),
+            Block::Live,
+            v,
             vcx.th,
         ),
         Some(Ok(_)) if !shown || s.connections.live_rows.is_empty() => {
@@ -398,9 +426,10 @@ fn live_table(s: &AppState, t: &TargetId, vcx: &ViewCtx<'_>) -> El {
         tbl = tbl.column(TableColumn::new("replica", "Replica").width(72.0));
     }
     tbl.column(
+        // The same trailing slot as Last N hours' pin: 36 pt, centred, never flush (FU-12 7).
         TableColumn::new("actions", "")
-            .width(32.0)
-            .align(Align::End),
+            .width(ACTION_W)
+            .align(Align::Center),
     )
     .cell(move |s: &AppState, i: usize, col: &str| {
         let Some(r) = s.connections.live_rows.get(i) else {
@@ -525,59 +554,110 @@ pub fn live_inspector(s: &AppState, query_id: &str, vcx: &mut ViewCtx<'_>) -> Op
         .find(|r| r.row.query_id == query_id)?;
     let t = s.connections.shown.as_ref()?;
     let k = vcx.th.kit;
-    let label = |t: &str| text(t.to_owned()).font(k.ty.small).color(k.c.text_faint);
-    let value = |t: String| text(t).font(k.ty.ui).color(k.c.text_base).wrap().w_full();
-    let mono = |t: String| {
-        text(t)
-            .font(k.ty.mono)
-            .color(k.c.text_base)
-            .wrap()
-            .w_full()
-            .selectable(true)
-    };
-    let field = |name: &str, v: El| col().w_full().gap(2.0).child(label(name)).child(v);
+    use crate::features::cloud_services::inspector as grid;
+    let f = |key: &str| format!("inspector/connections/live/{key}");
     let client = match &r.class.agent {
         Some(_) => format!("◆ {} ({})", r.class.product, r.class.class.label()),
         None => format!("{} ({})", r.class.product, r.class.class.label()),
     };
     let full: String = r.row.query.chars().take(LIVE_QUERY_CHARS).collect();
-    let mut body = col().key("inspector/connections/live").w_full().gap(10.0);
-    body = body
-        .child(field(
-            "Query",
-            mono(full).key("inspector/connections/live/query"),
-        ))
-        .child(field(
+    // The query whole, in mono, then the label/value grid every inspector uses (FU-12 7).
+    let mut fields = col().key(f("grid")).w_full().gap(8.0);
+    fields = fields
+        .child(grid::field(
+            vcx,
+            f("query-id"),
             "Query ID",
-            mono(r.row.query_id.clone()).key("inspector/connections/live/query-id"),
+            wrap_mono(vcx, r.row.query_id.clone()),
         ))
-        .child(field("Client", value(client)))
-        .child(field("User", value(r.row.user.clone()).selectable(true)))
-        .child(field(
+        .child(grid::field(
+            vcx,
+            f("client"),
+            "Client",
+            grid::value(vcx, client),
+        ))
+        .child(grid::field(
+            vcx,
+            f("user"),
+            "User",
+            grid::value(vcx, r.row.user.clone()),
+        ))
+        .child(grid::field(
+            vcx,
+            f("address"),
             "Address",
-            value(address_display(&r.row.address, &r.row.client_hostname)),
+            grid::value(vcx, address_display(&r.row.address, &r.row.client_hostname)),
         ))
-        .child(field("Interface", value(interface_name(r.row.interface))));
+        .child(grid::field(
+            vcx,
+            f("interface"),
+            "Interface",
+            grid::value(vcx, interface_name(r.row.interface)),
+        ));
     if let Some(rep) = &r.row.replica {
-        body = body.child(field(
+        fields = fields.child(grid::field(
+            vcx,
+            f("replica"),
             "Replica",
-            value(rep.clone()).key("inspector/connections/live/replica"),
+            grid::value(vcx, rep.clone()),
         ));
     }
-    body = body.child(field(
-        "Running",
-        value(format!(
-            "{:.1} s · read {} rows, {} · {} memory",
-            r.row.elapsed,
-            r.row.read_rows,
-            fmt_bytes(r.row.read_bytes),
-            fmt_bytes(u64::try_from(r.row.memory_usage).unwrap_or(0))
+    fields = fields
+        .child(grid::field(
+            vcx,
+            f("elapsed"),
+            "Elapsed",
+            grid::value(vcx, unit(&format!("{:.1} s", r.row.elapsed))),
         ))
-        .key("inspector/connections/live/read"),
-    ));
+        .child(grid::field(
+            vcx,
+            f("read"),
+            "Read",
+            grid::value(
+                vcx,
+                format!(
+                    "{} · {}",
+                    unit(&format!("{} rows", grouped(r.row.read_rows))),
+                    unit(&fmt_bytes(r.row.read_bytes))
+                ),
+            ),
+        ))
+        .child(grid::field(
+            vcx,
+            f("memory"),
+            "Memory",
+            grid::value(
+                vcx,
+                unit(&fmt_bytes(u64::try_from(r.row.memory_usage).unwrap_or(0))),
+            ),
+        ));
     if !r.row.current_database.is_empty() {
-        body = body.child(field("Database", value(r.row.current_database.clone())));
+        fields = fields.child(grid::field(
+            vcx,
+            f("database"),
+            "Database",
+            grid::value(vcx, r.row.current_database.clone()),
+        ));
     }
+    let mut body = col()
+        .key("inspector/connections/live")
+        .w_full()
+        .gap(12.0)
+        .child(
+            text(full)
+                .key("inspector/connections/live/query")
+                .font(k.ty.mono)
+                .color(k.c.text_base)
+                .wrap()
+                .w_full()
+                .selectable(true)
+                .selection_color(k.selection())
+                .padding(8.0)
+                .radius(6.0)
+                .fill(k.c.layer_01)
+                .border(1.0, k.c.border_muted),
+        )
+        .child(fields);
     let cancelling = s
         .connections
         .views
@@ -595,13 +675,54 @@ pub fn live_inspector(s: &AppState, query_id: &str, vcx: &mut ViewCtx<'_>) -> Op
             .build(k)
             .key("connections/inspector-kill")
             .help(disabled.unwrap_or("Kill query…"));
-        body = body.child(row().pt(4.0).child(b));
+        body = body.child(grid::action_row("inspector/connections/live/actions", [b]));
     }
     Some(Inspector {
         title: r.class.product.clone(),
         body,
-        commands: Vec::new(),
+        commands: inspector_commands(s, t),
     })
+}
+
+/// A grid value in mono that wraps instead of cutting (a query id stays whole).
+pub(super) fn wrap_mono(vcx: &ViewCtx<'_>, v: String) -> El {
+    let k = vcx.th.kit;
+    text(v)
+        .font(k.ty.mono)
+        .color(k.c.text_base)
+        .selectable(true)
+        .selection_color(k.selection())
+        .wrap_anywhere()
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+}
+
+/// `48 210`: [`super::history_view::thousands`]'s groups, joined so a number never breaks.
+pub(super) fn grouped(n: u64) -> String {
+    super::history_view::thousands(n).replace('\u{2009}', "\u{202F}")
+}
+
+/// A value and its unit ("12.4 s", "410 MiB") that never break apart.
+pub(super) fn unit(s: &str) -> String {
+    s.replace(' ', "\u{a0}")
+}
+
+/// The inspector's command card (FU-12 7): what opens this target's Connections from the CLI
+/// side, `cloud service get` for a Cloud service and `local clickhouse list` for a local server.
+pub(super) fn inspector_commands(s: &AppState, t: &TargetId) -> Vec<String> {
+    let _ = s;
+    match t {
+        TargetId::CloudService { org, id } => {
+            vec![crate::features::cloud_services::page::get_command(org, id)]
+        }
+        TargetId::LocalClickHouse { project, .. } => {
+            vec![crate::features::local_servers::inspector::list_command(
+                project,
+            )]
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// The inspector shows at most this much of a Live query.

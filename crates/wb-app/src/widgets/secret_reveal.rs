@@ -33,6 +33,7 @@ use wb_core::secrets::{Backend, Redactor, Secret, SecretError, SecretKind, Secre
 
 use crate::feature::ViewCtx;
 use crate::state::AppState;
+use crate::widgets::modal::Modal as _;
 
 pub const KEY: &str = "secret_reveal";
 /// How long a copied password stays on the clipboard.
@@ -240,6 +241,44 @@ fn saved(s: &mut AppState, access: Access) {
     }
 }
 
+/// A read-only connection field in a password dialog (FU-12 10): its label, the value as
+/// selectable mono text (not a field), and a copy icon.
+pub fn plain_field(k: &rune_kit::Kit, key: &str, label: &str, value: String, what: &str) -> El {
+    let copy = value.clone();
+    row()
+        .w_full()
+        .gap(8.0)
+        .center_y()
+        .child(
+            text(label.to_owned())
+                .font(k.ty.small_medium)
+                .color(k.c.text_muted)
+                .w(76.0),
+        )
+        .child(
+            text(value)
+                .key(key.to_owned())
+                .font(k.ty.mono)
+                .color(k.c.text_base)
+                .selectable(true)
+                .selection_color(k.selection())
+                .truncate()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0),
+        )
+        .child(
+            IconButton::new(k.glyph.copy)
+                .variant(IconButtonVariant::GhostMuted)
+                .control_size(ControlSize::Small)
+                .label(format!("Copy {what}"))
+                .help(format!("Copy {what}"))
+                .on_press_tx(move |_: &mut AppState, tx: &mut Tx| tx.copy(copy.clone()))
+                .build(k)
+                .key(format!("{key}-copy")),
+        )
+}
+
 /// The dialog, while `r` is open.
 pub fn overlay(r: &SecretReveal, access: Access, vcx: &mut ViewCtx<'_>) {
     let k = vcx.th.kit;
@@ -262,19 +301,13 @@ pub fn overlay(r: &SecretReveal, access: Access, vcx: &mut ViewCtx<'_>) {
             .border(1.0, c.border_muted)
             .child(content)
     };
-    let user = row()
-        .w_full()
-        .gap(8.0)
-        .center_y()
-        .child(label("Username"))
-        .child(value_box(
-            text(r.username.clone())
-                .key("secret_reveal/user")
-                .font(k.ty.mono)
-                .color(c.text_base)
-                .selectable(true)
-                .selection_color(k.selection()),
-        ));
+    let user = plain_field(
+        k,
+        "secret_reveal/user",
+        "Username",
+        r.username.clone(),
+        "username",
+    );
     let shown = if r.revealed {
         text(r.secret.expose().to_owned())
             .key("secret_reveal/value")
@@ -389,13 +422,15 @@ pub fn overlay(r: &SecretReveal, access: Access, vcx: &mut ViewCtx<'_>) {
         .child(pass);
     if let Some((what, _)) = &r.also {
         let what = what.clone();
-        let copy_also = Button::new(if r.also_copied {
-            "Copied"
+        // The password's copy control, so both secrets copy the same way (FU-12 11).
+        let copy_also = IconButton::new(if r.also_copied {
+            k.glyph.check_small
         } else {
-            "Copy"
+            k.glyph.copy
         })
-        .variant(ButtonVariant::Outline)
+        .variant(IconButtonVariant::GhostMuted)
         .control_size(ControlSize::Small)
+        .label(format!("Copy {what}"))
         .help(format!(
             "Copy the connection {what} (it contains the password; cleared from the clipboard after a minute)"
         ))
@@ -497,5 +532,5 @@ pub fn overlay(r: &SecretReveal, access: Access, vcx: &mut ViewCtx<'_>) {
         .click_outside(false)
         .on_close(move |s: &mut AppState| done(s, access))
         .child(body)
-        .build(k, vcx.layer);
+        .mount(k, vcx.layer);
 }

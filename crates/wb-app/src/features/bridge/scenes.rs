@@ -116,6 +116,7 @@ pub fn action_toast(s: &mut AppState) {
             title: Some("events_hourly rollup for review".into()),
         },
     );
+    crate::features::schema::scenes::prime_catalog(s);
 }
 
 pub fn diff(s: &mut AppState) {

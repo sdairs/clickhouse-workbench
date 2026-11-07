@@ -49,6 +49,7 @@ use crate::features::env_tags::badge;
 use crate::features::jobs::{ToastKind, ToastSpec};
 use crate::shell::TabId;
 use crate::state::AppState;
+use crate::widgets::modal::Modal as _;
 
 pub use state::QueryFeatureState;
 use state::{EnableApi, PERSIST_LIMIT, PlannedStatement, RunMode};
@@ -386,7 +387,7 @@ fn overlays(s: &AppState, _cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) {
             ))
             .child(buttons)
             .on_close(|s: &mut AppState| s.query.enable_api = None)
-            .build(k, vcx.layer);
+            .mount(k, vcx.layer);
     }
     if let Some(id) = s.query.overwrite {
         let buttons = row()
@@ -422,7 +423,7 @@ fn overlays(s: &AppState, _cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) {
         .description("The file changed on disk since it was opened. Saving replaces those changes.")
         .child(buttons)
         .on_close(|s: &mut AppState| s.query.overwrite = None)
-        .build(k, vcx.layer);
+        .mount(k, vcx.layer);
     }
 }
 

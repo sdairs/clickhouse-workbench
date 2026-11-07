@@ -10,6 +10,7 @@ use rune_kit::{Button, ButtonVariant, Dialog as KitDialog, Spinner};
 use super::{in_use_by, jobs, server_label};
 use crate::feature::ViewCtx;
 use crate::state::AppState;
+use crate::widgets::modal::Modal as _;
 
 /// The dialog's element key.
 pub const KEY: &str = "versions/remove-dialog";
@@ -250,5 +251,5 @@ pub fn overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
         .click_outside(false)
         .on_close(close)
         .child(body)
-        .build(k, vcx.layer);
+        .mount(k, vcx.layer);
 }

@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use rune::{El, TextEdit, Tx, col, row, spacer, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Spinner};
+use rune_kit::{Button, ButtonVariant, Spinner};
 use wb_chctl::Invocation;
 
 use super::args::{ANYWHERE, create_args};
@@ -126,21 +126,6 @@ pub fn preview(w: &Wizard) -> Option<String> {
         .map(|a| Invocation::new(a).display())
 }
 
-/// `$ clickhousectl cloud service create`, then one group per `--flag [value]`.
-fn groups(cmd: &str) -> Vec<String> {
-    let mut out: Vec<String> = vec!["$".to_owned()];
-    for tok in cmd.split(' ') {
-        match out.last_mut() {
-            Some(last) if !tok.starts_with("--") => {
-                last.push(' ');
-                last.push_str(tok);
-            }
-            _ => out.push(tok.to_owned()),
-        }
-    }
-    out
-}
-
 pub(super) fn review(s: &AppState, w: &Wizard, vcx: &ViewCtx<'_>) -> El {
     let k = vcx.th.kit;
     let c = &k.c;
@@ -171,46 +156,18 @@ pub(super) fn review(s: &AppState, w: &Wizard, vcx: &ViewCtx<'_>) -> El {
     let Some(cmd) = preview(w) else {
         return out.child(hint(vcx, "Fix the steps marked above to see the command."));
     };
-    let copy = cmd.clone();
+    // The shell's one-line card (FU-12 5): the whole command in its tooltip and copy.
     out.child(label(vcx, "Command")).child(
-        row()
+        col()
             .key("cloud_create/preview")
             .role("group")
             .label(cmd.clone())
             .w_full()
-            .padding(10.0)
-            .gap(8.0)
-            .items_start()
-            .radius(6.0)
-            .fill(c.layer_01)
-            .border(1.0, c.border_muted)
-            .child(
-                // Breaks only between `--flag value` groups, never inside one.
-                row()
-                    .key("cloud_create/preview/text")
-                    .flex_wrap()
-                    .gap(0.0)
-                    .grow(1.0)
-                    .shrink()
-                    .a11y_hidden()
-                    .children(groups(&cmd).into_iter().map(|g| {
-                        text(format!("{g} "))
-                            .font(k.ty.mono)
-                            .color(c.text_base)
-                            .selectable(true)
-                            .selection_color(k.selection())
-                    })),
-            )
-            .child(
-                IconButton::new(k.glyph.copy)
-                    .variant(IconButtonVariant::GhostMuted)
-                    .control_size(ControlSize::Small)
-                    .label("Copy command")
-                    .help("Copy command")
-                    .on_press_tx(move |_: &mut AppState, tx: &mut Tx| tx.copy(copy.clone()))
-                    .build(k)
-                    .key("cloud_create/preview/copy"),
-            ),
+            .child(crate::shell::command_card(
+                k,
+                &cmd,
+                "cloud_create/preview/copy",
+            )),
     )
 }
 

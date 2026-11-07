@@ -317,6 +317,8 @@ pub struct Dialog {
     pub error: Option<CreateError>,
     /// A create may have gone through: Create hides until the list is refreshed.
     pub uncertain: bool,
+    /// The error envelope's Details is open.
+    pub details_open: bool,
 }
 
 impl Dialog {
@@ -329,6 +331,7 @@ impl Dialog {
             refresh: None,
             error: None,
             uncertain: false,
+            details_open: false,
         }
     }
 }

@@ -57,7 +57,9 @@ public type. Not in scope: ClickHouse yellow for primary buttons, focus and sele
 12. `cloud-scale-dialog`: Max memory opens at 32 for a service at 8–16 GiB (FU-08 13 half done). Prime both bounds
     from `get`. Test.
 13. `local-start-running-job`: Recent activity says "started dev" while the start is still running, and the sidebar
-    has no "starting" row. Log on success; show the starting row. Test.
+    has no "starting" row. Log on success; show the starting row. Test. The starting row landed here
+    (`a_start_in_flight_shows_a_starting_row`); "Log on success" lives in `features/fleet/activity.rs`, so it moved
+    to FU-11 item 22.
 14. `local-stop-all-partial`: "1 stopped" but the inventory shows default and dev both running. Refresh the inventory
     after stop-all, or fix the count/fixture. Test.
 15. `local-start-port-in-use`: Start stays enabled while the port field says "already in use". Test.

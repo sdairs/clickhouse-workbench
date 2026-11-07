@@ -492,6 +492,12 @@ impl Dialog {
     pub fn busy(&self) -> bool {
         self.job.is_some()
     }
+
+    /// A chctl field error still stands (its field unchanged since it landed): starting again
+    /// would fail the same way, so Start waits for a change (FU-12 15).
+    pub fn blocked(&self) -> bool {
+        self.server.iter().any(|(e, v)| *v == self.value(e.field))
+    }
 }
 
 /// Opens the dialog for `project` (`name` prefilled) and asks for what it lists: the default
@@ -530,7 +536,7 @@ pub fn submit(s: &mut AppState) {
     let Some(d) = s.local_lifecycle.start.as_ref() else {
         return;
     };
-    if d.busy() {
+    if d.busy() || d.blocked() {
         return;
     }
     let form = d.form();

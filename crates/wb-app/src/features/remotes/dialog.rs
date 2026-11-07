@@ -12,8 +12,8 @@ use std::time::Duration;
 
 use rune::{El, FileDialogOptions, FileDialogResult, TextEdit, Tx, col, row, text};
 use rune_kit::{
-    Button, ButtonVariant, Checkbox, Combobox, ComboboxOption, ControlSize, Dialog, Spinner,
-    Switch, TextInput,
+    Button, ButtonVariant, Checkbox, Combobox, ComboboxOption, ControlSize, Dialog, Select,
+    SelectAppearance, Spinner, Switch, TextInput,
 };
 use uuid::Uuid;
 use wb_core::remotes::{DEFAULT_GROUP, RemoteTarget, SaveError, apply_password};
@@ -24,9 +24,9 @@ use wb_query::error::QueryError;
 pub use super::form::{Form, TestState};
 use super::probe::{self, ProbeOk, ProbeSpec};
 use crate::feature::ViewCtx;
-use crate::features::env_tags::picker;
 use crate::features::jobs::{ToastKind, ToastSpec};
 use crate::state::AppState;
+use crate::widgets::modal::Modal as _;
 
 pub const KEY: &str = "remotes/dialog";
 const WIDTH: f32 = 600.0;
@@ -367,6 +367,42 @@ fn group_combo(s: &AppState, f: &Form, vcx: &mut ViewCtx<'_>) -> El {
     .build(k, vcx.layer)
 }
 
+/// WB-022's environment choices as a field-style select, its chevron at the right edge like
+/// Group's (FU-12 11). Choosing tags the remote straight away, as `env_tags::picker` does.
+fn env_field(s: &AppState, vcx: &mut ViewCtx<'_>, id: &TargetId) -> El {
+    const NONE: &str = "None";
+    let current = s.env_tags.tags.get(id);
+    let mut options: Vec<String> = std::iter::once(NONE.to_owned())
+        .chain(EnvTag::BUILT_IN.iter().map(|t| t.label().to_owned()))
+        .collect();
+    if let Some(EnvTag::Custom(l)) = current {
+        options.push(l.clone());
+    }
+    let current_label = current.map_or(NONE, EnvTag::label).to_owned();
+    let open = s.env_tags.picker.as_ref() == Some(id);
+    let (toggle_id, choose_id) = (id.clone(), id.clone());
+    Select::new("env_tags/picker", &options)
+        .label("Environment")
+        .appearance(SelectAppearance::Field)
+        .current(Some(&current_label))
+        .open(open)
+        .on_toggle(move |s: &mut AppState| {
+            s.env_tags.picker = if s.env_tags.picker.as_ref() == Some(&toggle_id) {
+                None
+            } else {
+                Some(toggle_id.clone())
+            };
+        })
+        .on_close(|s: &mut AppState| s.env_tags.picker = None)
+        .on_choose(move |s: &mut AppState, v: &str, _: &mut Tx| {
+            s.env_tags.picker = None;
+            let tag = (v != NONE).then(|| EnvTag::custom(v).ok()).flatten();
+            crate::features::env_tags::set(s, &choose_id, tag);
+        })
+        .build(vcx.th.kit, vcx.layer)
+        .w_full()
+}
+
 fn test_line(f: &Form, vcx: &ViewCtx<'_>) -> El {
     let k = vcx.th.kit;
     let c = &k.c;
@@ -416,7 +452,7 @@ pub fn overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
         let tid = TargetId::Remote { id: f.id };
         (
             group_combo(s, f, &mut inner),
-            picker::env_picker(s, &mut inner, &tid),
+            env_field(s, &mut inner, &tid),
         )
     };
     let pair = |a: El, b: El| row().w_full().gap(12.0).child(a).child(b);
@@ -563,17 +599,7 @@ pub fn overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
                 .shrink()
                 .gap(6.0)
                 .child(label(vcx, "Environment"))
-                // Boxed like the fields beside it (WB-022's picker is a bare menu button).
-                .child(
-                    row()
-                        .w_full()
-                        .h(36.0)
-                        .px(4.0)
-                        .center_y()
-                        .radius(k.radius.md)
-                        .border(1.0, c.border_muted)
-                        .child(env),
-                ),
+                .child(env),
             database,
         ))
         .child(test_line(f, vcx));
@@ -654,7 +680,7 @@ pub fn overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
         .click_outside(false)
         .on_close(close)
         .child(body)
-        .build(k, vcx.layer);
+        .mount(k, vcx.layer);
     vcx.layer.extend(popups);
 }
 
@@ -712,7 +738,7 @@ pub fn delete_overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
             s.remotes.changed();
         })
         .child(body)
-        .build(k, vcx.layer);
+        .mount(k, vcx.layer);
 }
 
 /// The env tag the form's remote has (WB-022's picker sets it straight away).

@@ -330,12 +330,16 @@ mod prime_tests {
 
     use crate::state::AppState;
 
-    /// FU-06: no `query-*` / `results-*` scene leaves its Schema pane on "Loading…".
+    /// FU-06, FU-12 17: no scene with a Schema pane leaves it on "Loading…" (only
+    /// `schema-loading` shows that state). The wiring was right: a headless scene has no runtime
+    /// to load on, so a scene that opens a query tab primes the catalog as `poll` would land it.
     #[test]
-    fn query_and_results_scenes_show_a_tree() {
+    fn every_scene_with_a_schema_pane_shows_a_tree() {
         let mut checked = 0;
         for (name, apply) in crate::scenes::SCENES {
-            if !(name.starts_with("query-") || name.starts_with("results-")) {
+            // `app-icon` and `theme-gallery` set a process-wide flag that replaces the app for
+            // every runtime after them (and every test running alongside): never apply them here.
+            if matches!(*name, "schema-loading" | "app-icon" | "theme-gallery") {
                 continue;
             }
             let mut s = AppState::default();

@@ -10,6 +10,7 @@ use super::state::{CloseConfirm, Tab, TabId};
 use crate::feature::{CloseVerdict, TabTitle, ViewCtx, tab_spec};
 use crate::state::AppState;
 use crate::theme;
+use crate::widgets::modal::Modal as _;
 
 /// The strip's height (points).
 const STRIP_H: f32 = super::PANE_HEADER_H;
@@ -260,5 +261,5 @@ pub fn confirm_dialog(s: &AppState, vcx: &mut ViewCtx<'_>) {
         .open(true)
         .on_close(|s: &mut AppState| s.shell.confirm = None)
         .child(buttons)
-        .build(k, vcx.layer);
+        .mount(k, vcx.layer);
 }

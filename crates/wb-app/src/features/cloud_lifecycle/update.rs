@@ -14,6 +14,7 @@ use super::ui::{self, FieldError};
 use crate::feature::ViewCtx;
 use crate::features::cloud_create::args::valid_cidr;
 use crate::state::AppState;
+use crate::widgets::modal::Modal as _;
 
 pub const KEY: &str = "cloud_lifecycle/update-dialog";
 /// The release channels `--release-channel` takes.
@@ -422,7 +423,7 @@ fn build(vcx: &mut ViewCtx<'_>, name: &str, body: El) {
         .click_outside(false)
         .on_close(close)
         .child(body)
-        .build(vcx.th.kit, vcx.layer);
+        .mount(vcx.th.kit, vcx.layer);
 }
 
 pub fn close(s: &mut AppState) {

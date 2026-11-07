@@ -1,5 +1,5 @@
 //! The inspector for a selected service row: provider · region, status · version, replicas ·
-//! memory, idle, the HTTPS endpoint, Open and the registered actions, and the `service list`
+//! memory, idle, the HTTPS endpoint, Open and the registered actions, and the `service get`
 //! command. A selected "Couldn't refresh" footer shows the failure instead.
 
 use std::time::Duration;
@@ -192,7 +192,7 @@ pub fn inspect(s: &AppState, sel: &Selection, vcx: &mut ViewCtx<'_>) -> Option<I
         return Some(stale(s, org, vcx));
     }
     let tid = TargetId::from_key(id)?;
-    let TargetId::CloudService { org, .. } = &tid else {
+    let TargetId::CloudService { org, id: svc } = &tid else {
         return None;
     };
     let t = s.inventory.store.get(&tid)?;
@@ -223,7 +223,8 @@ pub fn inspect(s: &AppState, sel: &Selection, vcx: &mut ViewCtx<'_>) -> Option<I
     Some(Inspector {
         title: t.display_name.clone(),
         body,
-        commands: vec![list_command(org)],
+        // One card, the read behind this inspector (FU-12 4).
+        commands: vec![page::get_command(org, svc)],
     })
 }
 

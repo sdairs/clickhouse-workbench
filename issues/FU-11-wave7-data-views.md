@@ -77,6 +77,10 @@ reviews raised.
 20. `stats-waiting` on an untagged local server, whose policy is FlushFirst: check the policy wiring; fix the fixture
     if that's the cause. Test.
 21. `fleet-loading` sidebar drops the Cloud section (item 4). Test.
+22. `local-start-running-job` / `local-start-port-in-use` (from FU-12 item 13): Recent activity says "started dev in
+    /fixture/acme" while the Start job is still running, and "started dev … ✕ exit 1" for a start that failed. Log
+    mutating records only once finished, and word a failure as failed (`CommandLogActivity::recent` or the summary).
+    Test: no "started dev" line while the job is unfinished, one after success.
 
 ## Acceptance criteria
 

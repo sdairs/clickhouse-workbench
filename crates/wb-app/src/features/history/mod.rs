@@ -43,6 +43,7 @@ use crate::features::query::side_pane::{self, SidePaneSpec};
 use crate::features::query::state::{FinishedRun, RunMode, RunOutcome};
 use crate::shell::TabId;
 use crate::state::AppState;
+use crate::widgets::modal::Modal as _;
 
 /// The feature id and element-key prefix.
 pub const ID: &str = "history";
@@ -661,7 +662,7 @@ fn overlays(s: &AppState, cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) {
             )
             .child(buttons)
             .on_close(|s: &mut AppState| s.history.confirm_run = None)
-            .build(k, vcx.layer);
+            .mount(k, vcx.layer);
     }
     if let Some(target) = &s.history.confirm_clear {
         let name = s
@@ -696,7 +697,7 @@ fn overlays(s: &AppState, cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) {
         .description("Every recorded statement for this target, pinned ones too, is deleted.")
         .child(buttons)
         .on_close(|s: &mut AppState| s.history.confirm_clear = None)
-        .build(k, vcx.layer);
+        .mount(k, vcx.layer);
     }
     saved::overlays(s, cx, vcx);
 }

@@ -437,3 +437,17 @@ fn stop_all_asks_then_stops_only_postgres() {
     assert_eq!(calls(&fake, &["local", "postgres", "stop-all"]).len(), 1);
     assert!(calls(&fake, &["local", "clickhouse", "stop-all"]).is_empty());
 }
+
+/// FU-12 10: the Docker-down inspector shows only the innermost cause, then each guidance line
+/// as its own paragraph.
+#[test]
+fn docker_down_shows_the_innermost_cause_then_the_guidance() {
+    let msg = "Docker is not available: Docker daemon is not reachable: the Docker socket was not found.\nOn macOS, start Docker Desktop. Verify the active context with `docker context show`.";
+    let p = super::inspector::docker_paragraphs(msg);
+    assert_eq!(p[0], "The Docker socket was not found.");
+    assert_eq!(p.len(), 2);
+    assert!(
+        p[1].contains("`docker context show`"),
+        "code spans stay for mono"
+    );
+}

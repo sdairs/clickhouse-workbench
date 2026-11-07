@@ -1,14 +1,16 @@
 //! The inspector for a selected local server: name, project, status, version, PID, HTTP port and
-//! URL (copy), TCP port, what persists, and the `local clickhouse list` command behind it. A
+//! URL (copy), TCP port, what persists, the action row, and the `local clickhouse list` command
+//! behind it. A
 //! selected "Couldn't refresh" footer shows the error envelope's `message` instead (and, for
 //! `server_metadata_invalid`, its `guidance[].message` lines). Only what chctl reported is shown.
 
 use std::path::Path;
+use std::time::Duration;
 
 use rune::{El, Tx, col, row, text};
-use rune_kit::{ControlSize, IconButton, IconButtonVariant};
+use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant};
 use wb_core::projects::{ProjectId, abbreviate_home};
-use wb_core::{Protocol, Scope, ScopeHealth, Target, TargetId};
+use wb_core::{Protocol, Scope, ScopeHealth, Status, Target, TargetId};
 
 use crate::feature::{Inspector, Selection, ViewCtx};
 use crate::features::env_tags::badge;
@@ -168,11 +170,76 @@ fn server(s: &AppState, t: &Target, vcx: &mut ViewCtx<'_>) -> Inspector {
             .color(k.c.text_muted)
             .wrap(),
     );
+    body = body.child(actions(s, t, status, vcx));
     Inspector {
         title: t.display_name.clone(),
         body,
         commands: command_for(t).into_iter().collect(),
     }
+}
+
+/// The inspector's action row, as Postgres has it (FU-12 8): Start or Stop by state, Open query,
+/// Write .env…, Remove… last, each WB-013 action disabled with its reason when it can't run.
+/// The actions act on the selection, which is this server.
+fn actions(s: &AppState, t: &Target, status: Status, vcx: &ViewCtx<'_>) -> El {
+    let k = vcx.th.kit;
+    let running = matches!(status, Status::Running | Status::Stopping);
+    let lifecycle = |id: &'static str, label: &str| -> Option<El> {
+        let a = crate::action::find(id)?;
+        let why = (a.enabled)(s).err();
+        let mut b = Button::new(label.to_owned())
+            .variant(ButtonVariant::Neutral)
+            .control_size(ControlSize::Small)
+            .disabled(why.is_some())
+            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                if (a.enabled)(s).is_ok() {
+                    (a.run)(s, tx);
+                    tx.wake_after(Duration::ZERO);
+                }
+            })
+            .build(k)
+            .key(format!("local_servers/inspector/action/{}", a.id));
+        if let Some(w) = why {
+            b = b.help(w);
+        }
+        Some(b)
+    };
+    let open_id = t.id.clone();
+    let open = Button::new("Open query")
+        .variant(ButtonVariant::Neutral)
+        .control_size(ControlSize::Small)
+        .disabled(!running)
+        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            open_query(s, &open_id);
+            tx.wake_after(Duration::ZERO);
+        })
+        .build(k)
+        .key("local_servers/inspector/action/open-query");
+    let open = if running {
+        open
+    } else {
+        open.help("Start the server first")
+    };
+    let first = if running {
+        lifecycle("local.stop", "Stop")
+    } else {
+        lifecycle("local.start", "Start")
+    };
+    let buttons = first
+        .into_iter()
+        .chain(Some(open))
+        .chain(lifecycle("local.dotenv", "Write .env…"))
+        .chain(lifecycle("local.remove", "Remove…"));
+    crate::features::cloud_services::inspector::action_row(
+        "local_servers/inspector/actions",
+        buttons,
+    )
+}
+
+/// A new query tab on `id`.
+pub fn open_query(s: &mut AppState, id: &TargetId) {
+    let tab = crate::features::query::new_tab(s);
+    s.query.tab_mut(tab).target = Some(id.clone());
 }
 
 /// A selected stale footer: the last error, and the command that failed.

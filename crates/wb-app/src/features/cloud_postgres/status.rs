@@ -1,8 +1,8 @@
 //! WB-020's state table: [`pg_status`] (in `wb_core::map`, which maps the list) and what a row
-//! says ([`row_detail`]). A replica the app can't place under its primary says
-//! "replica · primary unknown".
+//! says ([`row_detail`]). A replica the app can't place under its primary keeps its version
+//! (the "Read replicas" header and the inspector say the primary is unknown).
 
-use wb_core::{Status, Target};
+use wb_core::Target;
 
 pub use wb_core::map::pg_status;
 
@@ -16,10 +16,6 @@ pub const TRANSITIONAL: &[&str] = &[
     "replaying_wal",
     "deleting",
 ];
-
-/// The detail of a running replica without a recorded primary (under the "Read replicas"
-/// header, which already says it is a replica).
-pub const PRIMARY_UNKNOWN: &str = "primary unknown";
 
 /// The service's `state` as chctl printed it (empty when missing).
 pub fn state(t: &Target) -> &str {
@@ -52,13 +48,13 @@ pub fn same_word(state: &str) -> &str {
 }
 
 /// [`row_detail`] for a replica: under its primary, `replica · <detail>`; in the "Read replicas"
-/// group, [`PRIMARY_UNKNOWN`] while it runs (its state otherwise).
+/// group, the same detail as [`row_detail`] (`pg17`): the group header already says it is a
+/// replica whose primary is unknown (FU-12).
 pub fn replica_detail(t: &Target, linked: bool) -> String {
     let d = row_detail(t);
-    match (linked, t.status) {
-        (true, _) if d.is_empty() => "replica".to_owned(),
-        (true, _) => format!("replica · {d}"),
-        (false, Status::Running) => PRIMARY_UNKNOWN.to_owned(),
-        (false, _) => d,
+    match linked {
+        true if d.is_empty() => "replica".to_owned(),
+        true => format!("replica · {d}"),
+        false => d,
     }
 }

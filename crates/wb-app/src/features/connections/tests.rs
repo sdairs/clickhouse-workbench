@@ -575,3 +575,58 @@ fn scenes_show_their_state() {
     }
     assert_eq!(KIND, "connections");
 }
+
+/// FU-12 7, 16: an idle Cloud service's Connections offers Wake. Read-only (OAuth) it is
+/// disabled with the reason and "Use API key…"; with an API key it runs WB-019's Wake.
+#[test]
+fn an_idle_service_offers_wake() {
+    let mut s = AppState::default();
+    scenes::idle(&mut s);
+    let mut rt = runtime(s);
+    rt.frame(1.0 / 60.0);
+    let focusable = |rt: &Runtime<AppState>, key: &str| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("no {key}"))
+            .focusable
+    };
+    assert!(!focusable(&rt, "connections/wake"), "read-only: disabled");
+    assert!(rt.find("connections/wake/use-key").is_some());
+
+    let mut s = AppState::default();
+    crate::features::cloud_lifecycle::scenes::on(&mut s, "cloud-wake-ok");
+    let staging = crate::features::cloud_lifecycle::scenes::service(
+        crate::features::cloud_lifecycle::scenes::STAGING,
+    );
+    let tab = crate::features::cloud_services::page::open(&mut s, &staging);
+    if let Some(p) = s.cloud_services.pages.get_mut(&tab) {
+        p.tab = KIND;
+    }
+    let mut rt = runtime(s);
+    rt.frame(1.0 / 60.0);
+    assert!(focusable(&rt, "connections/wake"), "an API key: enabled");
+    assert!(rt.find("connections/wake/use-key").is_none());
+    let (x, y) = rt.find("connections/wake").unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(1.0 / 60.0);
+    // staging is untagged: Wake runs at once (a tagged one confirms first) as WB-019's job.
+    if rt.state.env_tags.confirm.is_open() {
+        confirm::resolve(&mut rt.state, true);
+        rt.frame(1.0 / 60.0);
+    }
+    assert_eq!(
+        crate::features::cloud_lifecycle::actions::check(
+            &rt.state,
+            crate::features::cloud_lifecycle::jobs::Lifecycle::Wake
+        )
+        .err(),
+        Some(crate::features::cloud_lifecycle::actions::BUSY),
+        "the Wake job runs"
+    );
+    assert!(matches!(
+        &rt.state.shell.selection,
+        crate::feature::Selection::Item { id, .. } if *id == staging.key()
+    ));
+}

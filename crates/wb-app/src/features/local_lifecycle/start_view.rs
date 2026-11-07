@@ -18,6 +18,7 @@ use super::start::{Dialog, KEY, NO_CONFIG, close, start_args, submit};
 use crate::feature::ViewCtx;
 use crate::features::versions;
 use crate::state::AppState;
+use crate::widgets::modal::Modal as _;
 
 // ── the dialog ───────────────────────────────────────────────────────────────
 
@@ -531,15 +532,18 @@ pub fn overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
         .on_press(close)
         .build(k)
         .key(key("cancel"));
-    let start = Button::new(if busy { "Starting…" } else { "Start" })
+    let blocked = d.blocked();
+    let mut start = Button::new(if busy { "Starting…" } else { "Start" })
         .variant(ButtonVariant::Submit)
-        .disabled(busy || built.is_err())
+        .disabled(busy || built.is_err() || blocked)
         .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
             submit(s);
             tx.wake_after(Duration::ZERO);
-        })
-        .build(k)
-        .key(key("submit"));
+        });
+    if blocked {
+        start = start.help("Change the field marked above first");
+    }
+    let start = start.build(k).key(key("submit"));
     buttons = buttons.child(rune::spacer()).child(cancel).child(start);
 
     let body = col()
@@ -564,5 +568,5 @@ pub fn overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
         .click_outside(!busy)
         .on_close(close)
         .child(body)
-        .build(k, vcx.layer);
+        .mount(k, vcx.layer);
 }

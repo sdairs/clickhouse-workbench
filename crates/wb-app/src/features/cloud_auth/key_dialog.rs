@@ -16,6 +16,7 @@ use super::status::{Backend, app_cloud_cwd};
 use crate::feature::ViewCtx;
 use crate::features::jobs::{ToastKind, ToastSpec};
 use crate::state::AppState;
+use crate::widgets::modal::Modal as _;
 
 /// Where API keys come from.
 pub const DOCS_URL: &str = "https://clickhouse.com/docs/cloud/manage/openapi";
@@ -337,5 +338,5 @@ pub fn overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
         .click_outside(false)
         .on_close(close)
         .child(body)
-        .build(k, vcx.layer);
+        .mount(k, vcx.layer);
 }

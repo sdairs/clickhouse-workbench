@@ -90,7 +90,8 @@ fn mixed_rows_details_and_warehouse_indentation() {
     assert!(section.contains("Cloud · Acme Example"), "{section}");
     for (id, name, detail) in [
         ("5", "prod-eu", "25.8"),
-        ("6", "prod-eu-reader", "25.8 · read-only"),
+        // FU-12 1: no room for the whole detail beside the name, so its first part, whole.
+        ("6", "prod-eu-reader", "25.8"),
         ("7", "staging", "idle"),
         ("8", "archive", "stopped"),
         ("9", "new-ingest", "provisioning"),
@@ -98,6 +99,10 @@ fn mixed_rows_details_and_warehouse_indentation() {
     ] {
         let r = shown(&els, &row(id)).unwrap_or_else(|| panic!("no row {name}"));
         assert!(r.contains(name) && r.contains(detail), "{name}: {r}");
+        assert!(
+            !r.contains("·…"),
+            "{name}: a detail is never cut mid-part: {r}"
+        );
     }
     assert!(left_of_label(&els, &row("6")) > left_of_label(&els, &row("5")));
     assert_eq!(

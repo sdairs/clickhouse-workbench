@@ -15,6 +15,7 @@ use wb_chctl::models::cloud_services::Service;
 use super::ui::{self, FieldError};
 use crate::feature::ViewCtx;
 use crate::state::AppState;
+use crate::widgets::modal::Modal as _;
 
 pub const KEY: &str = "cloud_lifecycle/scale-dialog";
 
@@ -486,7 +487,7 @@ pub fn overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
                             vcx,
                             &f.min_mem,
                             "min-mem",
-                            "Min memory per replica (GB)",
+                            "Min memory per replica (GiB)",
                             &errs,
                             "A multiple of 4, at least 8.",
                             |f| &mut f.min_mem,
@@ -495,7 +496,7 @@ pub fn overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
                             vcx,
                             &f.max_mem,
                             "max-mem",
-                            "Max memory per replica (GB)",
+                            "Max memory per replica (GiB)",
                             &errs,
                             "A multiple of 4, at most 356.",
                             |f| &mut f.max_mem,
@@ -532,7 +533,7 @@ pub fn overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
                     vcx,
                     &f.h_mem,
                     "min-mem",
-                    "Memory per replica (GB)",
+                    "Memory per replica (GiB)",
                     &errs,
                     "A multiple of 4, at least 8: every replica gets this much.",
                     |f| &mut f.h_mem,
@@ -606,7 +607,7 @@ fn build(vcx: &mut ViewCtx<'_>, name: &str, body: El) {
         .click_outside(false)
         .on_close(close)
         .child(body)
-        .build(vcx.th.kit, vcx.layer);
+        .mount(vcx.th.kit, vcx.layer);
 }
 
 pub fn close(s: &mut AppState) {

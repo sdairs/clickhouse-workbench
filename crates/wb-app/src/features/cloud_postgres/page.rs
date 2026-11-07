@@ -363,6 +363,9 @@ fn check_password(s: &mut AppState) -> bool {
     changed
 }
 
+/// The space under the page's last card: a toast's height and its margin.
+pub const TOAST_ROOM: f32 = 96.0;
+
 pub fn view(s: &AppState, tab: TabId, vcx: &mut ViewCtx<'_>) -> El {
     let k = vcx.th.kit;
     let Some(p) = s.cloud_postgres.pages.get(&tab) else {
@@ -372,7 +375,12 @@ pub fn view(s: &AppState, tab: TabId, vcx: &mut ViewCtx<'_>) -> El {
         return col();
     };
     let cmd = source::command(&source::get_args(org, id));
-    let mut out = col().key(page_key(&p.target)).w_full().gap(12.0);
+    // Bottom room so the last card scrolls clear of the toast tray (FU-12 3).
+    let mut out = col()
+        .key(page_key(&p.target))
+        .w_full()
+        .gap(12.0)
+        .pb(TOAST_ROOM);
     if let Some((code, message)) = &p.error {
         out = out.child(
             col()
@@ -567,8 +575,28 @@ fn connection(
                 )
             }),
         ),
-        kv(vcx, "Port", map::PG_PORT.to_string()),
-        kv(vcx, "Database", DATABASE),
+        kv_with(
+            vcx,
+            "Port",
+            map::PG_PORT.to_string(),
+            Some(copy_button(
+                vcx,
+                "cloud_postgres/page/connection/copy-port".into(),
+                "port",
+                map::PG_PORT.to_string(),
+            )),
+        ),
+        kv_with(
+            vcx,
+            "Database",
+            DATABASE,
+            Some(copy_button(
+                vcx,
+                "cloud_postgres/page/connection/copy-database".into(),
+                "database",
+                DATABASE.to_owned(),
+            )),
+        ),
         kv_with(
             vcx,
             "User",
@@ -587,7 +615,7 @@ fn connection(
         PwCheck::Known(false) => {
             let target = p.target.clone();
             let why = actions::enabled_for(s, actions::Verb::ResetPassword, &target).err();
-            let mut link = Button::new("Reset password")
+            let mut link = Button::new("Reset password…")
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Small)
                 .disabled(why.is_some());
@@ -595,16 +623,18 @@ fn connection(
                 link = link.help(w);
             }
             lines.push(
+                // The button follows its line, not the card's right edge, where the toast
+                // tray sits over the page (FU-12 3).
                 row()
                     .key("cloud_postgres/page/reset-link")
                     .w_full()
+                    .flex_wrap()
                     .gap(8.0)
                     .center_y()
                     .child(
                         code_text("No saved password: `get` never returns one.")
                             .font(k.ty.ui)
                             .color(k.c.text_muted)
-                            .grow(1.0)
                             .shrink()
                             .wrap(),
                     )

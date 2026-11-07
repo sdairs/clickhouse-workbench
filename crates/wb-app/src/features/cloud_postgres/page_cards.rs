@@ -31,9 +31,15 @@ pub(super) fn card(vcx: &ViewCtx<'_>, key: &str, title: &str, body: Vec<El>) -> 
         .children(body)
 }
 
+/// Two cards side by side, each as tall as its content (a short Location card stays short).
 pub(super) fn pair(a: El, b: El) -> El {
     let half = |e: El| e.grow(1.0).shrink().min_w(0.0).w(10.0);
-    row().w_full().gap(12.0).child(half(a)).child(half(b))
+    row()
+        .w_full()
+        .gap(12.0)
+        .items_start()
+        .child(half(a))
+        .child(half(b))
 }
 
 pub(super) fn line(vcx: &ViewCtx<'_>, s: impl Into<String>) -> El {

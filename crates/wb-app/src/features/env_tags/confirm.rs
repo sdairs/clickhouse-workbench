@@ -19,6 +19,7 @@ use wb_core::Confirmation;
 
 use crate::feature::ViewCtx;
 use crate::state::AppState;
+use crate::widgets::modal::Modal as _;
 
 /// What runs once the person answers: `true` to go ahead.
 pub type Resolve = Box<dyn FnOnce(&mut AppState, bool)>;
@@ -210,7 +211,7 @@ pub fn overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
         .click_outside(false)
         .on_close(cancel)
         .child(body)
-        .build(k, vcx.layer);
+        .mount(k, vcx.layer);
 }
 
 fn buttons(cancel: El, ok: El) -> El {

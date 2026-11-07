@@ -16,6 +16,7 @@ use super::{ErrorKind, NEEDS_KEY, Wizard};
 use crate::feature::ViewCtx;
 use crate::features::cloud_auth::WriteAbility;
 use crate::state::AppState;
+use crate::widgets::modal::Modal as _;
 
 /// The dialog (`cloud_create-dialog` in the tree); its body is `cloud_create/wizard`.
 pub const KEY: &str = "cloud_create";
@@ -233,7 +234,7 @@ pub fn overlay(s: &AppState, w: &Wizard, _cx: &mut Cx<AppState>, vcx: &mut ViewC
         .click_outside(false)
         .on_close(super::close)
         .child(body)
-        .build(k, vcx.layer);
+        .mount(k, vcx.layer);
     vcx.layer.extend(popups);
 }
 
@@ -558,7 +559,7 @@ fn size(s: &AppState, w: &Wizard, errs: &[FieldError], vcx: &mut ViewCtx<'_>) ->
                         .items_start()
                         .child(col().w(0.0).grow(1.0).child(num(
                             vcx,
-                            "Min memory per replica (GB)",
+                            "Min memory per replica (GiB)",
                             FieldId::MinMem,
                             &f.min_mem,
                             "Server default",
@@ -567,7 +568,7 @@ fn size(s: &AppState, w: &Wizard, errs: &[FieldError], vcx: &mut ViewCtx<'_>) ->
                         )))
                         .child(col().w(0.0).grow(1.0).child(num(
                             vcx,
-                            "Max memory per replica (GB)",
+                            "Max memory per replica (GiB)",
                             FieldId::MaxMem,
                             &f.max_mem,
                             "Server default",
@@ -604,7 +605,7 @@ fn size(s: &AppState, w: &Wizard, errs: &[FieldError], vcx: &mut ViewCtx<'_>) ->
                 )
                 .child(num(
                     vcx,
-                    "Memory per replica (GB)",
+                    "Memory per replica (GiB)",
                     FieldId::HMem,
                     &f.h_mem,
                     "Server default",

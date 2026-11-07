@@ -556,13 +556,14 @@ pub fn notice(
         );
     let qid = e.query_id.clone().unwrap_or_default();
     let busy = note.busy;
-    let mut buttons = row().gap(6.0).center_y();
+    let mut buttons = row().gap(6.0).center_y().flex_wrap();
     match &note.outcome {
         CancelOutcome::StillRunning | CancelOutcome::Failed(_) if note.retry.is_some() => {
             let q1 = qid.clone();
             buttons = buttons
                 .child(
-                    small("Retry")
+                    // It sends the cancel again, so it says so (FU-12 11).
+                    small("Cancel again")
                         .variant(ButtonVariant::Outline)
                         .disabled(busy)
                         .on_press(move |s: &mut AppState| retry(s, id, &q1, KillMode::Async))

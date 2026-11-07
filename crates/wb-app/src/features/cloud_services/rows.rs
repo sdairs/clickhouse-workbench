@@ -149,9 +149,10 @@ pub fn ordered<'a>(targets: impl Iterator<Item = &'a Target>, org: &str) -> Vec<
 pub enum DetailFit {
     /// Name and detail both fit.
     Full,
-    /// The detail is cut to this width (at least its first word shows); the name is whole.
-    Cut(f32),
-    /// Not even the detail's first word fits beside the whole name: no detail.
+    /// Only the detail's first `n` ` · ` parts fit beside the whole name: they show whole, the
+    /// rest go (FU-12: never a cut "25.8 ·…").
+    Lead(usize),
+    /// Not even the detail's first part fits beside the whole name: no detail.
     Drop,
 }
 
@@ -175,7 +176,7 @@ pub fn chip_w(k: &rune_kit::Kit, label: &str) -> f32 {
 
 /// Whether `detail` fits beside `name` in a sidebar `sidebar_w` wide at `depth`, with
 /// `extras` points of chips and marks after it. The name always shows whole when it can; the
-/// detail gives way first, and goes when not even its first word would show.
+/// detail gives way first, a ` · ` part at a time, and is never cut mid-part.
 pub fn fit_detail(
     k: &rune_kit::Kit,
     sidebar_w: f32,
@@ -194,25 +195,26 @@ pub fn fit_detail(
     if detail_w <= left {
         return DetailFit::Full;
     }
-    let first = detail
-        .split([' ', '·'])
-        .find(|w| !w.is_empty())
-        .unwrap_or(detail);
-    let first_w = rune::text::measure(&format!("{first}…"), &[], k.ty.small, None).0;
-    if first_w <= left {
-        DetailFit::Cut(left.floor())
-    } else {
-        DetailFit::Drop
+    let parts: Vec<&str> = detail.split(" · ").collect();
+    for n in (1..parts.len()).rev() {
+        let lead = parts[..n].join(" · ");
+        if rune::text::measure(&lead, &[], k.ty.small, None).0 <= left {
+            return DetailFit::Lead(n);
+        }
     }
+    DetailFit::Drop
 }
 
-/// The detail as a trailing text cut to `w`, for [`DetailFit::Cut`].
-pub fn cut_detail(k: &rune_kit::Kit, detail: &str, w: f32) -> rune::El {
+/// The first `n` ` · ` parts of `detail`, for [`DetailFit::Lead`].
+pub fn lead(detail: &str, n: usize) -> String {
+    detail.split(" · ").take(n).collect::<Vec<_>>().join(" · ")
+}
+
+/// A shortened detail as a trailing text, for [`DetailFit::Lead`].
+pub fn lead_detail(k: &rune_kit::Kit, detail: &str) -> rune::El {
     rune::text(detail.to_owned())
         .key("detail")
         .font(k.ty.small)
         .color(k.c.text_faint)
-        .truncate()
-        .w(w)
         .a11y_hidden()
 }

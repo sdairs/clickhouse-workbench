@@ -90,21 +90,13 @@ pub fn readonly(s: &mut AppState) {
     menu_on(s, "cloud-lifecycle-readonly", PROD_EU);
 }
 
-/// Scale… on `prod-eu`: primed from its `get` (3 × 8–16 GiB), the max raised to 32 GiB (before →
-/// after shown on Apply).
+/// Scale… on `prod-eu` as it opens: primed from its `get` (3 × 8–16 GiB), nothing changed yet,
+/// so Apply waits for a change (FU-12 12).
 pub fn scale_dialog(s: &mut AppState) {
     on(s, "cloud-scale-ok");
     select(s, PROD_EU);
     actions::run(s, Lifecycle::Scale);
     step(s, 0.0);
-    if let Some(f) = s
-        .cloud_lifecycle
-        .scale
-        .as_mut()
-        .and_then(|d| d.form.as_mut())
-    {
-        f.max_mem = TextEdit::new("32");
-    }
 }
 
 /// Update… on `staging`: a VPN range added, a tag to add, the command shown.
