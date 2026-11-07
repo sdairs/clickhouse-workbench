@@ -1,16 +1,19 @@
 //! The app's [`ContextProvider`]: the bridge's only way to IO. `schema` runs two fixed,
 //! sessionless, `readonly` metadata reads (`system.tables`, `system.columns`) on the target's
 //! query transport, the same resolver the query tabs use; nothing the caller writes reaches
-//! the server except a database name, as a query parameter. `lineage` is `not_available` until
-//! WB-035's fetch lands. Schemas are cached per target, so an idle target answers `stale`.
+//! the server except a database name, as a query parameter. `lineage` summarises WB-035's cached
+//! graph ([`AppProvider::set_lineage`], fed from the UI thread when a fetch lands; FU-06), so it
+//! never queries or wakes anything itself. Schemas are cached per target, so an idle target
+//! answers `stale`.
 
-use std::collections::{BTreeMap, HashMap};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use async_trait::async_trait;
-use wb_bridge::snapshot::{ColumnSummary, DatabaseSummary, TableSummary};
+use wb_bridge::snapshot::{ColumnSummary, DatabaseSummary, LineageView, TableSummary};
 use wb_bridge::{ContextProvider, ErrorCode, LineageSummary, SchemaSummary, ToolError};
 use wb_core::{Target, TargetId};
+use wb_lineage::{Graph, Node, NodeKind, Role};
 use wb_query::result::{CellRef, ResultSet};
 use wb_query::transport::{QueryRequest, collect};
 
@@ -36,6 +39,8 @@ struct Inner {
     targets: HashMap<TargetId, Target>,
     resolver: Option<Resolver>,
     cache: HashMap<(TargetId, Option<String>), SchemaSummary>,
+    /// WB-035's last landed graph per target.
+    lineage: HashMap<TargetId, Arc<Graph>>,
 }
 
 /// Fed by the UI thread on every publish ([`AppProvider::update`]); read from the bridge's tasks.
@@ -54,6 +59,11 @@ impl AppProvider {
         let mut g = self.lock();
         g.targets = targets.map(|t| (t.id.clone(), t)).collect();
         g.resolver = Some(resolver);
+    }
+
+    /// WB-035's cached graphs, as of now (`bridge::publish_now`, when a fetch lands).
+    pub fn set_lineage(&self, graphs: HashMap<TargetId, Arc<Graph>>) {
+        self.lock().lineage = graphs;
     }
 
     /// The cached schema of `t` (any database filter), for the context file.
@@ -90,6 +100,71 @@ fn io_error(t: &Target, e: impl std::fmt::Display) -> ToolError {
         ErrorCode::TargetUnreachable,
         format!("{}: {e}", t.display_name),
     )
+}
+
+/// `db.name`, or the name of a node outside any database (an endpoint, a ClickPipe).
+fn node_name(n: &Node) -> String {
+    match &n.database {
+        Some(db) => format!("{db}.{}", n.name),
+        None => n.name.clone(),
+    }
+}
+
+/// `MaterializedView` → `materialized_view`.
+fn kind_name(k: NodeKind) -> String {
+    let mut out = String::new();
+    for (i, c) in format!("{k:?}").chars().enumerate() {
+        if c.is_ascii_uppercase() {
+            if i > 0 {
+                out.push('_');
+            }
+            out.push(c.to_ascii_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Summarises `g` (only `db`'s nodes, when given): node counts by kind, ingest sources,
+/// materialized views with their direct inputs and outputs, and target tables. The bridge caps
+/// the node count.
+pub fn lineage_summary(target: &TargetId, g: &Graph, db: Option<&str>) -> LineageSummary {
+    let keep = |n: &Node| db.is_none_or(|d| n.database.as_deref() == Some(d));
+    let by_id: HashMap<_, _> = g.nodes.iter().map(|n| (&n.id, n)).collect();
+    let mut l = LineageSummary {
+        target: target.key(),
+        ..LineageSummary::default()
+    };
+    for n in g.nodes.iter().filter(|n| keep(n)) {
+        *l.counts.entry(kind_name(n.kind)).or_default() += 1;
+        match n.kind {
+            NodeKind::MaterializedView | NodeKind::RefreshableView => {
+                let names = |ids: BTreeSet<String>| ids.into_iter().collect::<Vec<_>>();
+                let from = g
+                    .edges
+                    .iter()
+                    .filter(|e| e.to == n.id && e.from != n.id)
+                    .filter_map(|e| by_id.get(&e.from).map(|f| node_name(f)))
+                    .collect();
+                let to = g
+                    .edges
+                    .iter()
+                    .filter(|e| e.from == n.id && e.to != n.id)
+                    .filter_map(|e| by_id.get(&e.to).map(|t| node_name(t)))
+                    .collect();
+                l.views.push(LineageView {
+                    name: node_name(n),
+                    from: names(from),
+                    to: names(to),
+                });
+            }
+            _ if n.role == Role::Source => l.sources.push(node_name(n)),
+            _ if n.role == Role::Target => l.targets.push(node_name(n)),
+            _ => {}
+        }
+    }
+    l
 }
 
 /// Builds the summary from the two reads.
@@ -179,8 +254,17 @@ impl ContextProvider for AppProvider {
         Ok(s)
     }
 
-    async fn lineage(&self, _t: &TargetId, _db: Option<&str>) -> Result<LineageSummary, ToolError> {
-        Err(ToolError::not_available("The lineage summary (WB-035)"))
+    async fn lineage(&self, t: &TargetId, db: Option<&str>) -> Result<LineageSummary, ToolError> {
+        let g = self.lock().lineage.get(t).cloned().ok_or_else(|| {
+            ToolError::new(
+                ErrorCode::NotFound,
+                format!(
+                    "no lineage loaded for {} yet: show_lineage opens it, which fetches it",
+                    t.key()
+                ),
+            )
+        })?;
+        Ok(lineage_summary(t, &g, db))
     }
 
     fn cached_schema(&self, t: &TargetId, db: Option<&str>) -> Option<SchemaSummary> {

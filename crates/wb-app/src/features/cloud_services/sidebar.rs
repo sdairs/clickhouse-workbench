@@ -83,11 +83,7 @@ fn section(s: &AppState, org: &str, name: &str, vcx: &mut ViewCtx<'_>) -> Sideba
         .count(list.len() + more)
         .collapsed(collapsed)
         .on_toggle(move |s: &mut AppState, _: &mut Tx| {
-            let c = &mut s.cloud_services.collapsed;
-            if !c.remove(&toggle_org) {
-                c.insert(toggle_org.clone());
-            }
-            s.cloud_services.changed();
+            super::toggle_collapsed(s, &toggle_org);
         });
     for (depth, t) in &list {
         let key = rows::row_key(&t.id);

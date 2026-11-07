@@ -37,3 +37,14 @@ Seams left by parallel builders in waves 4–5. Behaviour these issues already s
 ## Files
 
 `wb-chctl/src/runner` tests, `features/cloud_services/`, `persist.rs`, `features/query/` or `features/schema/` scenes, `features/bridge/`.
+
+## Log
+
+
+- 2026-11-07 — merged. 1: Cloud org collapse state saved in workspace.json `extra.cloud_services` (Postgres rows
+  collapse with their org; restart test on cloud-pg-mixed). 2: the schema pane's "Loading…" was a scenes-only gap
+  (headless scenes have no runtime); `schema::scenes::prime_catalog` lands the captured database list in query and
+  results scenes, with a test walking every query-*/results-* scene. 3: `get_last_result_summary` was already wired;
+  `get_lineage_summary` and `show_lineage` now answer from WB-035's cached graph via `AppProvider::set_lineage`
+  (caps and redaction unchanged; compare/activity stay not_available), tested with JSON-RPC calls against the real
+  app. 4: runner timing tests wait on events, not wall-clock margins (`concurrency_is_limited`, `a_background_child_holding_the_pipes_does_not_block`, and a third found under stress, `timeout_kills_the_child`); 50 runs of the runner tests under a parallel build at load 20–24 all passed. Verifier passed round 1.

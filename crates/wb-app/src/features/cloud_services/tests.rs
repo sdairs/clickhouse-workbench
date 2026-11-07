@@ -630,3 +630,75 @@ fn a_page_survives_save_and_restore() {
         &serde_json::json!({"target": "local-clickhouse:%2Fp:dev"})
     ));
 }
+
+/// FU-06: the app on `cloud-pg-mixed` (ClickHouse and Postgres rows in one org) at `WB_HOME` =
+/// `home`, the way `main` starts it.
+fn at_home(home: &std::path::Path) -> Runtime<AppState> {
+    let store = wb_core::persist::open_store_from(Some(home.as_os_str().to_owned()), None, true);
+    let mut s = AppState::default();
+    crate::persist::start(&mut s, store);
+    s.env_tags.use_store(None);
+    crate::features::cloud_postgres::scenes::on(&mut s, "cloud-pg-mixed");
+    assert!(s.services.error.is_none(), "{:?}", s.services.error);
+    let env = Env {
+        system_dark: true,
+        scale: 1.0,
+    };
+    let mut rt = Runtime::new(s, crate::view::view, (1280.0, 800.0), env);
+    rt.on_key = Some(crate::shell::on_key);
+    rt.poll = Some(crate::shell::poll);
+    rt.frame(0.0);
+    for _ in 0..30 {
+        rt.frame(DT);
+    }
+    rt
+}
+
+#[test]
+fn a_collapsed_org_stays_collapsed_after_a_restart() {
+    use crate::features::cloud_postgres::{rows as pg_rows, scenes as pg_scenes};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let home = dir.path().join("wb");
+    let ch_row = row_key(PROD_EU);
+    let pg_row = pg_rows::row_key(&pg_scenes::pg(pg_scenes::PG_PROD));
+    let header = format!("{}/section-header", sidebar::section_key(ORG));
+
+    let mut rt = at_home(&home);
+    assert!(has(&rt, &ch_row) && has(&rt, &pg_row), "both kinds of row");
+    let (x, y) = rt.find(&header).expect("section header");
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    for _ in 0..60 {
+        rt.frame(DT);
+    }
+    assert!(rt.state.cloud_services.collapsed.contains(ORG));
+    assert!(
+        !has(&rt, &ch_row) && !has(&rt, &pg_row),
+        "collapsed hides both"
+    );
+    rt.state.store.flush();
+    drop(rt);
+
+    let rt = at_home(&home);
+    assert!(rt.state.cloud_services.collapsed.contains(ORG));
+    assert!(has(&rt, &sidebar::section_key(ORG)), "the section is there");
+    assert!(!has(&rt, &ch_row) && !has(&rt, &pg_row), "still collapsed");
+    drop(rt);
+
+    // Expanding saves too.
+    let mut rt = at_home(&home);
+    let (x, y) = rt.find(&header).expect("section header");
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    for _ in 0..60 {
+        rt.frame(DT);
+    }
+    rt.state.store.flush();
+    drop(rt);
+    let rt = at_home(&home);
+    assert!(rt.state.cloud_services.collapsed.is_empty());
+    assert!(has(&rt, &ch_row) && has(&rt, &pg_row));
+}

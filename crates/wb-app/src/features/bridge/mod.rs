@@ -10,8 +10,8 @@
 //!   every [`PUBLISH_EVERY`] s (a change inside the throttle goes out with the next frame; the
 //!   publisher never schedules frames), sent on a `watch` channel.
 //! - **Actions**: [`drain`] lands each `ActionRequest` on the UI thread: open a query tab (never
-//!   run), focus a target, a text diff tab; a toast with Undo. Keyboard focus stays where it was
-//!   (the terminal keeps it).
+//!   run), focus a target, show a target's Lineage tab (WB-035), a text diff tab; a toast with
+//!   Undo. Keyboard focus stays where it was (the terminal keeps it).
 //! - **Sessions**: WB-045 mints a token per terminal session with [`State::sessions`]
 //!   (`SessionTokens::mint`), sets its label, and revokes it when the session closes.
 //!
@@ -145,6 +145,8 @@ pub struct State {
     server: Option<BridgeServer>,
     starting: Option<std::sync::mpsc::Receiver<Result<BridgeServer, StartError>>>,
     fingerprint: Option<u64>,
+    /// The lineage graphs last handed to the provider: (target, generation) per cached graph.
+    lineage_seen: Vec<(wb_core::TargetId, u64)>,
     last_publish: f64,
     pub undo: Option<Undo>,
     /// Projects whose context file is on, with their rewrite clock.
@@ -173,6 +175,7 @@ impl Default for State {
             server: None,
             starting: None,
             fingerprint: None,
+            lineage_seen: Vec::new(),
             last_publish: f64::NEG_INFINITY,
             undo: None,
             context_files: BTreeMap::new(),
@@ -296,6 +299,7 @@ fn land_start(s: &mut AppState) -> bool {
 /// Publishes a new snapshot when the fingerprint moved and the throttle allows; true when one
 /// went out that differs from the last.
 pub fn publish_now(s: &mut AppState, now: f64) -> bool {
+    sync_lineage(s);
     let fp = publish::fingerprint(s);
     if s.bridge.fingerprint == Some(fp) {
         return false;
@@ -320,6 +324,28 @@ pub fn publish_now(s: &mut AppState, now: f64) -> bool {
         }
     }
     changed
+}
+
+/// Hands WB-035's cached graphs to the provider when one landed or went (`get_lineage_summary`
+/// reads them off the UI thread). Unthrottled: it copies `Arc`s only when a generation moved.
+fn sync_lineage(s: &mut AppState) {
+    let seen: Vec<_> = s
+        .lineage
+        .cache
+        .iter()
+        .filter_map(|(t, c)| c.data.as_ref().map(|d| (t.clone(), d.generation)))
+        .collect();
+    if seen == s.bridge.lineage_seen {
+        return;
+    }
+    let graphs = s
+        .lineage
+        .cache
+        .iter()
+        .filter_map(|(t, c)| c.data.as_ref().map(|d| (t.clone(), d.graph.clone())))
+        .collect();
+    s.bridge.provider.set_lineage(graphs);
+    s.bridge.lineage_seen = seen;
 }
 
 /// Rewrites due context files.

@@ -116,8 +116,37 @@ pub fn apply(
             toast(s, label, &format!("focused {name}"), None, true);
             Ok(ActionReply::default())
         }
-        BridgeAction::ShowLineage { .. } => {
-            Err(ToolError::not_available("The lineage graph (WB-035)"))
+        BridgeAction::ShowLineage {
+            target,
+            database,
+            node,
+        } => {
+            let t = s
+                .inventory
+                .store
+                .get(&target)
+                .ok_or_else(|| missing(&target))?;
+            if t.kind != wb_core::Engine::ClickHouse {
+                return Err(ToolError::new(
+                    ErrorCode::InvalidArgument,
+                    format!("{} is not a ClickHouse target", t.display_name),
+                ));
+            }
+            let name = t.display_name.clone();
+            let open_before: Vec<TabId> = s.lineage.tabs.keys().copied().collect();
+            let id = crate::features::lineage::open_at(
+                s,
+                target,
+                database,
+                node.map(wb_lineage::NodeId),
+            );
+            let opened = !open_before.contains(&id);
+            toast(s, label, &format!("showed lineage of {name}"), None, opened);
+            // Undo closes a tab it opened; re-showing an open one has nothing to undo.
+            s.bridge.undo = opened.then_some(Undo::CloseTab(id));
+            Ok(ActionReply {
+                tab: Some(id.key()),
+            })
         }
         BridgeAction::ShowDiff(req) => match (req.left, req.right) {
             (DiffSide::Text { text: l, title: lt }, DiffSide::Text { text: r, title: rt }) => {

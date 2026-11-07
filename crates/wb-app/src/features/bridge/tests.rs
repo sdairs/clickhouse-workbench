@@ -143,11 +143,11 @@ fn unbuilt_and_unknown_actions_answer_errors() {
     let cases = [
         (
             BridgeAction::ShowLineage {
-                target: def.clone(),
+                target: missing.clone(),
                 database: None,
                 node: None,
             },
-            ErrorCode::NotAvailable,
+            ErrorCode::NotFound,
         ),
         (BridgeAction::FocusTarget(missing), ErrorCode::NotFound),
         (
@@ -340,8 +340,9 @@ fn provider_reads_tables_and_columns_readonly_and_caches() {
         assert!(r.sql.starts_with("SELECT "), "{}", r.sql);
     }
     assert!(p.cached_schema(&def, Some("analytics")).is_some());
+    // Nothing fetched for it yet: the tool says so instead of querying.
     let l = rt.block_on(p.lineage(&def, None)).unwrap_err();
-    assert_eq!(l.code, ErrorCode::NotAvailable);
+    assert_eq!(l.code, ErrorCode::NotFound);
 }
 
 #[test]
@@ -349,4 +350,136 @@ fn headless_never_starts_a_server() {
     let mut rt = runtime(AppState::default());
     settle(&mut rt);
     assert_eq!(rt.state.bridge.status, Status::Off);
+}
+
+/// FU-06: an MCP client's `tools/call`s (JSON-RPC through `wb_bridge::mcp::handle`, as the
+/// socket serves them) answered from the app: the last result from WB-026's `ResultEntry`,
+/// the lineage summary from WB-035's cached graph, and `show_lineage` opening the Lineage tab.
+#[test]
+fn mcp_results_and_lineage_tools_answer_from_the_app() {
+    use serde_json::{Value, json};
+    use wb_bridge::{Shared, mcp};
+
+    use crate::features::lineage;
+
+    let mut s = AppState::default();
+    crate::features::results::scenes::types(&mut s);
+    let local = lineage::scenes::local();
+    lineage::scenes::prime(
+        &mut s,
+        &local,
+        lineage::source::FixtureLineageSource::named("seed-26.9.json").load_now(),
+    );
+    let key = local.key();
+    let sid = SessionId("5b1d0c3e-claude".into());
+    let _token = s.bridge.sessions.mint(sid.clone());
+    let mut rt = runtime(s);
+    let shared = Shared {
+        snap: rt.state.bridge.snap_tx.subscribe(),
+        provider: rt.state.bridge.provider.clone(),
+        actions: rt.state.bridge.actions_tx.clone(),
+        sessions: rt.state.bridge.sessions.clone(),
+    };
+    let tokio = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let mut next = 0;
+    let mut call = |rt: &mut Runtime<AppState>, name: &str, args: Value| -> (bool, Value) {
+        next += 1;
+        let msg = json!({"jsonrpc": "2.0", "id": next, "method": "tools/call",
+            "params": {"name": name, "arguments": args}});
+        let (shared, sid) = (clone_shared(&shared), sid.clone());
+        let mut fut = Box::pin(async move { mcp::handle(msg, &shared, &sid).await });
+        // Action tools wait for the UI thread: frame the app until the answer is in.
+        let out = loop {
+            let waker = std::task::Waker::noop();
+            let mut cx = std::task::Context::from_waker(waker);
+            let _guard = tokio.enter();
+            if let std::task::Poll::Ready(v) = fut.as_mut().poll(&mut cx) {
+                break v.unwrap();
+            }
+            rt.frame(DT);
+        };
+        let r = &out["result"];
+        (r["isError"] == json!(true), r["structuredContent"].clone())
+    };
+
+    let (err, v) = call(
+        &mut rt,
+        "get_last_result_summary",
+        json!({"sample_rows": 1}),
+    );
+    assert!(!err, "{v}");
+    assert!(v["row_count"].as_u64().unwrap() > 0, "{v}");
+    assert!(!v["columns"].as_array().unwrap().is_empty(), "{v}");
+    assert_eq!(v["rows"].as_array().unwrap().len(), 1, "{v}");
+
+    let (err, v) = call(&mut rt, "get_lineage_summary", json!({"target": key}));
+    assert!(!err, "{v}");
+    assert_eq!(v["target"], json!(local.key()));
+    let views = v["views"].as_array().unwrap();
+    assert!(!views.is_empty(), "{v}");
+    assert!(
+        views
+            .iter()
+            .all(|m| !m["from"].as_array().unwrap().is_empty()),
+        "every MV reads from something: {v}"
+    );
+    assert!(
+        v["counts"]["materialized_view"].as_u64().unwrap() >= 1,
+        "{v}"
+    );
+    let all: u64 = v["counts"]
+        .as_object()
+        .unwrap()
+        .values()
+        .filter_map(Value::as_u64)
+        .sum();
+    let (_, only) = call(
+        &mut rt,
+        "get_lineage_summary",
+        json!({"target": key, "database": "mart"}),
+    );
+    let some: u64 = only["counts"]
+        .as_object()
+        .unwrap()
+        .values()
+        .filter_map(Value::as_u64)
+        .sum();
+    assert!(some > 0 && some < all, "{some} of {all}");
+
+    // Not fetched for this target: a clear error, never a query.
+    let (err, v) = call(
+        &mut rt,
+        "get_lineage_summary",
+        json!({"target": "analytics"}),
+    );
+    assert!(err, "{v}");
+    assert_eq!(v["code"], json!("not_found"), "{v}");
+
+    let tabs = rt.state.shell.tabs.len();
+    let (err, v) = call(&mut rt, "show_lineage", json!({"target": key}));
+    assert!(!err, "{v}");
+    assert_eq!(rt.state.shell.tabs.len(), tabs + 1);
+    let active = rt.state.shell.tabs.active().unwrap();
+    assert_eq!(v["tab"], json!(active.key()));
+    assert_eq!(
+        rt.state.lineage.tabs.get(&active).map(|t| t.target.clone()),
+        Some(local.clone())
+    );
+    // Again: the same tab, nothing new to undo.
+    let (_, again) = call(&mut rt, "show_lineage", json!({"target": key}));
+    assert_eq!(again["tab"], v["tab"]);
+    assert_eq!(rt.state.shell.tabs.len(), tabs + 1);
+    assert_eq!(rt.state.bridge.undo, None);
+}
+
+fn clone_shared(s: &wb_bridge::Shared) -> wb_bridge::Shared {
+    wb_bridge::Shared {
+        snap: s.snap.clone(),
+        provider: s.provider.clone(),
+        actions: s.actions.clone(),
+        sessions: s.sessions.clone(),
+    }
 }
