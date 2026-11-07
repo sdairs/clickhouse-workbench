@@ -1,0 +1,9 @@
+{
+  "name": "quiet-heron",
+  "container_id": "77aa66bb55cc44dd33ee22ff11009988776655443322110077aa66bb55cc44dd",
+  "image": "postgres:17",
+  "port": 5440,
+  "user": "postgres",
+  "password": "<redacted>",
+  "database": "postgres"
+}

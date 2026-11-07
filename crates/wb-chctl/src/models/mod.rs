@@ -11,6 +11,7 @@ pub mod cloud_service_create;
 pub mod cloud_service_ops;
 pub mod cloud_services;
 pub mod local_init;
+pub mod local_postgres;
 pub mod local_server_ops;
 pub mod local_servers;
 pub mod local_versions;

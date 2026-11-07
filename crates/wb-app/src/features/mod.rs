@@ -26,6 +26,7 @@ pub mod history;
 pub mod jobs;
 pub mod lineage;
 pub mod local_lifecycle;
+pub mod local_postgres;
 pub mod local_servers;
 pub mod palette;
 pub mod projects;
@@ -53,6 +54,7 @@ pub static FEATURES: &[&Feature] = &[
     &jobs::FEATURE,
     &lineage::FEATURE,
     &local_lifecycle::FEATURE,
+    &local_postgres::FEATURE,
     &local_servers::FEATURE,
     &palette::FEATURE,
     &projects::FEATURE,

@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "docker_unavailable",
+    "message": "Docker is not available: Docker daemon is not reachable: the Docker socket was not found.\nOn macOS, start Docker Desktop and check access to its socket. Verify the active context with `docker context show`; for a non-default context, set `DOCKER_HOST` to its endpoint."
+  }
+}

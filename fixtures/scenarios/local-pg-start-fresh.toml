@@ -1,0 +1,51 @@
+# WB-015: `/fixture/acme` has no Postgres yet. `local postgres start app --json` creates `app` on
+# 18 at port 5434 and prints its generated password once (`<redacted>` here; tests swap in
+# WB-048's sentinel); the next list shows it running. A start named `taken` hits a container
+# clickhousectl doesn't manage.
+name = "local-pg-start-fresh"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--global", "--json"]
+stdout = "chctl/local-clickhouse-list-global.projects.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+cwd = "/fixture/acme"
+stdout = "chctl/local-clickhouse-list.mixed.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+stdout = "chctl/local-clickhouse-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.signed-out.json"
+
+[[rule]]
+argv = ["cloud", "org", "list", "--json"]
+stdout_inline = "[]\n"
+
+[[rule]]
+argv = ["local", "postgres", "start", "taken", "--version", "18", "--json"]
+exit = 1
+stderr = "chctl/errors/container-name-conflict.stderr"
+
+[[rule]]
+argv = ["local", "postgres", "start", "**"]
+set = ["started"]
+stdout = "chctl/local-postgres-start.fresh.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+cwd = "/fixture/acme"
+when = "started"
+stdout = "chctl/local-postgres-list.after-start.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.empty.json"

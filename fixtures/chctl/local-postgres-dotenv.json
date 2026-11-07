@@ -1,0 +1,26 @@
+{
+  "file": ".env.local",
+  "server": "default",
+  "vars": [
+    {
+      "key": "POSTGRES_HOST",
+      "value": "localhost"
+    },
+    {
+      "key": "POSTGRES_PORT",
+      "value": "5433"
+    },
+    {
+      "key": "POSTGRES_USER",
+      "value": "postgres"
+    },
+    {
+      "key": "POSTGRES_PASSWORD",
+      "value": "<redacted>"
+    },
+    {
+      "key": "POSTGRES_DATABASE",
+      "value": "postgres"
+    }
+  ]
+}

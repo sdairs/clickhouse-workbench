@@ -1,0 +1,66 @@
+# WB-015: `/fixture/acme` has ClickHouse `default` (running) and `test` (stopped), and two Postgres
+# instances under one name: `default` on 18 (running, port 5433) and `default` on 17-alpine
+# (stopped). Stop, stop-all, remove and dotenv answer, so the lifecycle tests can run them. A
+# blank-name start on 17 with port 5440 gets a generated name (a `default` is running), fresh.
+#
+#   WB_FAKE_CHCTL=fixtures/scenarios/local-pg-mixed.toml cargo run -p wb-app
+name = "local-pg-mixed"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--global", "--json"]
+stdout = "chctl/local-clickhouse-list-global.projects.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+cwd = "/fixture/acme"
+stdout = "chctl/local-clickhouse-list.mixed.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+stdout = "chctl/local-clickhouse-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.signed-out.json"
+
+[[rule]]
+argv = ["cloud", "org", "list", "--json"]
+stdout_inline = "[]\n"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+cwd = "/fixture/acme"
+stdout = "chctl/local-postgres-list.mixed.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.empty.json"
+
+[[rule]]
+argv = ["local", "postgres", "stop", "default", "--version", "18", "--json"]
+stdout = "chctl/local-postgres-stop.json"
+
+[[rule]]
+argv = ["local", "postgres", "stop-all", "--json"]
+stdout = "chctl/local-postgres-stop-all.json"
+
+[[rule]]
+argv = ["local", "postgres", "remove", "default", "--version", "17", "--json"]
+stdout = "chctl/local-postgres-remove.json"
+
+[[rule]]
+argv = ["local", "postgres", "dotenv", "default", "--version", "18", "--local", "--json"]
+stdout = "chctl/local-postgres-dotenv.json"
+
+[[rule]]
+argv = ["local", "postgres", "start", "default", "--version", "17", "--json"]
+stdout = "chctl/local-postgres-start.resumed.json"
+
+[[rule]]
+argv = ["local", "postgres", "start", "--version", "17", "--port", "5440", "--json"]
+stdout = "chctl/local-postgres-start.generated.json"

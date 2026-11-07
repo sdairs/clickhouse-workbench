@@ -1,0 +1,9 @@
+{
+  "name": "default",
+  "container_id": "ba9876543210ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766",
+  "image": "postgres:17-alpine",
+  "port": 5432,
+  "user": "postgres",
+  "password": "<redacted>",
+  "database": "postgres"
+}
