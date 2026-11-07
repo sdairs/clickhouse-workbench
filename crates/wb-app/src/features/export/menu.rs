@@ -29,6 +29,15 @@ pub const NOT_READY: &str = "The target can't take queries right now";
 pub const QUERY_API_WARNING: &str =
     "The Query API stops after about 30 s; large exports may be cut off.";
 
+/// A disabled format's reason in a few words, for its one inline line.
+pub fn short_reason(why: &str) -> &str {
+    match why {
+        NEEDS_HTTP => "Needs the service password",
+        NOT_READY => "Target not ready",
+        w => w,
+    }
+}
+
 /// Why `e` can't be exported at all, if it can't.
 pub fn statement_reason(e: &ResultEntry) -> Option<&'static str> {
     if !e.kind.returns_rows() {
@@ -231,12 +240,12 @@ fn menu(s: &AppState, src: &Source, anchor: &str, vcx: &mut ViewCtx<'_>) {
                 .a11y_hidden(),
         );
         if let Some(w) = why {
-            // The reason shows inline too, not only as the tooltip.
+            // A one-line reason inline; the whole one is the tooltip (FU-11 item 14).
             label = label.child(
-                text(w)
+                text(short_reason(w))
                     .font(k.ty.small)
                     .color(k.c.text_muted)
-                    .wrap()
+                    .truncate()
                     .w_full()
                     .a11y_hidden(),
             );

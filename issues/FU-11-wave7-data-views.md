@@ -60,6 +60,11 @@ reviews raised.
     `features/jobs`.
 15. Nits: static "⠿" on provisioning rows reads as a drag handle (use the shared transition glyph); "30 rows" and
     "HTTP" repeated in the results/status lines; dock bottom-right keycap icons read as broken buttons.
+    Done as: Cloud ClickHouse, Cloud Postgres and local Postgres rows drop the trailing spinner, their status dot
+    being the pulsing transition glyph while busy; the route leaves the editor status line (the header chip keeps
+    it; WB-025 updated); the dock bar's ⌃\` hint is faint text instead of filled caps. Not done here: local
+    ClickHouse server rows (`local_servers`) and remote rows (`remotes`) still show the kit's busy spinner while a
+    job runs — outside FU-11's files; same one-line change when their owners next touch them.
 
 ## Part B — behaviour bugs
 
@@ -84,3 +89,9 @@ reviews raised.
 only if Fleet needs them.
 
 ## Log
+
+- 2026-11-07 — merged. Wave-7 review fixes for the data views: results sub-tabs and Export never clipped; table data
+  toolbar at a fixed position across data/empty/error, parts grid scroll fade, column widths; Chart tab stays with its
+  pane; EXPLAIN error positions mapped back to the user's SQL, indexes table sized so Condition is readable; export
+  toasts and rows consistent, table-page Export wired; Fleet agrees with the sidebar (one Postgres marker rule, a
+  failed Cloud check is not first run). Passed round 4.

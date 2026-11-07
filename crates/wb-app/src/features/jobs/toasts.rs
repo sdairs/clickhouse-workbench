@@ -280,7 +280,8 @@ fn toast(th: &Theme, t: &ToastSpec) -> El {
                 ..k.ty.ui_medium
             })
             .color(c.text_strong)
-            .truncate(),
+            .wrap()
+            .w_full(),
     );
     if let Some(b) = &t.body {
         content = content.child(

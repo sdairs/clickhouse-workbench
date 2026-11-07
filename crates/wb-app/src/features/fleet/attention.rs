@@ -80,6 +80,8 @@ pub struct AttentionInputs<'a> {
 pub enum Severity {
     Critical,
     Warning,
+    /// Work in progress: the shared transition glyph (◐), as the toolbar's jobs indicator.
+    Progress,
     Info,
 }
 
@@ -295,9 +297,10 @@ pub fn attention(i: &AttentionInputs<'_>) -> Vec<AttentionItem> {
                     ))
             );
         let mut it = if docker {
+            // ✕, as the sidebar's "Docker isn't running" row (FU-11).
             item(
                 7,
-                Severity::Warning,
+                Severity::Critical,
                 format!("docker-{}", src.key),
                 format!("Docker isn't running (Postgres in {})", src.place),
                 None,
@@ -338,11 +341,11 @@ pub fn attention(i: &AttentionInputs<'_>) -> Vec<AttentionItem> {
     if running > 0 {
         out.push(item(
             10,
-            Severity::Info,
+            Severity::Progress,
             "jobs-running".to_owned(),
             format!(
-                "{running} job{} running",
-                if running == 1 { "" } else { "s" }
+                "{} in progress",
+                crate::features::jobs::indicator::label(running)
             ),
             None,
             AttentionAction::OpenJobsDock,
@@ -614,6 +617,14 @@ fn glyph(vcx: &ViewCtx<'_>, sev: Severity) -> El {
                 .role("image")
                 .label("critical")
                 .child(theme::status_dot(th.t, StatusHue::Failed, false).a11y_hidden());
+        }
+        Severity::Progress => {
+            return el()
+                .size(12.0, 12.0)
+                .center()
+                .role("image")
+                .label("in progress")
+                .child(theme::status_dot(th.t, StatusHue::Transition, false).a11y_hidden());
         }
         Severity::Warning => (
             icon(&TRIANGLE, 8.0).color(k.c.text_base).a11y_hidden(),

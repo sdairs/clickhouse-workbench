@@ -6,11 +6,13 @@
 //!
 //! `poll` lands the command log into `State::activity` only when its generation moves.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use rune::{El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use wb_chctl::{CommandRecord, Outcome};
+use wb_core::TargetId;
 use wb_core::command_log::utc_hms;
 use wb_core::projects::abbreviate_home;
 
@@ -62,16 +64,18 @@ pub fn actor(a: &str) -> String {
     }
 }
 
-/// The fallback provider: WB-008's command log.
+/// The fallback provider: WB-008's command log, Cloud ids named from the inventory (`names`:
+/// service id → name; the short id when it isn't there).
 pub struct CommandLogActivity<'a> {
     pub records: &'a [CommandRecord],
+    pub names: HashMap<String, String>,
 }
 
 impl CommandLogActivity<'_> {
-    pub fn line(r: &CommandRecord) -> ActivityLine {
+    pub fn line(r: &CommandRecord, names: &HashMap<String, String>) -> ActivityLine {
         let hm = utc_hms(r.started_at);
         let time = hm.get(..5).unwrap_or(&hm).to_owned();
-        let mut summary = super::summarize::summarize(r);
+        let mut summary = super::summarize::summarize_named(r, &|id| names.get(id).cloned());
         if let Some(cwd) = &r.cwd
             && super::summarize::known(&r.args).is_some()
             && r.args.first().is_some_and(|a| a == "local")
@@ -96,25 +100,46 @@ impl RecentActivity for CommandLogActivity<'_> {
     fn recent(&self, n: usize) -> Vec<ActivityLine> {
         let mut mine: Vec<&CommandRecord> = self.records.iter().filter(|r| r.mutating).collect();
         mine.sort_by(|a, b| b.started_at.cmp(&a.started_at).then(b.id.cmp(&a.id)));
-        mine.into_iter().take(n).map(Self::line).collect()
+        mine.into_iter()
+            .take(n)
+            .map(|r| Self::line(r, &self.names))
+            .collect()
     }
 }
 
+/// Cloud service and Postgres ids → their names, from the inventory.
+pub fn cloud_names(s: &AppState) -> HashMap<String, String> {
+    s.inventory
+        .store
+        .iter()
+        .filter_map(|t| match &t.id {
+            TargetId::CloudService { id, .. } | TargetId::CloudPostgres { id, .. } => {
+                Some((id.clone(), t.display_name.clone()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 /// The provider in use. Registration point: WB-046 replaces this one line with its store.
-pub fn provider<'a>(records: &'a [CommandRecord]) -> Box<dyn RecentActivity + 'a> {
-    Box::new(CommandLogActivity { records })
+pub fn provider<'a>(
+    records: &'a [CommandRecord],
+    names: HashMap<String, String>,
+) -> Box<dyn RecentActivity + 'a> {
+    Box::new(CommandLogActivity { records, names })
 }
 
 /// Lands the newest lines when the command log moved. True when they changed.
 pub fn land(s: &mut AppState) -> bool {
     let log = &s.commandlog.log;
-    let g = log.generation();
+    // Names come from the inventory, so a landed service list renames old lines too.
+    let g = (log.generation(), s.inventory.store.generation());
     if s.fleet.seen_log == Some(g) {
         return false;
     }
     s.fleet.seen_log = Some(g);
     let records = log.records();
-    let lines = provider(&records).recent(SHOWN);
+    let lines = provider(&records, cloud_names(s)).recent(SHOWN);
     if lines == s.fleet.activity {
         return false;
     }

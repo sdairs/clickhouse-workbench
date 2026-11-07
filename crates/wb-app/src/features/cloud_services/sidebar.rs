@@ -6,7 +6,6 @@
 use std::time::Duration;
 
 use rune::{El, Tx, row};
-use rune_kit::shell::RowStatus;
 use rune_kit::{
     Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, SidebarRow, SidebarSection,
 };
@@ -42,10 +41,47 @@ pub fn stale_id(org: &str) -> String {
 
 pub fn sections(s: &AppState, vcx: &mut ViewCtx<'_>) -> Vec<SidebarSection> {
     let inv = &s.inventory;
+    if checking_orgs(s) {
+        return vec![checking_section(vcx)];
+    }
     orgs::sorted(inv)
         .into_iter()
         .map(|o| section(s, &o.id, &o.name, vcx))
         .collect()
+}
+
+/// Cloud before the first org list lands (or while the credentials are checked), with no org
+/// yet: the sidebar's "Cloud · Checking…" and the Fleet's loading card (FU-11).
+pub fn checking_orgs(s: &AppState) -> bool {
+    let auth = &s.cloud_auth;
+    let inv = &s.inventory;
+    if auth.needs_sign_in() || auth.failure().is_some() || !inv.orgs.is_empty() {
+        return false;
+    }
+    let landed = inv.scheduler.completed_once(&wb_core::Lane {
+        kind: RefreshKind::CloudOrgs,
+        engine: None,
+    });
+    let checking = matches!(
+        auth.check,
+        crate::features::cloud_auth::state::Check::Unchecked
+    ) || (auth.state().is_some() && !landed);
+    checking && inv.scheduler.is_watched(&RefreshKind::CloudOrgs)
+}
+
+/// The "Cloud" section while [`checking_orgs`]: one faint ? row, "Checking…".
+fn checking_section(vcx: &ViewCtx<'_>) -> SidebarSection {
+    let th = vcx.th;
+    let r = SidebarRow::new("Checking…")
+        .avatar(theme::status_dot(th.t, theme::StatusHue::Unknown, false))
+        .build(th.kit);
+    SidebarSection::new("Cloud")
+        .key("cloud_services/section/checking")
+        .row(
+            shell::sidebar_row(th, r, false)
+                .key("cloud_services/checking")
+                .opacity(0.8),
+        )
 }
 
 fn selected(s: &AppState, id: &str) -> bool {
@@ -123,9 +159,6 @@ fn section(s: &AppState, org: &str, name: &str, vcx: &mut ViewCtx<'_>) -> Sideba
         if any {
             r = r.trailing(trailing);
         }
-        if rows::transitional(t) {
-            r = r.status(RowStatus::Busy);
-        }
         let (on_sel, on_dbl) = (t.id.clone(), t.id.clone());
         r = r
             .on_select(move |s: &mut AppState, tx: &mut Tx| {
@@ -145,12 +178,7 @@ fn section(s: &AppState, org: &str, name: &str, vcx: &mut ViewCtx<'_>) -> Sideba
         let mut built = r.build(k);
         if fit != rows::DetailFit::Full && !detail.is_empty() {
             // The row still says its whole detail to screen readers and `--tree`.
-            let busy = if rows::transitional(t) {
-                ", Working"
-            } else {
-                ""
-            };
-            built = built.description(format!("{detail}{busy}"));
+            built = built.description(detail.clone());
         }
         let mut el = shell::sidebar_row(th, built, is_sel)
             .key(key)
@@ -182,12 +210,9 @@ fn row_extras(s: &AppState, t: &wb_core::Target, k: &rune_kit::Kit) -> f32 {
         (None, Some(sg)) => rows::chip_w(k, &format!("{}?", sg.tag.label())),
         (None, None) => 0.0,
     };
-    let busy = if rows::transitional(t) {
-        rows::BUSY_W
-    } else {
-        0.0
-    };
-    chip + busy
+    // A transitional row has no trailing spinner: its status dot is the shared, pulsing
+    // transition glyph (FU-11 item 15).
+    chip
 }
 
 fn empty_row(s: &AppState, org: &str, vcx: &ViewCtx<'_>) -> El {

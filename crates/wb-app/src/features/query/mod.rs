@@ -270,10 +270,6 @@ fn view(s: &AppState, id: TabId, _cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) 
         return col().key(format!("query/tab/{}", id.key()));
     };
     let header = target_chip::header(s, id, vcx);
-    let route = match run::readiness(s, id) {
-        state::Readiness::Ready { route, .. } => Some(route),
-        _ => None,
-    };
     let mut editor_area = col().w_full().grow(1.0).min_h(0.0);
     let prod = match prod_frame(s, id, vcx) {
         Some(edge) => {
@@ -285,7 +281,7 @@ fn view(s: &AppState, id: TabId, _cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) 
     let editor_area = editor_area
         .children(crate::features::history::params::bar(s, id, vcx))
         .child(editor::view(id, tab, prod, k))
-        .child(editor::status_bar(tab, s.query.now, route, k));
+        .child(editor::status_bar(tab, s.query.now, k));
     let main = col()
         .w_full()
         .h_full()

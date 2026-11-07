@@ -18,6 +18,7 @@
 //! `explain/stats/retry`, `explain/stats/find-by-text`, `explain/stats/matched`,
 //! `explain/stats/settings`, `explain/stats/note`.
 
+mod error;
 pub mod estimate;
 pub mod indexes;
 pub mod pipeline;
@@ -660,7 +661,7 @@ type ReadyView<T> = fn(&AppState, &T, &mut ViewCtx<'_>) -> El;
 fn load_view<T>(s: &AppState, l: &Load<T>, vcx: &mut ViewCtx<'_>, ready: ReadyView<T>) -> El {
     match l {
         Load::Ready(v) => ready(s, v, vcx),
-        Load::Failed(e) => error_view(s, e, vcx),
+        Load::Failed(e) => error::view(s, e, vcx),
         Load::Idle | Load::Loading => loading(vcx, "Asking the server…", "explain/loading"),
     }
 }
@@ -686,67 +687,6 @@ pub fn loading(vcx: &mut ViewCtx<'_>, words: &str, key: &str) -> El {
                 .wrap()
                 .shrink(),
         )
-}
-
-/// An EXPLAIN that failed: the code and message as Messages shows a run error, with "Show in
-/// editor" when the error points into the statement.
-fn error_view(s: &AppState, e: &QueryError, vcx: &mut ViewCtx<'_>) -> El {
-    let k = vcx.th.kit;
-    let (head, detail) = match e {
-        QueryError::Server(se) => (
-            match &se.name {
-                Some(n) => format!("Code {} · {n}", se.code),
-                None => format!("Code {}", se.code),
-            },
-            se.message.clone(),
-        ),
-        other => ("EXPLAIN failed".to_owned(), other.to_string()),
-    };
-    let mut c = col()
-        .key("explain/error")
-        .w_full()
-        .padding(12.0)
-        .gap(8.0)
-        .radius(k.radius.md)
-        .fill(k.c.danger.bg)
-        .child(
-            text(head)
-                .key("code")
-                .font(k.ty.small_medium)
-                .color(k.c.danger.fg),
-        )
-        .child(
-            text(detail)
-                .key("text")
-                .font(k.ty.small)
-                .color(k.c.text_base)
-                .wrap()
-                .selectable(true)
-                .selection_color(k.selection()),
-        );
-    let tab = crate::features::query::active(s);
-    let marked = tab
-        .and_then(|id| s.query.tabs.get(&id))
-        .is_some_and(|t| t.error_mark.is_some());
-    if let (Some(id), true, QueryError::Server(_)) = (tab, marked, e) {
-        c = c.child(
-            row().child(
-                Button::new("Show in editor")
-                    .control_size(ControlSize::Small)
-                    .on_press(move |s: &mut AppState| {
-                        if let Some(t) = s.query.tabs.get_mut(&id)
-                            && let Some(m) = t.error_mark.clone()
-                        {
-                            t.edit.set_selection(m.start, m.end);
-                            t.edit.focused = true;
-                        }
-                    })
-                    .build(k)
-                    .key("explain/show-error"),
-            ),
-        );
-    }
-    col().w_full().child(c)
 }
 
 /// Whether the entry ended in a way the server logged: finished, cancelled, or a server error.

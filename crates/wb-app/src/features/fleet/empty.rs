@@ -1,8 +1,11 @@
-//! Empty states that teach: each button names the clickhousectl command it runs, in mono under
-//! it (00-vision principle 2). Every button goes through a registered action id, so the palette,
-//! the sidebar and the Fleet start the same flows.
+//! Empty states that teach: each button names the clickhousectl command it runs, in the shell's
+//! one-line command card (with copy) under it (00-vision principle 2; FU-11). Every button goes
+//! through a registered action id, so the palette, the sidebar and the Fleet start the same
+//! flows.
 //!
 //! - Nothing at all (no project, Cloud signed out, no remotes): `fleet/empty`, three ways in.
+//!   A failed Cloud check is not "nothing": the Local "No project open" card and the Cloud card
+//!   titled with the failure show instead.
 //! - A project with no servers, an org with no services, Cloud signed out, no remotes: inside
 //!   the card (`fleet/card/<id>/empty`).
 //! - Filters that match nothing: `fleet/empty/filtered`, with Clear filters.
@@ -28,6 +31,9 @@ pub const API_KEY_ACTION: &str = "cloud.use-api-key";
 pub const REGISTER_ACTION: &str = "remotes.add";
 /// WB-011's folder dialog.
 pub const OPEN_PROJECT_ACTION: &str = "projects.open";
+
+/// An entry with a command card is this wide, so the card shows the whole subcommand.
+const COMMAND_W: f32 = 320.0;
 
 /// The remotes note in place of a command (CHG-03 isn't built).
 pub const REMOTES_NOTE: &str = "(stored by Workbench until clickhousectl supports remotes)";
@@ -139,21 +145,26 @@ pub fn create_entry(s: &AppState, org: &str) -> Entry {
     e
 }
 
+/// The sidebar's sign-in labels (`cloud_auth/section`), so both say the same thing.
+pub const SIGN_IN_LABEL: &str = "Sign in to Cloud";
+pub const API_KEY_LABEL: &str = "Use API key…";
+
 pub fn sign_in_entries() -> Vec<Entry> {
     vec![
-        Entry::new(
-            "sign-in",
-            "Sign in (read-only)",
-            Run::Action(SIGN_IN_ACTION),
-        )
-        .command("clickhousectl cloud auth login"),
-        Entry::new(
-            "api-key",
-            "Use API key (read and write)",
-            Run::Action(API_KEY_ACTION),
-        )
-        .command("clickhousectl cloud auth login --interactive"),
+        Entry::new("sign-in", SIGN_IN_LABEL, Run::Action(SIGN_IN_ACTION))
+            .command("clickhousectl cloud auth login"),
+        Entry::new("api-key", API_KEY_LABEL, Run::Action(API_KEY_ACTION))
+            .command("clickhousectl cloud auth login --interactive"),
     ]
+}
+
+/// Open a project folder (no command: the folder is the app's own state).
+pub fn open_project_entry() -> Entry {
+    Entry::new(
+        "open-project",
+        "Open a project folder…",
+        Run::Action(OPEN_PROJECT_ACTION),
+    )
 }
 
 pub fn register_entry() -> Entry {
@@ -170,12 +181,8 @@ pub fn register_entry() -> Entry {
 /// The three ways in on a first run.
 pub fn first_run_entries() -> Vec<Entry> {
     vec![
-        Entry::new(
-            "open-project",
-            "Open a project folder",
-            Run::Action(OPEN_PROJECT_ACTION),
-        ),
-        Entry::new("sign-in", "Sign in to Cloud", Run::Action(SIGN_IN_ACTION))
+        open_project_entry(),
+        Entry::new("sign-in", SIGN_IN_LABEL, Run::Action(SIGN_IN_ACTION))
             .command("clickhousectl cloud auth login"),
         Entry::new(
             "register",
@@ -195,23 +202,19 @@ fn entry_view(key: &str, e: &Entry, vcx: &ViewCtx<'_>) -> El {
         Some(why) => b.disabled(true).help(why),
         None => b.on_press_tx(move |s: &mut AppState, tx: &mut Tx| run(s, &r, tx)),
     };
+    let ekey = format!("{key}/{}", e.slug);
     let mut c = col()
-        .key(format!("{key}/{}", e.slug))
-        .gap(4.0)
+        .key(ekey.clone())
+        .gap(6.0)
         .items_center()
         .max_w(260.0)
         .child(b.build(k).key("button"));
     if let Some(cmd) = &e.command {
-        c = c.child(
-            text(crate::shell::no_break(cmd))
-                .key("command")
-                .font(k.ty.mono)
-                .color(k.c.text_muted)
-                .selectable(true)
-                .selection_color(k.selection())
-                .wrap()
-                .align(Align::Center),
-        );
+        // The shell's one command card: one line, cut at the end, copy beside it.
+        c = c
+            .w(COMMAND_W)
+            .max_w(COMMAND_W)
+            .child(crate::shell::command_card(k, cmd, format!("{ekey}/copy")).key("command"));
     } else if let Some(note) = e.note {
         c = c.child(
             text(note)

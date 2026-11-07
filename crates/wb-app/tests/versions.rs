@@ -124,7 +124,7 @@ fn installing_from_available_shows_the_job_then_rereads_installed() {
     );
     assert!(find(&running, "versions/installed/26.10.1.1023").is_none());
     let indicator = find(&running, "jobs/indicator").expect("jobs indicator");
-    assert_eq!(shown(indicator), "1 job");
+    assert_eq!(shown(indicator), "1 job in progress");
 
     let end = tree(
         "versions-install-ok",

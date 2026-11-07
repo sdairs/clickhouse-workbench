@@ -132,7 +132,8 @@ fn row_item(n: &PlanRow, _r: &TreeRow<'_>, ink: [rune::Color; 3]) -> TreeItem {
 /// The plan tree, then the index table when the plan has MergeTree reads.
 pub fn view(s: &AppState, plan: &Arc<Vec<PlanNode>>, vcx: &mut ViewCtx<'_>) -> El {
     let k = vcx.th.kit;
-    let ink = [k.c.text_base, k.c.text_muted, k.c.text_faint];
+    // Steps in strong ink: Rune's tree rows have one font, so this stands in for bold (WB-031).
+    let ink = [k.c.text_strong, k.c.text_muted, k.c.text_faint];
     let tree = Tree::new(
         |s: &AppState| &super::current(s).plan_tree,
         |s: &mut AppState| &mut super::current_mut(s).plan_tree,
@@ -172,7 +173,9 @@ pub fn view(s: &AppState, plan: &Arc<Vec<PlanNode>>, vcx: &mut ViewCtx<'_>) -> E
                 .font(k.ty.small)
                 .color(k.c.text_muted)
                 .truncate()
-                .help_when_truncated(line),
+                .help_when_truncated(line)
+                .px(4.0)
+                .pb(10.0),
         );
     }
     c

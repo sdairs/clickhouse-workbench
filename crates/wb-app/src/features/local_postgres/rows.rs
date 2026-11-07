@@ -16,7 +16,6 @@ use std::path::Path;
 use std::time::Duration;
 
 use rune::{El, PointerPress, Tx, col, row};
-use rune_kit::shell::RowStatus;
 use rune_kit::{Button, ButtonVariant, ControlSize, SidebarRow};
 use wb_core::projects::project_id;
 use wb_core::{Engine, Protocol, Scope, ScopeHealth, Status, Target, TargetId};
@@ -111,6 +110,13 @@ pub fn detail(t: &Target) -> String {
     }
 }
 
+/// One Postgres marker everywhere a Postgres row is drawn (sidebar and Fleet, FU-11 item 4): the
+/// `pgNN` detail when the row shows it, else the `PG` chip.
+pub fn needs_pg_chip(detail: &str) -> bool {
+    let d = detail.strip_prefix("pg").unwrap_or("");
+    !d.starts_with(|c: char| c.is_ascii_digit())
+}
+
 /// The detail a row shows: the job's step, `Docker?` while Docker is down, else [`detail`].
 pub fn detail_at(s: &AppState, t: &Target) -> String {
     if let Some(o) = ch_rows::job_overlay(s, &t.id) {
@@ -166,19 +172,27 @@ fn pg_row(s: &AppState, t: &Target, _ctx: &RowCtx, vcx: &mut ViewCtx<'_>) -> El 
     let is_sel = selected(s, &sel_id);
     let busy = ch_rows::job_overlay(s, &t.id).is_some();
     let st = status(s, t);
-    let (hue, pulse) = ch_rows::status_hue(st);
+    // A running job shows as the shared transition dot, pulsing, not a trailing spinner (FU-11
+    // item 15).
+    let (hue, pulse) = if busy {
+        (crate::theme::StatusHue::Transition, true)
+    } else {
+        ch_rows::status_hue(st)
+    };
     let dot = theme::status_dot(th.t, hue, pulse).key(format!("{key}/dot"));
+    let detail = detail_at(s, t);
+    let chip = needs_pg_chip(&detail);
     let mut r = SidebarRow::new(t.display_name.clone())
         .avatar(dot)
-        .detail(detail_at(s, t))
+        .detail(detail)
         .selected(is_sel);
+    if chip {
+        r = r.badge("PG");
+    }
     if let Some(b) = badge::row_badge(&key, t.env.as_ref(), th) {
         r = r.trailing(row().gap(4.0).center_y().child(b));
     } else if let Some(sg) = suggest_ui::row_suggestion(s, vcx, &key, t) {
         r = r.trailing(row().gap(4.0).center_y().child(sg));
-    }
-    if busy {
-        r = r.status(RowStatus::Busy);
     }
     let project = ch_rows::project_of(t).map(Path::to_owned);
     let down = project.as_deref().is_some_and(|p| docker_down(s, p));

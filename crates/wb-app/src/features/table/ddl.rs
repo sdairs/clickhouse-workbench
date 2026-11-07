@@ -1,5 +1,5 @@
 //! The DDL tab (`SHOW CREATE`, from the schema tree's cache when it has it, else read; highlighted
-//! with WB-025's `highlight::spans`, selectable, Copy, "Open in query tab") and the Lineage tab
+//! with WB-025's `highlight::spans`, selectable, Copy, "Open as query", as the Data tab says it) and the Lineage tab
 //! ("Open lineage" focuses WB-035's tab on this table).
 
 use rune::{El, Tx, col, rich, row, text};
@@ -38,9 +38,9 @@ pub fn view(id: TabId, p: &TablePage, vcx: &ViewCtx<'_>) -> El {
                         .key("table/ddl/copy"),
                 )
                 .child(
-                    Button::new("Open in query tab")
+                    Button::new(super::data::OPEN_AS_QUERY)
                         .control_size(ControlSize::Small)
-                        .variant(ButtonVariant::Ghost)
+                        .variant(ButtonVariant::Outline)
                         .on_press(move |s: &mut AppState| {
                             super::data::query_tab(s, target.clone(), Some(db.clone()), &query)
                         })

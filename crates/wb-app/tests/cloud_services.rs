@@ -104,9 +104,13 @@ fn mixed_rows_details_and_warehouse_indentation() {
         left_of_label(&els, &row("7")),
         left_of_label(&els, &row("5"))
     );
-    // The provisioning row is busy; the suggestion shows on the prod-looking one.
+    // The provisioning row is busy: its dot is the shared transition glyph, with no trailing
+    // spinner (FU-11 item 15); the suggestion shows on the prod-looking one.
     let busy = shown(&els, &row("9")).unwrap_or_default();
-    assert!(busy.contains("Loading"), "{busy}");
+    assert!(
+        busy.contains("transition") && !busy.contains("Loading"),
+        "{busy}"
+    );
     assert!(find(&els, &format!("{}/env-suggest", row("5"))).is_some());
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -25,7 +25,7 @@ use std::sync::Arc;
 
 use rune::{El, KeyEvent, Live, Tx, col, row, text};
 use rune_kit::{
-    Button, ButtonVariant, Checkbox, ControlSize, Placement, SegmentedControl, Select, popover,
+    Button, ButtonVariant, Checkbox, ControlSize, Placement, SegmentedControl, popover,
 };
 
 use crate::action::Action;
@@ -388,46 +388,21 @@ pub fn view(s: &AppState, id: TabId, vcx: &mut ViewCtx<'_>) -> El {
         .and_then(|c| names.get(c).cloned())
         .unwrap_or_else(|| ROW_NUMBER.to_owned());
     let x_open = c.is_some_and(|c| c.x_open);
-    let x_names = names.clone();
-    let x_select = Select::new("chart/x", &x_options)
-        .label("X axis")
-        .current(Some(&x_current))
-        .open(x_open)
-        .width(160.0)
-        .on_toggle(|s: &mut AppState| {
+    // One picker style for both axes (FU-11): "X: h ▾" and "Y: 3 columns ▾".
+    let x_button = Button::new(format!("X: {x_current} ▾"))
+        .control_size(ControlSize::Small)
+        .variant(ButtonVariant::Outline)
+        .on_press(|s: &mut AppState| {
             if let Some(c) = chart_mut(s) {
                 c.x_open = !c.x_open;
+                c.y_open = false;
             }
         })
-        .on_close(|s: &mut AppState| {
-            if let Some(c) = chart_mut(s) {
-                c.x_open = false;
-            }
-        })
-        .on_choose(move |s: &mut AppState, v: &str, _: &mut Tx| {
-            if let Some(c) = chart_mut(s) {
-                c.x_open = false;
-            }
-            let col = x_names.iter().position(|n| n == v);
-            let Some(e) = active_chart(s).and_then(|k| entry(s, k)) else {
-                return;
-            };
-            let x = x_for(e, col);
-            let numeric: Vec<usize> = (0..e.rows.schema().columns.len())
-                .filter(|&i| detect::is_number(&e.rows.schema().columns[i].ty))
-                .collect();
-            edit_spec(s, |sp| {
-                sp.split_by = None;
-                sp.ys.retain(|y| Some(*y) != col);
-                if sp.ys.is_empty()
-                    && let Some(y) = numeric.iter().find(|&&y| Some(y) != col)
-                {
-                    sp.ys.push(*y);
-                }
-                sp.x = x;
-            });
-        })
-        .build(k, vcx.layer);
+        .build(k)
+        .key("chart/x");
+    if x_open {
+        x_picker(&x_options, &x_current, names.clone(), vcx);
+    }
     let y_label = match (spec.split_by, spec.ys.as_slice()) {
         (Some(by), [y]) => format!(
             "Y: {} by {}",
@@ -464,8 +439,7 @@ pub fn view(s: &AppState, id: TabId, vcx: &mut ViewCtx<'_>) -> El {
                 .key("chart/kind"),
         )
         .child(rune::el().grow(1.0))
-        .child(text("X").font(k.ty.small).color(k.c.text_muted))
-        .child(x_select)
+        .child(x_button)
         .child(y_button);
     let mut pane = pane.child(bar);
     if c.is_some_and(|c| c.y_open) {
@@ -498,6 +472,79 @@ pub fn view(s: &AppState, id: TabId, vcx: &mut ViewCtx<'_>) -> El {
     }
     pane.child(draw::plot(key, c, vcx))
         .child(draw::legend(key, e, &spec, c, vcx))
+}
+
+/// Picks column `v` (or the row number) as X.
+fn choose_x(s: &mut AppState, x_names: &[String], v: &str) {
+    if let Some(c) = chart_mut(s) {
+        c.x_open = false;
+    }
+    let col = x_names.iter().position(|n| n == v);
+    let Some(e) = active_chart(s).and_then(|k| entry(s, k)) else {
+        return;
+    };
+    let x = x_for(e, col);
+    let numeric: Vec<usize> = (0..e.rows.schema().columns.len())
+        .filter(|&i| detect::is_number(&e.rows.schema().columns[i].ty))
+        .collect();
+    edit_spec(s, |sp| {
+        sp.split_by = None;
+        sp.ys.retain(|y| Some(*y) != col);
+        if sp.ys.is_empty()
+            && let Some(y) = numeric.iter().find(|&&y| Some(y) != col)
+        {
+            sp.ys.push(*y);
+        }
+        sp.x = x;
+    });
+}
+
+/// The X picker popover: one row per column, then the row number; the current one checked.
+fn x_picker(options: &[String], current: &str, x_names: Vec<String>, vcx: &mut ViewCtx<'_>) {
+    let k = vcx.th.kit;
+    let mut body = col()
+        .key("chart/x-picker")
+        .role("menu")
+        .label("X axis")
+        .w(200.0)
+        .padding(4.0)
+        .gap(2.0);
+    for (i, o) in options.iter().enumerate() {
+        let (v, names) = (o.clone(), x_names.clone());
+        body = body.child(
+            Button::new(if o == current {
+                format!("✓ {o}")
+            } else {
+                o.clone()
+            })
+            .control_size(ControlSize::Small)
+            .variant(ButtonVariant::Ghost)
+            .on_press(move |s: &mut AppState| choose_x(s, &names, &v))
+            .build(k)
+            .w_full()
+            .key(format!("chart/x/{i}")),
+        );
+    }
+    vcx.layer.push(
+        rune::el()
+            .key("chart/x-picker-scrim")
+            .role("none")
+            .absolute(0.0, 0.0)
+            .w_full()
+            .h_full()
+            .on_press(|s: &mut AppState| {
+                if let Some(c) = chart_mut(s) {
+                    c.x_open = false;
+                }
+            }),
+    );
+    vcx.layer.push(popover::anchored(
+        k,
+        popover::raised(k, body, k.radius.md),
+        "chart/x",
+        Placement::BottomEnd,
+        4.0,
+    ));
 }
 
 /// The Y picker popover: one checkbox per numeric column (other than X).

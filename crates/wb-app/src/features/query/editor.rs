@@ -255,8 +255,9 @@ pub fn error_position(
     }
 }
 
-/// The status bar: `Ln 12, Col 5 · statement 2/3 · UTF-8 · HTTP`, or a flash.
-pub fn status_bar(tab: &QueryTab, now: f64, route: Option<Route>, k: &Kit) -> El {
+/// The status bar: `Ln 12, Col 5 · statement 2/3 · UTF-8`, or a flash. The route (`HTTP` /
+/// `Query API`) is the toolbar's chip beside the target, not repeated here (FU-11 item 15).
+pub fn status_bar(tab: &QueryTab, now: f64, k: &Kit) -> El {
     let t = &tab.edit.text;
     let (line, colno) = line_col(t, tab.edit.focus);
     let stmts = split(t);
@@ -267,9 +268,6 @@ pub fn status_bar(tab: &QueryTab, now: f64, route: Option<Route>, k: &Kit) -> El
         None => parts.push("no statement".to_owned()),
     }
     parts.push("UTF-8".to_owned());
-    if let Some(r) = route {
-        parts.push(route_label(r).to_owned());
-    }
     let flash = tab.flash_until.is_some_and(|until| now < until);
     let mut bar = row()
         .key("query/status-bar")

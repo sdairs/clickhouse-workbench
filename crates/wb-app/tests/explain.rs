@@ -157,8 +157,21 @@ fn estimate_lays_out_all_five_columns_inside_its_border() {
 #[test]
 fn indexes_skipped_labels_stay_inside_the_table() {
     let rows = all("explain-indexes");
+    // The table itself (`explain-indexes`), which scrolls sideways inside `explain/indexes`
+    // beside the side pane so Condition keeps a readable width (FU-11 item 12); the fade says so.
     let table =
-        rect(keyed(&rows, "explain/indexes").unwrap_or_else(|| panic!("no explain/indexes")));
+        rect(keyed(&rows, "explain-indexes").unwrap_or_else(|| panic!("no explain-indexes")));
+    let grid =
+        rect(keyed(&rows, "explain/indexes/grid").unwrap_or_else(|| panic!("no indexes grid")));
+    assert!(table[2] > grid[2], "the table fits: {table:?} in {grid:?}");
+    assert!(
+        rows.iter()
+            .any(|e| e["key"].as_str() == Some("results/grid-more")
+                && e["path"]
+                    .as_str()
+                    .is_some_and(|p| p.contains("explain/indexes/grid"))),
+        "no scroll fade over the index table"
+    );
     for pct in ["52", "0", "92", "100"] {
         let k = format!("explain/indexes/skipped/{pct}");
         let e = keyed(&rows, &k).unwrap_or_else(|| panic!("no {k}"));
@@ -184,6 +197,7 @@ fn stats_retry_keeps_its_natural_width() {
 #[test]
 fn not_logged_and_not_found_states() {
     assert!(keyed(&all("stats-not-found"), "explain/stats/retry").is_some());
-    assert!(keyed(&all("stats-not-logged"), "explain/stats/note").is_some());
-    assert!(keyed(&all("stats-no-query-log"), "explain/stats/note").is_some());
+    // The shared empty state (FU-11 item 13).
+    assert!(keyed(&all("stats-not-logged"), "explain/stats/empty/state").is_some());
+    assert!(keyed(&all("stats-no-query-log"), "explain/stats/empty/state").is_some());
 }

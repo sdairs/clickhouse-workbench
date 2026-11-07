@@ -76,7 +76,10 @@ fn demo_job_shows_the_indicator_then_a_toast_that_dismisses_itself() {
     rt.frame(DT);
     // The job started in this frame's poll.
     let started = POLLS.with(|p| p.borrow().last().map_or(0.0, |x| x.0));
-    assert_eq!(text_of(&rt, "jobs/indicator").as_deref(), Some("1 job"));
+    assert_eq!(
+        text_of(&rt, "jobs/indicator").as_deref(),
+        Some("1 job in progress")
+    );
     assert_eq!(rt.state.jobs.runner.running(), 1);
 
     // starting ×2 → running: polls at +0, +2 and +5 s on the virtual clock.

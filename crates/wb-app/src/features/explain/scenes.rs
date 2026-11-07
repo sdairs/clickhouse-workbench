@@ -69,6 +69,18 @@ fn ran(
     route: Route,
     pane: &'static str,
 ) -> TabId {
+    ran_on(s, "default", sql, events, route, pane)
+}
+
+/// [`ran`] on the m0-demo target named `target`.
+fn ran_on(
+    s: &mut AppState,
+    target: &str,
+    sql: &str,
+    events: Vec<QueryEvent>,
+    route: Route,
+    pane: &'static str,
+) -> TabId {
     if let Err(e) = crate::services::prime(s, "m0-demo.toml", "/fixture/acme") {
         s.services.error = Some(format!("m0-demo: {e}"));
     }
@@ -76,7 +88,7 @@ fn ran(
         .inventory
         .store
         .iter()
-        .find(|t| t.display_name == "default")
+        .find(|t| t.display_name == target)
         .map(|t| t.id.clone());
     let id = crate::features::query::new_tab(s);
     let t = s.query.tab_mut(id);
@@ -249,14 +261,22 @@ pub fn stats_matched_by_text(s: &mut AppState) {
     ready(s, BY_TEXT, true);
 }
 
+/// Waiting is the poll-only path (FU-11 item 20): the local `default` flushes the log first and
+/// never waits, so this runs on the Cloud service `analytics`, which polls.
+pub const WAITING_TARGET: &str = "analytics";
+
 pub fn stats_waiting(s: &mut AppState) {
-    stats(
+    let id = ran_on(
         s,
+        WAITING_TARGET,
+        STMT,
+        decode(COUNT, 100, None),
         Route::Http,
-        StatsLoad::Waiting {
-            wait: Duration::from_secs(2),
-        },
+        "stats",
     );
+    entry(s, id).stats = StatsLoad::Waiting {
+        wait: Duration::from_secs(2),
+    };
 }
 
 pub fn stats_not_found(s: &mut AppState) {

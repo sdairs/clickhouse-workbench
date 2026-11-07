@@ -159,11 +159,22 @@ async fn info(t: &dyn QueryTransport, db: &str, name: &str) -> Result<Header, Fa
     };
     let rs = run(sql::INFO, name.to_owned()).await?;
     let table = cat::tables(db, &rs).into_iter().next().ok_or(Fail::Gone)?;
+    if !reads_parts(&table) {
+        let none = ResultSet::default();
+        return header_from(db, &rs, &none, &none, &none);
+    }
     let object = parts_object(&table);
     let sizes = run(sql::SIZES, object.clone()).await?;
     let merges = run(sql::MERGES, object.clone()).await?;
     let mutations = run(sql::MUTATIONS, object).await?;
     header_from(db, &rs, &sizes, &merges, &mutations)
+}
+
+/// Whether the header reads `system.parts`, merges and mutations for `t`: only objects with parts
+/// (and materialized views, whose target's sizes the header shows). A view, a dictionary or a
+/// Distributed table reads none (FU-11 item 19).
+pub fn reads_parts(t: &TableInfo) -> bool {
+    t.kind == ObjectKind::MaterializedView || super::parts::has_parts(t).is_ok()
 }
 
 async fn run(

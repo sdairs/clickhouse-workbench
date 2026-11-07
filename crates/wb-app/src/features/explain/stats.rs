@@ -301,6 +301,27 @@ fn note(k: &rune_kit::Kit, words: &str) -> El {
         .w_full()
 }
 
+/// The pane's empty state: [`crate::shell::empty_state`] with the body and an optional action.
+fn empty(k: &'static rune_kit::Kit, title: &str, body: &str, action: Option<El>) -> El {
+    let mut detail = col()
+        .gap(10.0)
+        .center()
+        .child(crate::shell::empty_detail(k, body));
+    if let Some(a) = action {
+        detail = detail.child(a);
+    }
+    col()
+        .key("explain/stats/empty")
+        .w_full()
+        .h(180.0)
+        .child(crate::shell::empty_state(
+            k,
+            "explain/stats/empty/state",
+            title,
+            detail,
+        ))
+}
+
 fn button(k: &rune_kit::Kit, label: &str, key: &str, by_text: bool) -> El {
     Button::new(label.to_owned())
         .control_size(ControlSize::Small)
@@ -323,27 +344,25 @@ pub fn view(s: &AppState, _tab: TabId, vcx: &mut ViewCtx<'_>) -> El {
             "Waiting for the server's query log (written every few seconds)…",
             "explain/stats/waiting",
         ),
-        StatsLoad::NotYet { by_text } => col()
-            .gap(8.0)
-            .padding(12.0)
-            .child(
-                text("Not in query_log yet")
-                    .font(k.ty.small_medium)
-                    .color(k.c.text_strong),
-            )
-            .child(note(
-                k,
-                "The server writes its query log in the background; it may take a few more seconds.",
-            ))
-            .child(row().child(button(k, "Retry", "explain/stats/retry", *by_text))),
-        StatsLoad::NotLogged => col().padding(12.0).child(note(
+        // The shared empty state: title, body, action (FU-11 item 13).
+        StatsLoad::NotYet { by_text } => empty(
             k,
-            "This server does not log queries (log_queries = 0).",
-        )),
-        StatsLoad::NoQueryLog => col().padding(12.0).child(note(
+            "Not in query_log yet",
+            "The server writes its query log in the background; it may take a few more seconds.",
+            Some(button(k, "Retry", "explain/stats/retry", *by_text)),
+        ),
+        StatsLoad::NotLogged => empty(
             k,
-            "This server keeps no query log: system.query_log is not configured.",
-        )),
+            "Queries aren't logged",
+            "log_queries = 0 on this server, so system.query_log has no row for this run.",
+            Some(button(k, "Re-run", "explain/stats/retry", false)),
+        ),
+        StatsLoad::NoQueryLog => empty(
+            k,
+            "This server keeps no query log",
+            "system.query_log is not configured, so there are no stats to show.",
+            None,
+        ),
         StatsLoad::NeedsText => col()
             .gap(8.0)
             .padding(12.0)
@@ -496,9 +515,9 @@ fn chips(k: &rune_kit::Kit, key: &str, label: &str, items: &[String]) -> El {
     }
     if items.len() > CHIPS {
         r = r.child(
-            text(format!("+{}", items.len() - CHIPS))
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
+            Badge::new(format!("+{}", items.len() - CHIPS))
+                .build(k)
+                .help(items[CHIPS..].join(", ")),
         );
     }
     r
@@ -571,15 +590,43 @@ fn events_table(
         }
     })
     .build(s, k)
-    .h(30.0 + 28.0 * events.len().clamp(1, EVENT_ROWS) as f32 + 2.0)
+    .h(events_height(events.len()))
     .w_full();
+    let more = events.len() > EVENT_ROWS;
+    let caption = if more {
+        format!("ProfileEvents · {} · scroll for all", events.len())
+    } else {
+        format!("ProfileEvents · {}", events.len())
+    };
     col()
-        .key("explain/stats/events")
         .w_full()
-        .radius(k.radius.md)
-        .border(1.0, k.c.border_muted)
-        .clip_rounded(k.radius.md)
-        .child(t)
+        .gap(4.0)
+        .child(
+            text(caption)
+                .key("explain/stats/events-caption")
+                .font(k.ty.text_xsmall)
+                .color(k.c.text_faint),
+        )
+        .child(
+            col()
+                .key("explain/stats/events")
+                .w_full()
+                .radius(k.radius.md)
+                .border(1.0, k.c.border_muted)
+                .clip_rounded(k.radius.md)
+                .child(t),
+        )
+}
+
+/// The events table's height: every row up to [`EVENT_ROWS`]; past that the last row shows
+/// half, so the table reads as one that scrolls (FU-11 item 13).
+pub fn events_height(n: usize) -> f32 {
+    let rows = if n > EVENT_ROWS {
+        EVENT_ROWS as f32 - 0.5
+    } else {
+        n.max(1) as f32
+    };
+    30.0 + 28.0 * rows + 2.0
 }
 
 fn ready(
@@ -598,7 +645,25 @@ fn ready(
                 .get(&events_key(&c.target.id, c.target.version.as_deref()))
                 .cloned()
         });
-    let mut c = col().w_full().gap(10.0).pb(8.0);
+    let mut c = col().w_full().gap(10.0).pb(8.0).child(
+        row()
+            .w_full()
+            .center_y()
+            .child(
+                text("From system.query_log")
+                    .font(k.ty.small)
+                    .color(k.c.text_muted),
+            )
+            .child(rune::el().grow(1.0))
+            .child(
+                Button::new("Re-run")
+                    .control_size(ControlSize::Small)
+                    .variant(ButtonVariant::Ghost)
+                    .on_press(super::rerun)
+                    .build(k)
+                    .key("explain/stats/rerun"),
+            ),
+    );
     if by_text {
         c = c.child(
             row().key("explain/stats/matched").child(

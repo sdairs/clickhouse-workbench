@@ -25,6 +25,11 @@ use crate::features::results::grid::{self, EntrySource, GridOptions};
 use crate::shell::TabId;
 use crate::state::AppState;
 
+/// The one label for "Open as query" (Data and DDL).
+pub const OPEN_AS_QUERY: &str = "Open as query";
+/// The Export menu's anchor on the Data tab.
+pub const EXPORT_KEY: &str = "table/data/export";
+
 /// The grid's entry: the active Table page's page.
 pub struct PageEntry;
 
@@ -272,7 +277,7 @@ pub fn view(s: &AppState, id: TabId, p: &TablePage, vcx: &mut ViewCtx<'_>) -> El
         return col().w_full().h(220.0).child(crate::shell::empty_state(
             k,
             "table/data/disabled",
-            "Data is not read for this engine",
+            "Data isn't shown for stream tables",
             crate::shell::empty_detail(k, why),
         ));
     }
@@ -289,7 +294,11 @@ pub fn view(s: &AppState, id: TabId, p: &TablePage, vcx: &mut ViewCtx<'_>) -> El
         c = c.child(n);
     }
     let body = match (&p.data.status, &p.data.entry) {
-        (Load::Failed(e), _) => super::header::error_box(e, id, vcx),
+        (Load::Failed(e), _) => {
+            let sql = unpaged_sql(p).or_else(|| Some(p.data.sql.clone()));
+            super::header::error_envelope(e, id, sql, vcx)
+        }
+        (Load::Ready(()), Some(e)) if e.rows.is_empty() && !p.data.stale => no_rows(id, p, k),
         (_, Some(_)) => {
             let opts = GridOptions {
                 on_sort: Some(on_sort),
@@ -306,6 +315,79 @@ pub fn view(s: &AppState, id: TabId, p: &TablePage, vcx: &mut ViewCtx<'_>) -> El
     c.child(body)
 }
 
+/// The shared empty state for a page with no rows: with filters, "No rows match these
+/// filters" and Clear filters.
+fn no_rows(id: TabId, p: &TablePage, k: &'static rune_kit::Kit) -> El {
+    let filtered = !p.data.query.filters.is_empty();
+    let detail = if filtered {
+        col().gap(10.0).center().child(
+            Button::new("Clear filters")
+                .control_size(ControlSize::Small)
+                .variant(ButtonVariant::Neutral)
+                .on_press(move |s: &mut AppState| clear_filters(s, id))
+                .build(k)
+                .key("table/data/clear-filters"),
+        )
+    } else {
+        crate::shell::empty_detail(k, "The table has no rows.")
+    };
+    col()
+        .key("table/data/none")
+        .w_full()
+        .h(200.0)
+        .child(crate::shell::empty_state(
+            k,
+            "table/data/empty",
+            if filtered {
+                "No rows match these filters"
+            } else {
+                "No rows"
+            },
+            detail,
+        ))
+}
+
+/// Clear filters: every chip removed, from the first page.
+pub fn clear_filters(s: &mut AppState, id: TabId) {
+    if let Some(p) = s.table.pages.get_mut(&id) {
+        p.data.query.filters.clear();
+        p.data.draft = None;
+    }
+    reload(s, id, false);
+}
+
+/// The Data tab's SELECT as an export source (no LIMIT/OFFSET), when it can be read.
+pub fn export_source(s: &AppState, p: &TablePage) -> Option<crate::features::export::Source> {
+    let sql = unpaged_sql(p)?;
+    let _ = s;
+    Some(crate::features::export::Source {
+        tab: None,
+        sql,
+        target: p.target.clone(),
+        database: Some(p.db.clone()),
+        settings: Default::default(),
+        title: crate::features::export::slug(&p.name),
+    })
+}
+
+/// "Export ▾": WB-032's menu over the generated SELECT without paging.
+fn export_button(s: &AppState, id: TabId, p: &TablePage, k: &'static rune_kit::Kit) -> El {
+    let ready = export_source(s, p).is_some();
+    let mut b = Button::new("Export ▾")
+        .control_size(ControlSize::Small)
+        .variant(ButtonVariant::Ghost)
+        .disabled(!ready);
+    if ready {
+        b = b.on_press(move |s: &mut AppState| {
+            let src = s.table.pages.get(&id).and_then(|p| export_source(s, p));
+            if let Some(src) = src {
+                crate::features::export::menu::open(s, src, EXPORT_KEY);
+            }
+        });
+    }
+    b.build(k).key(EXPORT_KEY)
+}
+
 /// Notes under the SQL: no sorting key, a deep offset, FINAL's cost.
 fn notes(p: &TablePage, k: &rune_kit::Kit) -> Vec<El> {
     let mut v = Vec::new();
@@ -320,7 +402,8 @@ fn notes(p: &TablePage, k: &rune_kit::Kit) -> Vec<El> {
             .wrap()
             .w_full()
     };
-    if p.data.query.order.is_none() && sorting_key(t).is_none() {
+    // A view has no sorting key to keep: the note is for tables only.
+    if p.data.query.order.is_none() && sorting_key(t).is_none() && t.kind == ObjectKind::Table {
         v.push(note(
             "table/data/no-order",
             "This table has no sorting key: row order may change between pages.",
@@ -341,27 +424,30 @@ fn notes(p: &TablePage, k: &rune_kit::Kit) -> Vec<El> {
     v
 }
 
+/// The toolbar, in a fixed layout that does not change with content width (FU-11 item 9): the
+/// filter chips on their own row; then SAMPLE and FINAL on a row of their own, left; then the
+/// pager on the left and Export ▾ + page size pinned right. Nothing wraps. A failed read hides
+/// the pager (there is no page to step through), which moves nothing else.
 fn controls(s: &AppState, id: TabId, p: &TablePage, vcx: &mut ViewCtx<'_>) -> El {
     let k = vcx.th.kit;
-    let mut r = row()
-        .key("table/data/controls")
+    let chips = row()
+        .key("table/data/chips")
         .w_full()
         .gap(8.0)
         .center_y()
         .flex_wrap()
         .child(super::filters::chips(id, p, vcx));
-    r = r.child(spacer());
     let Some(t) = p.table() else {
-        return r;
+        return col().w_full().gap(8.0).child(chips);
     };
-    // Wrap only whole groups: filters | SAMPLE/FINAL | page size + pager.
     let mut engine = row().key("table/data/read").gap(8.0).center_y();
-    let mut read_opts = false;
+    let mut has_engine = false;
     if !t.sampling_key.trim().is_empty() {
         engine = engine.child(sample_field(id, p, k));
-        read_opts = true;
+        has_engine = true;
     }
     if supports_final(&t.engine) {
+        has_engine = true;
         engine = engine.child(
             Checkbox::new(p.data.query.final_)
                 .label("FINAL")
@@ -374,12 +460,8 @@ fn controls(s: &AppState, id: TabId, p: &TablePage, vcx: &mut ViewCtx<'_>) -> El
                 .build(k)
                 .key("table/data/final"),
         );
-        read_opts = true;
     }
-    if read_opts {
-        r = r.child(engine);
-    }
-    let labels: Vec<String> = PAGE_SIZES.iter().map(|n| n.to_string()).collect();
+    let labels: Vec<String> = PAGE_SIZES.iter().map(|n| page_size_label(*n)).collect();
     let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
     let sel = PAGE_SIZES
         .iter()
@@ -396,56 +478,79 @@ fn controls(s: &AppState, id: TabId, p: &TablePage, vcx: &mut ViewCtx<'_>) -> El
         })
         .build(k)
         .key("table/data/page-size");
-    let _ = s;
     let small = |b: Button| {
         b.control_size(ControlSize::Small)
             .variant(ButtonVariant::Ghost)
     };
     let first = p.data.query.page == 0;
-    let pager = row()
-        .key("table/data/pager")
-        .gap(4.0)
-        .center_y()
-        .child(
-            small(Button::new("First"))
-                .disabled(first)
-                .on_press(move |s: &mut AppState| step(s, id, i64::MIN))
-                .build(k)
-                .key("table/data/first"),
-        )
-        .child(
-            small(Button::new("◀"))
-                .disabled(first)
-                .on_press(move |s: &mut AppState| step(s, id, -1))
-                .build(k)
-                .key("table/data/prev"),
-        )
-        .child(
-            text(range_text(p))
-                .key("table/data/page")
-                .font(k.ty.small)
-                .color(k.c.text_muted),
-        )
-        .child(
-            small(Button::new("▶"))
-                .disabled(!has_next(p))
-                .on_press(move |s: &mut AppState| step(s, id, 1))
-                .build(k)
-                .key("table/data/next"),
+    let mut r = row()
+        .key("table/data/controls")
+        .w_full()
+        .gap(8.0)
+        .center_y();
+    if !matches!(p.data.status, Load::Failed(_)) {
+        r = r.child(
+            row()
+                .key("table/data/pager")
+                .gap(4.0)
+                .center_y()
+                .shrink()
+                .min_w(0.0)
+                .child(
+                    small(Button::new("First"))
+                        .disabled(first)
+                        .on_press(move |s: &mut AppState| step(s, id, i64::MIN))
+                        .build(k)
+                        .key("table/data/first"),
+                )
+                .child(
+                    small(Button::new("◀"))
+                        .disabled(first)
+                        .on_press(move |s: &mut AppState| step(s, id, -1))
+                        .build(k)
+                        .key("table/data/prev"),
+                )
+                .child(
+                    text(range_text(p))
+                        .key("table/data/page")
+                        .font(k.ty.small)
+                        .color(k.c.text_muted),
+                )
+                .child(
+                    small(Button::new("▶"))
+                        .disabled(!has_next(p))
+                        .on_press(move |s: &mut AppState| step(s, id, 1))
+                        .build(k)
+                        .key("table/data/next"),
+                ),
         );
-    // Page size sits right before the pager. The pair wraps as one group; on a
-    // line too narrow for both it shrinks to the line and the pager drops below
-    // the page size, still as one unit.
-    r.child(
+    }
+    r = r.child(spacer()).child(
         row()
             .key("table/data/paging")
             .gap(8.0)
             .center_y()
-            .flex_wrap()
-            .shrink()
-            .child(size)
-            .child(pager),
-    )
+            .child(export_button(s, id, p, k))
+            .child(size),
+    );
+    let mut out = col().w_full().gap(8.0).child(chips);
+    if has_engine {
+        out = out.child(engine);
+    }
+    out.child(r)
+}
+
+/// A page size as the control shows it: `1 000` with a thin space, as counts are grouped.
+pub fn page_size_label(n: u32) -> String {
+    let d = n.to_string();
+    let mut out = String::new();
+    for (i, c) in d.chars().enumerate() {
+        if i > 0 && (d.len() - i).is_multiple_of(3) {
+            out.push('\u{2009}');
+        }
+        out.push(c);
+    }
+    out
 }
 
 /// The SAMPLE ratio: a checkbox and the ratio field (0.001–1), applied on Return.
@@ -558,7 +663,7 @@ fn sql_line(id: TabId, p: &TablePage, vcx: &ViewCtx<'_>) -> El {
         r = r.child(spacer());
     }
     r.child(
-        Button::new("Open as query")
+        Button::new(OPEN_AS_QUERY)
             .control_size(ControlSize::Small)
             .variant(ButtonVariant::Outline)
             .disabled(unpaged_sql(p).is_none())

@@ -90,7 +90,7 @@ pub struct State {
     pub expanded: BTreeSet<String>,
     /// The newest recent-activity lines, landed by `poll`.
     pub activity: Vec<activity::ActivityLine>,
-    pub(crate) seen_log: Option<u64>,
+    pub(crate) seen_log: Option<(u64, u64)>,
     /// App time of the last `poll`.
     pub now: f64,
     /// What the last poll saw: the attention items' keys and texts.
@@ -227,12 +227,18 @@ pub fn home(s: &AppState, cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) -> El {
     page(s, cx, vcx)
 }
 
-/// Whether nothing is set up anywhere: no project, Cloud signed out, no remotes.
-fn first_run(s: &AppState) -> bool {
+/// Whether there is no target to filter or refresh: no project, no Cloud inventory, no remotes.
+fn nothing_to_list(s: &AppState) -> bool {
     s.projects.projects.is_empty()
-        && s.cloud_auth.needs_sign_in()
         && s.remotes.registry.iter().next().is_none()
         && s.inventory.store.is_empty()
+}
+
+/// Whether nothing is set up anywhere: [`nothing_to_list`] and Cloud signed out. A failed Cloud
+/// check is not first run: the cards show the Local "No project open" card and the Cloud card
+/// titled with the failure, so the failure stays visible (FU-11 item 4).
+fn first_run(s: &AppState) -> bool {
+    nothing_to_list(s) && s.cloud_auth.needs_sign_in()
 }
 
 /// The card width that fills `avail` with as many columns of at least [`cards::MIN_W`] as fit.
@@ -282,7 +288,10 @@ fn grid(s: &AppState, cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) -> El {
 /// The page: header and filters, the attention strip, the cards, recent activity.
 pub fn page(s: &AppState, cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) -> El {
     let k = vcx.th.kit;
-    let header = row()
+    let clear = s.fleet.filters.is_clear();
+    let nothing = first_run(s) && clear;
+    let no_targets = nothing_to_list(s) && clear;
+    let mut header = row()
         .key("fleet/header")
         .w_full()
         .gap(12.0)
@@ -293,10 +302,13 @@ pub fn page(s: &AppState, cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) -> El {
                 .role("heading")
                 .font(k.ty.body_medium)
                 .color(k.c.text_strong),
-        )
-        .child(filters::bar(s, vcx));
+        );
+    // Nothing to filter or refresh: no filters and no "Refresh all" (FU-11).
+    if !no_targets {
+        header = header.child(filters::bar(s, vcx));
+    }
     let mut body = col().w_full().padding(20.0).gap(20.0).child(header);
-    if first_run(s) && s.fleet.filters.is_clear() {
+    if nothing {
         body = body.child(empty::first_run(vcx));
     } else {
         let (items, _) = attention::current(s);

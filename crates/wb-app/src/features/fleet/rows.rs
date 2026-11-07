@@ -7,11 +7,13 @@ use std::time::Duration;
 use rune::{El, Tx, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, SidebarRow};
 use wb_core::remotes::{HealthState, row_detail, uptime_text};
-use wb_core::{Engine, Location, Protocol, RefreshKind, Status, Target, TargetId};
+use wb_core::{
+    Engine, Location, Protocol, RefreshKind, Scope, ScopeHealth, Status, Target, TargetId,
+};
 
 use crate::feature::{Selection, ViewCtx};
 use crate::features::env_tags::badge;
-use crate::features::{cloud_services, local_servers};
+use crate::features::{cloud_services, local_postgres, local_servers};
 use crate::shell;
 use crate::state::AppState;
 use crate::theme::{self, StatusHue};
@@ -21,8 +23,28 @@ use super::cards::{open_target, select_target};
 /// A stale card's rows (the sidebar's dimming).
 const DIMMED: f32 = local_servers::sections::DIMMED;
 
-/// "3 running · 1 stopped", in a fixed status order.
-pub fn counts(rows: &[&Target]) -> String {
+/// The status a Fleet row shows and counts: the sidebar's (a local Postgres row is unknown while
+/// Docker is down, FU-11), else the target's.
+pub fn shown_status(s: &AppState, t: &Target) -> Status {
+    match t.id {
+        TargetId::LocalPostgres { .. } => local_postgres::rows::status(s, t),
+        _ => t.status,
+    }
+}
+
+/// Whether the list `t` came from failed its last refresh (its sidebar rows are dimmed): a
+/// Postgres list, which the card's own stale row (the ClickHouse list) doesn't cover.
+pub fn source_stale(s: &AppState, t: &Target) -> bool {
+    let scope = match &t.id {
+        TargetId::CloudPostgres { org, .. } => Scope::CloudPostgresOrg(org.clone()),
+        TargetId::LocalPostgres { project, .. } => local_postgres::rows::scope(project),
+        _ => return false,
+    };
+    matches!(s.inventory.store.health(&scope), ScopeHealth::Stale { .. })
+}
+
+/// `["3 running", "1 stopped"]`, in a fixed status order, by [`shown_status`].
+pub fn counts(s: &AppState, rows: &[&Target]) -> Vec<String> {
     const ORDER: [Status; 11] = [
         Status::Running,
         Status::Idle,
@@ -39,11 +61,10 @@ pub fn counts(rows: &[&Target]) -> String {
     ORDER
         .iter()
         .filter_map(|st| {
-            let n = rows.iter().filter(|t| t.status == *st).count();
+            let n = rows.iter().filter(|t| shown_status(s, t) == *st).count();
             (n > 0).then(|| format!("{n} {}", super::state_word(*st)))
         })
-        .collect::<Vec<_>>()
-        .join(" · ")
+        .collect()
 }
 
 /// `25.8.1.8909` → `25.8`.
@@ -168,15 +189,22 @@ pub(super) fn target_row(
         _ => None,
     };
     let status = local_servers::rows::row_status(t, overlay.as_ref());
-    let (hue, pulse) = local_servers::rows::status_hue(status);
     let health = match &t.id {
         TargetId::Remote { id } => Some(s.remotes.probes.health(*id)),
         _ => None,
     };
-    let detail = match &overlay {
-        Some(o) => o.label.clone(),
-        None => detail_of(t, health, super::wall_now(s)),
+    let detail = match (&overlay, &t.id) {
+        (Some(o), _) => o.label.clone(),
+        // The sidebar's detail: `pg18 · :5432` running, `Docker?` while Docker is down.
+        (None, TargetId::LocalPostgres { .. }) => local_postgres::rows::detail_at(s, t),
+        (None, _) => detail_of(t, health, super::wall_now(s)),
     };
+    let status = if overlay.is_none() {
+        shown_status(s, t)
+    } else {
+        status
+    };
+    let (hue, pulse) = local_servers::rows::status_hue(status);
     let version = if overlay.is_some() {
         String::new()
     } else {
@@ -211,7 +239,8 @@ pub(super) fn target_row(
                 .key(format!("{key}/dot")),
         )
         .child(name);
-    if t.kind == Engine::Postgres {
+    // One Postgres marker, the sidebar's rule: the `pg17` detail, else the PG chip.
+    if t.kind == Engine::Postgres && crate::features::local_postgres::rows::needs_pg_chip(&detail) {
         r = r.child(pg_badge(k));
     }
     if let Some(b) = badge::row_badge(&key, t.env.as_ref(), th) {

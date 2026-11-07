@@ -119,7 +119,7 @@ pub fn view(
         .center_y()
         .child(tabs)
         .child(el().grow(1.0))
-        .child(ctrl_backtick_keybind(k, "shell/dock/keybind"))
+        .child(ctrl_backtick_hint(k))
         .child(toggle);
 
     let content = match items
@@ -200,6 +200,29 @@ pub fn view(
         root = root.child(grip);
     }
     root
+}
+
+/// The dock bar's ⌃\` hint (02-ux): the two glyphs as faint text, not filled caps, so beside the
+/// chevron button they read as a shortcut and not as two more buttons (FU-11 item 15). The
+/// glyphs are sized as in [`ctrl_backtick_keybind`].
+fn ctrl_backtick_hint(k: &Kit) -> El {
+    let ctrl = TextStyle {
+        size: 14.0,
+        line_height: 11.0,
+        ..k.ty.small_medium
+    };
+    let tick = TextStyle {
+        size: 24.0,
+        line_height: 11.0,
+        ..k.ty.mono
+    };
+    row()
+        .key("shell/dock/keybind")
+        .a11y_hidden()
+        .gap(1.0)
+        .center_y()
+        .child(text("⌃").font(ctrl).color(k.c.text_faint).offset(0.0, 1.5))
+        .child(text("`").font(tick).color(k.c.text_faint).offset(0.0, 6.0))
 }
 
 /// The ⌃\` chips. rune-kit's `Keybind` draws every cap at 11 pt, where Inter's ⌃ is a small

@@ -52,6 +52,8 @@ pub enum CardKind {
     },
     /// "Local · all projects": running servers of projects that aren't open.
     Global,
+    /// No project open: the sidebar's "Open a project folder…" (FU-11).
+    NoProject,
     Cloud {
         org: String,
         name: String,
@@ -92,7 +94,9 @@ pub struct Card<'a> {
 impl Card<'_> {
     pub fn location(&self) -> LocationFilter {
         match self.kind {
-            CardKind::Local { .. } | CardKind::Global => LocationFilter::Local,
+            CardKind::Local { .. } | CardKind::Global | CardKind::NoProject => {
+                LocationFilter::Local
+            }
             CardKind::Cloud { .. } | CardKind::CloudLoading | CardKind::CloudSignedOut => {
                 LocationFilter::Cloud
             }
@@ -203,6 +207,18 @@ fn local_rows<'a>(s: &'a AppState, project: &Path) -> Vec<&'a Target> {
 pub fn build(s: &AppState) -> Vec<Card<'_>> {
     let inv = &s.inventory;
     let mut out = Vec::new();
+    if s.projects.projects.is_empty() {
+        out.push(Card {
+            id: "local".to_owned(),
+            title: "Local".to_owned(),
+            kind: CardKind::NoProject,
+            all: Vec::new(),
+            shown: Vec::new(),
+            body: Body::Empty,
+            stale: None,
+            auth_required: false,
+        });
+    }
     for p in s.projects.projects.ordered() {
         let all = local_rows(s, &p.path);
         let lane = Lane {
@@ -278,7 +294,8 @@ pub fn build(s: &AppState) -> Vec<Card<'_>> {
         });
     }
     let auth = &s.cloud_auth;
-    if auth.needs_sign_in() {
+    // Signed out, or the check couldn't run: the same connect card as the sidebar's section.
+    if auth.needs_sign_in() || (auth.failure().is_some() && inv.orgs.is_empty()) {
         out.push(Card {
             id: "cloud".to_owned(),
             title: "Cloud".to_owned(),
@@ -291,15 +308,8 @@ pub fn build(s: &AppState) -> Vec<Card<'_>> {
         });
     } else {
         let orgs = cloud_services::orgs::sorted(inv);
-        let orgs_landed = inv.scheduler.completed_once(&Lane {
-            kind: RefreshKind::CloudOrgs,
-            engine: None,
-        });
-        let checking = matches!(
-            auth.check,
-            crate::features::cloud_auth::state::Check::Unchecked
-        ) || (auth.state().is_some() && !orgs_landed);
-        if orgs.is_empty() && checking && inv.scheduler.is_watched(&RefreshKind::CloudOrgs) {
+        // The sidebar's own test, so both show Cloud as checking at once.
+        if cloud_services::sidebar::checking_orgs(s) {
             out.push(Card {
                 id: "cloud".to_owned(),
                 title: "Cloud".to_owned(),
@@ -471,15 +481,26 @@ fn empty_body(s: &AppState, c: &Card<'_>, vcx: &mut ViewCtx<'_>) -> El {
                 vec![empty::create_entry(s, org)],
             );
         }
+        CardKind::NoProject => {
+            return empty::state(
+                vcx,
+                &key,
+                "No project open",
+                vec![empty::open_project_entry()],
+            );
+        }
         CardKind::CloudSignedOut => empty::sign_in_entries(),
         CardKind::NoRemotes => vec![empty::register_entry()],
         CardKind::CloudLoading | CardKind::Remote { .. } => Vec::new(),
     };
     let title = match c.kind {
-        CardKind::CloudSignedOut => "Connect ClickHouse Cloud",
-        _ => "Self-hosted ClickHouse goes here",
+        CardKind::CloudSignedOut => match s.cloud_auth.failure() {
+            Some(f) => f.title.clone(),
+            None => "Connect ClickHouse Cloud".to_owned(),
+        },
+        _ => "Self-hosted ClickHouse goes here".to_owned(),
     };
-    empty::state(vcx, &key, title, entries)
+    empty::state(vcx, &key, &title, entries)
 }
 
 /// One card, `w` points wide.
@@ -513,21 +534,17 @@ pub fn view(s: &AppState, c: &Card<'_>, w: f32, vcx: &mut ViewCtx<'_>) -> El {
         .w_full()
         .pl(8.0)
         .child(title_row);
-    let counts = counts(&c.all);
-    if !counts.is_empty() {
-        // A wrap breaks only between counts: "2 unknown" stays on one line.
-        let shown = counts
-            .split(" · ")
-            .map(|part| part.replace(' ', "\u{a0}"))
-            .collect::<Vec<_>>()
-            .join(" · ");
+    let parts = counts(s, &c.all);
+    if !parts.is_empty() {
+        // Lines break only between counts, never leaving a "·" at a line's end (FU-11): the
+        // lines are laid out here from an estimate of the small font's width.
+        let lines = count_lines(&parts, w - 28.0);
         header = header.child(
-            text(shown)
-                .label(counts)
+            text(lines.join("\n"))
+                .label(parts.join(" · "))
                 .key("counts")
                 .font(k.ty.small)
                 .color(k.c.text_faint)
-                .wrap()
                 .w_full()
                 .pr(8.0)
                 .pb(2.0),
@@ -555,6 +572,7 @@ pub fn view(s: &AppState, c: &Card<'_>, w: f32, vcx: &mut ViewCtx<'_>) -> El {
         c.shown.len().min(ROWS)
     };
     for t in &c.shown[..n] {
+        let dim = dim || super::rows::source_stale(s, t);
         body = body.child(target_row(s, &c.id, t, dim, vcx));
     }
     if c.shown.len() > ROWS {
@@ -604,4 +622,24 @@ pub fn view(s: &AppState, c: &Card<'_>, w: f32, vcx: &mut ViewCtx<'_>) -> El {
         .border(1.0, k.c.border_muted)
         .child(header)
         .child(body)
+}
+
+/// The small font's average advance, overestimated so a laid-out line never wraps again.
+const SMALL_CHAR_W: f32 = 6.6;
+
+/// `parts` joined with " · " into lines no wider than `avail` (estimated): a line breaks only
+/// between counts, so no line ends with a separator.
+pub fn count_lines(parts: &[String], avail: f32) -> Vec<String> {
+    let width = |t: &str| t.chars().count() as f32 * SMALL_CHAR_W;
+    let mut lines: Vec<String> = Vec::new();
+    for p in parts {
+        match lines.last_mut() {
+            Some(l) if width(l) + width(" · ") + width(p) <= avail => {
+                l.push_str(" · ");
+                l.push_str(p);
+            }
+            _ => lines.push(p.clone()),
+        }
+    }
+    lines
 }
