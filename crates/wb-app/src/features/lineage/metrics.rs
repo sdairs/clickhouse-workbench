@@ -152,6 +152,10 @@ pub struct TabMetrics {
     pub window_open: bool,
     /// The edge whose label chip was pressed (the inspector shows it).
     pub edge: Option<EdgeId>,
+    /// Its exception's details are expanded in the inspector.
+    pub exception_open: bool,
+    /// The query behind its numbers is expanded in the inspector.
+    pub query_open: bool,
 }
 
 /// A read that failed at runtime: its basis is off for the session.
@@ -244,6 +248,16 @@ pub fn toggle(s: &mut AppState, id: TabId) {
     let t = s.lineage_metrics.tabs.entry(id).or_default();
     t.on = !t.on;
     t.window_open = false;
+    let on = t.on;
+    // The legend row takes height: refit the whole graph on the next layout so no node, chip or
+    // lane header is cut, unless the person moved the camera (FU-10).
+    if let Some(tab) = s.lineage.tabs.get_mut(&id) {
+        tab.fit_whole = on;
+        if !tab.moved {
+            tab.fit_pending = true;
+        }
+    }
+    let t = s.lineage_metrics.tabs.entry(id).or_default();
     if !t.on {
         t.edge = None;
         if let Some(tab) = s.lineage.tabs.get_mut(&id)

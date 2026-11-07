@@ -1,10 +1,13 @@
 //! The AGENTS sidebar section, its rows' context menu, the toolbar's "New agent session ▾" and
 //! its profile menu (WB-045).
 //!
-//! A row is `<profile> · <project basename>` with a status dot (● running, ◐ amber "needs
-//! input", ○ exited 0, ✕ exited n) and the elapsed time; a click focuses its tab (opening the
-//! dock). The context menu: Focus, Stop (WB-042's close flow), Copy MCP config path, Install
-//! skills.
+//! A row is `<profile> · <project basename>` with a status dot and the elapsed time; a click
+//! focuses its tab (opening the dock). The context menu: Focus, Stop (WB-042's close flow), Copy
+//! MCP config path, Install skills.
+//!
+//! One vocabulary for the sidebar and the dock's tabs ([`dot`], [`badge`]; FU-10): ● running;
+//! ● with a neutral "needs input" badge (waiting is a resting state of a live session, so not the
+//! amber of a transition); ○ "exited"; ✕ "exited n".
 
 use std::time::Duration;
 
@@ -24,6 +27,8 @@ pub const SECTION: &str = "agents/section";
 pub const ROW_MENU: &str = "agents/row-menu";
 pub const MENU: &str = "agents/menu";
 pub const NEW: &str = "agents/new";
+/// The AGENTS section's `+`.
+pub const SECTION_NEW: &str = "agents/section/new";
 
 pub fn row_key(id: SessionId) -> String {
     format!("agents/row/{}", id.key())
@@ -60,11 +65,43 @@ pub fn status_of(s: &AppState, t: &TerminalSession) -> AgentStatus {
 
 fn hue(st: &AgentStatus) -> StatusHue {
     match st {
-        AgentStatus::Running => StatusHue::Running,
-        AgentStatus::Waiting { .. } => StatusHue::Transition,
+        AgentStatus::Running | AgentStatus::Waiting { .. } => StatusHue::Running,
         AgentStatus::Exited { code: Some(0) } => StatusHue::Stopped,
         AgentStatus::Exited { .. } => StatusHue::Failed,
     }
+}
+
+/// The status dot of [`hue`], named by the status word (`running`, `needs input`, `exited 1`).
+pub fn dot(th: &theme::Theme, st: &AgentStatus) -> El {
+    theme::status_dot(th.t, hue(st), false)
+        .key("status")
+        .label(st.label())
+}
+
+/// The word beside the name or title: "needs input" (neutral), "exited" (muted), "exited n"
+/// (danger); nothing while running.
+pub fn badge(th: &theme::Theme, st: &AgentStatus) -> Option<El> {
+    let k = th.kit;
+    let (fg, bg) = match st {
+        AgentStatus::Running => return None,
+        AgentStatus::Waiting { .. } => (k.c.text_strong, k.c.layer_03),
+        AgentStatus::Exited { code: Some(0) } | AgentStatus::Exited { code: None } => {
+            (k.c.text_muted, k.c.layer_02)
+        }
+        AgentStatus::Exited { .. } => (k.c.danger.fg, k.c.danger.bg),
+    };
+    let label = st.label();
+    Some(
+        row()
+            .key("badge")
+            .px(6.0)
+            .h(16.0)
+            .center_y()
+            .radius(8.0)
+            .fill(bg)
+            .child(text(label).font(k.ty.text_xsmall_medium).color(fg))
+            .a11y_hidden(),
+    )
 }
 
 /// `<profile> · <project basename>`.
@@ -87,9 +124,9 @@ pub fn sections(s: &AppState, vcx: &mut ViewCtx<'_>) -> Vec<SidebarSection> {
         .variant(rune_kit::IconButtonVariant::GhostMuted)
         .control_size(rune_kit::ControlSize::Small)
         .label("New agent session")
-        .on_press(open_menu)
+        .on_press(|s: &mut AppState| open_menu_at(s, SECTION_NEW))
         .build(k)
-        .key("agents/section/new");
+        .key(SECTION_NEW);
     let mut sec = SidebarSection::new("Agents")
         .key(SECTION)
         .count(list.len())
@@ -105,7 +142,7 @@ pub fn sections(s: &AppState, vcx: &mut ViewCtx<'_>) -> Vec<SidebarSection> {
     }
     if list.is_empty() {
         let r = SidebarRow::new("No agents — Start one")
-            .on_select(|s: &mut AppState, _: &mut Tx| open_menu(s))
+            .on_select(|s: &mut AppState, _: &mut Tx| open_menu_at(s, SECTION_NEW))
             .build(k);
         sec = sec.row(shell::sidebar_row(th, r, false).key("agents/empty"));
     }
@@ -128,9 +165,7 @@ fn agent_row(s: &AppState, t: &TerminalSession, showing: bool, vcx: &ViewCtx<'_>
     let started = s.agents.observers.get(&id).map(|o| o.started_at);
     let until = s.agents.ended_at.get(&id).copied().unwrap_or(s.agents.now);
     let detail = started.map(|a| elapsed(until - a)).unwrap_or_default();
-    let dot = theme::status_dot(th.t, hue(&st), false)
-        .key("status")
-        .label(st.label());
+    let dot = dot(th, &st);
     let mut r = SidebarRow::new(row_title(s, t))
         .avatar(dot)
         .detail(detail)
@@ -139,29 +174,8 @@ fn agent_row(s: &AppState, t: &TerminalSession, showing: bool, vcx: &ViewCtx<'_>
             focus(s, id);
             tx.wake_after(Duration::ZERO);
         });
-    let badge = match st {
-        AgentStatus::Waiting { .. } => Some(("needs input", k.c.warning.fg, k.c.warning.bg)),
-        AgentStatus::Exited { code: Some(c) } if c != 0 => {
-            Some(("exited", k.c.danger.fg, k.c.danger.bg))
-        }
-        _ => None,
-    };
-    if let Some((label, fg, bg)) = badge {
-        let label = match st {
-            AgentStatus::Exited { code: Some(c) } => format!("{label} {c}"),
-            _ => label.to_owned(),
-        };
-        r = r.trailing(
-            row()
-                .key("badge")
-                .px(6.0)
-                .h(16.0)
-                .center_y()
-                .radius(8.0)
-                .fill(bg)
-                .child(text(label).font(k.ty.text_xsmall_medium).color(fg))
-                .a11y_hidden(),
-        );
+    if let Some(b) = badge(th, &st) {
+        r = r.trailing(b);
     }
     shell::sidebar_row(th, r.build(k), is_sel)
         .key(row_key(id))
@@ -208,8 +222,15 @@ pub fn toolbar(s: &AppState, vcx: &mut ViewCtx<'_>) -> Option<El> {
     Some(k.interactive(e))
 }
 
-/// Opens (or closes) the profile menu; the first opening starts detection.
+/// Opens (or closes) the profile menu under the toolbar's button; the first opening starts
+/// detection.
 pub fn open_menu(s: &mut AppState) {
+    open_menu_at(s, NEW);
+}
+
+/// Opens (or closes) the profile menu under `anchor` (an element key).
+pub fn open_menu_at(s: &mut AppState, anchor: &'static str) {
+    s.agents.menu_anchor = anchor;
     s.agents.menu_open ^= true;
     if s.agents.menu_open {
         super::detect_start(s, false);
@@ -253,6 +274,12 @@ fn menu(s: &AppState, vcx: &mut ViewCtx<'_>) {
         let id = p.id.clone();
         let (detail, missing) = detail(s, p);
         let label = format!("{}, {detail}", p.name);
+        // A missing harness reads disabled; pressing it opens the install hint (FU-10).
+        let detail = if missing {
+            "Install…".to_owned()
+        } else {
+            detail
+        };
         let content = row()
             .grow(1.0)
             .gap(12.0)
@@ -261,7 +288,11 @@ fn menu(s: &AppState, vcx: &mut ViewCtx<'_>) {
             .child(
                 text(p.name.clone())
                     .font(k.ty.ui_compact)
-                    .color(k.c.text_base),
+                    .color(if missing {
+                        k.c.text_faint
+                    } else {
+                        k.c.text_base
+                    }),
             )
             .child(el().grow(1.0))
             .child(
@@ -307,11 +338,12 @@ fn menu(s: &AppState, vcx: &mut ViewCtx<'_>) {
             .modal(true, close_menu),
         k.radius.md,
     );
+    // Under the button it opened from, starting at its leading edge.
     vcx.layer.push(popover::anchored(
         k,
         surface,
-        NEW,
-        Placement::BottomEnd,
+        s.agents.menu_anchor,
+        Placement::BottomStart,
         4.0,
     ));
 }
@@ -419,7 +451,7 @@ mod tests {
             hue(&AgentStatus::Waiting {
                 reason: super::super::status::WaitReason::Quiet
             }),
-            StatusHue::Transition
+            StatusHue::Running
         );
         assert_eq!(
             hue(&AgentStatus::Exited { code: Some(0) }),

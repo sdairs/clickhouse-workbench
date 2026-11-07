@@ -386,7 +386,10 @@ fn the_empty_dock_offers_a_shell_and_an_exit_keeps_the_grid() {
     assert!(rt.find("terminal/exited").is_some());
     assert!(rt.find("terminal/row/0").is_some());
     let tab = rt.state.terminal.active_session().expect("a session");
-    assert_eq!(tab.exit_marker().as_deref(), Some("✕ 1"));
+    assert_eq!(
+        crate::features::agents::sidebar::status_of(&rt.state, tab).label(),
+        "exited 1"
+    );
 }
 
 /// FU-03: a live session's PTY reader wakes the UI through `Services::waker()`, so a session

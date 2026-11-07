@@ -52,6 +52,9 @@ Terminal backend is alacritty only: no Ghostty work.
 14. **SQL is not a shell command.** `prodsafety-drop-confirm` shows the statement as a plain mono SQL line, no `$`.
 15. **One ellipsis.** "…" everywhere ("Reading both sides…", "reading metrics…", "Choose binary…").
 16. Nit: `query-prod-unlocked` shows "2 rows" twice; keep the status line.
+    The second "2 rows" is the results tab bar's count (`features/results/panes.rs`), which is outside this
+    issue's Files and shows on every query tab, not only prod: it stays until an issue owning `features/results`
+    drops it.
 
 ## Part B — behaviour bugs
 

@@ -14,13 +14,17 @@
 //! `compare/pair/<index>`, `compare/tab/{objects,version,settings,rows}`, `compare/side/{left,right}`
 //! (`…/wake`, `…/error`), `compare/db-engine`, `compare/chip/<category>`, `compare/search`,
 //! `compare/summary`, `compare/summary/row/<name>`, `compare/diff`, `compare/raw`,
-//! `compare/diff-disabled`, `compare/version`, `compare/settings`, `compare/rows`, `compare/count`.
+//! `compare/diff-disabled`, `compare/version`, `compare/settings`, `compare/rows`, `compare/count`;
+//! FU-10: `compare/{left,right}-db/box`, `compare/side/<side>/{retry,details-toggle,details}`,
+//! `compare/diff-pane`, `compare/rows/<name>/count/<i>` (`…/remote/<i>`), and the inspector's
+//! `inspector/compare` (`…/left`, `…/right`, `…/sql/<side>`).
 
 #[allow(
     clippy::module_inception,
     reason = "WB-039 names the comparison's file `compare.rs`"
 )]
 pub mod compare;
+pub mod inspector;
 pub mod load;
 pub mod normalize;
 mod objects_view;
@@ -31,6 +35,8 @@ pub mod summary;
 #[cfg(test)]
 mod tests;
 pub mod view;
+#[cfg(test)]
+mod view_tests;
 mod worker;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -73,6 +79,7 @@ pub static FEATURE: Feature = Feature {
     overlays: None,
     poll: Some(poll),
     on_key: Some(on_key),
+    inspector: Some(inspector::inspector),
     ..Feature::NONE
 };
 
@@ -87,7 +94,7 @@ pub static OPEN: Action = Action {
     ..Action::BASE
 };
 
-/// ⌘K: "Compare <left> ↔ <right>" for each remembered pair.
+/// ⌘K: "Compare <left> ⇄ <right>" for each remembered pair.
 pub static PAIRS: PaletteProvider = PaletteProvider {
     id: "compare-pairs",
     prefix: None,
@@ -272,6 +279,8 @@ pub struct State {
     pub right_combo: ComboboxState,
     /// The database `Select` that is open.
     pub db_open: Option<Side>,
+    /// The failed side whose error details are expanded.
+    pub error_open: Option<Side>,
     pub run: Option<Run>,
     pub page: Page,
     /// Categories the summary hides (chips toggled off).
@@ -286,6 +295,8 @@ pub struct State {
     pub notes: BTreeMap<String, String>,
     /// "Show raw DDL": normalization off.
     pub raw: bool,
+    /// The diff pane's width at its last layout: split only while each side fits its longest line.
+    pub diff_w: Option<f32>,
     /// WB-040's "Generate migration"; until it registers, the button explains.
     pub on_generate: Option<fn(&mut AppState)>,
     /// Where workers run; `None` uses the Services runtime.
@@ -313,6 +324,7 @@ impl Default for State {
             left_combo: ComboboxState::default(),
             right_combo: ComboboxState::default(),
             db_open: None,
+            error_open: None,
             run: None,
             page: Page::Objects,
             hidden: BTreeSet::new(),
@@ -323,6 +335,7 @@ impl Default for State {
             diff: DiffState::new(Vec::new()),
             notes: BTreeMap::new(),
             raw: false,
+            diff_w: None,
             on_generate: None,
             exec: None,
             tx,
@@ -345,14 +358,10 @@ pub fn target_name(s: &AppState, t: &TargetId) -> String {
     crate::features::lineage::target_name(s, t)
 }
 
-/// `<left> ↔ <right>` with the databases.
+/// The one pair notation (FU-10), as the header reads: `<left> · <db> ⇄ <right> · <db>`.
 pub fn pair_title(s: &AppState, p: &ComparePair) -> String {
     let (l, r) = (target_name(s, &p.left), target_name(s, &p.right));
-    if p.is_mapped() {
-        format!("{l}/{} ↔ {r}/{}", p.left_db, p.right_db)
-    } else {
-        format!("{l} ↔ {r} · {}", p.left_db)
-    }
+    format!("{l} · {} ⇄ {r} · {}", p.left_db, p.right_db)
 }
 
 /// ClickHouse targets a side can pick (Postgres excluded).
@@ -381,7 +390,7 @@ pub fn open(s: &mut AppState) -> TabId {
     id
 }
 
-/// Opens the tab on `left` ↔ `right` (and `object`, once compared) and runs it.
+/// Opens the tab on `left` ⇄ `right` (and `object`, once compared) and runs it.
 pub fn open_pair(
     s: &mut AppState,
     left: TargetId,
@@ -476,10 +485,39 @@ pub fn wake(s: &mut AppState, side: Side) {
     };
     r.sides[side.i()] = SideState::Loading {
         step: 0,
-        what: "waking",
+        what: AWAKING,
     };
     s.compare.dirty = true;
     worker::load_side(s, side);
+}
+
+/// What a side being woken says (02-ux's word).
+pub const AWAKING: &str = "awaking";
+
+/// Retry on a side that failed to read: that side reads again.
+pub fn retry(s: &mut AppState, side: Side) {
+    let Some(r) = s.compare.run.as_mut() else {
+        return;
+    };
+    r.sides[side.i()] = SideState::Loading {
+        step: 0,
+        what: "starting",
+    };
+    r.comparison = None;
+    s.compare.error_open = None;
+    s.compare.dirty = true;
+    worker::load_side(s, side);
+}
+
+/// Whether a side of the run waits for a wake or is waking: "Compare again" waits for both to be
+/// awake (FU-10).
+pub fn waiting_for_wake(s: &AppState) -> bool {
+    s.compare.run.as_ref().is_some_and(|r| {
+        r.sides.iter().any(|x| {
+            matches!(x, SideState::NeedsWake)
+                || matches!(x, SideState::Loading { what, .. } if *what == AWAKING)
+        })
+    })
 }
 
 /// Swap: everything changes sides, and a shown comparison runs again swapped.
@@ -516,6 +554,8 @@ pub fn generate(s: &mut AppState) {
 pub fn select(s: &mut AppState, name: &str, tx: Option<&mut Tx>) {
     s.compare.selected = Some(name.to_owned());
     s.compare.table.select(name.to_owned());
+    // The inspector shows the selected object (FU-10).
+    s.shell.selection = inspector::selection(name);
     let Some(i) = s.compare.diff.file_index(&file_path(s, name)) else {
         return;
     };
@@ -672,7 +712,7 @@ fn title(s: &AppState, _: TabId) -> TabTitle {
     TabTitle {
         text: match &s.compare.run {
             Some(r) => format!(
-                "Compare: {} ↔ {}",
+                "Compare: {} ⇄ {}",
                 target_name(s, &r.pair.left),
                 target_name(s, &r.pair.right)
             ),
@@ -724,17 +764,14 @@ fn pair_items(s: &AppState, q: &str) -> Vec<PaletteItem> {
         .iter()
         .filter_map(|p| {
             let title = format!(
-                "Compare {} ↔ {}",
+                "Compare {} ⇄ {}",
                 target_name(s, &p.left),
                 target_name(s, &p.right)
             );
             let score = fuzzy::score(q, &title)?;
             Some(PaletteItem {
                 id: p.key(),
-                subtitle: Some(match p.is_mapped() {
-                    true => format!("{} ↔ {}", p.left_db, p.right_db),
-                    false => p.left_db.clone(),
-                }),
+                subtitle: Some(format!("{} ⇄ {}", p.left_db, p.right_db)),
                 title,
                 score,
                 provider: PAIRS.id,

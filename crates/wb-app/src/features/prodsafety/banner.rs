@@ -1,6 +1,8 @@
 //! The write warning over a prod editor (WB-049): "This looks like a write (DROP TABLE) on
-//! prod-eu." Unlocked: Run anyway / Cancel. Locked over HTTP: Unlock to run, Run read-only (the
-//! server refuses the write) and Cancel. Locked over the Query API: Unlock to run / Cancel.
+//! prod-eu." Unlocked: Run anyway / Cancel. Locked over HTTP: Unlock to run and Cancel, plus Run
+//! read-only for a statement `readonly=2` can run ([`super::readonly_can_run`]: not a write, DDL,
+//! destructive or admin statement other than `SET`, which the server would only refuse; FU-10).
+//! Locked over the Query API: Unlock to run / Cancel.
 
 use rune::{El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
@@ -19,10 +21,12 @@ pub fn view(s: &AppState, tab: TabId, target: &Target, vcx: &ViewCtx<'_>) -> Opt
     let hue = vcx.th.t.env(TagHue::Prod);
     let name = &target.display_name;
     let title = format!("This looks like a write ({}) on {name}.", w.verb);
+    let offer_readonly = w.readonly == Some(true) && super::readonly_can_run(&w.class);
     let detail = match w.readonly {
-        Some(true) => format!(
-            "This tab is read-only, so {name} will refuse it. Unlock the tab to run it as written."
+        Some(true) if offer_readonly => format!(
+            "This tab is read-only: {name} may refuse it. Unlock the tab to run it as written."
         ),
+        Some(true) => format!("This tab is read-only: unlock it to run this on {name}."),
         Some(false) => format!("Writes are allowed in this tab: it will change {name}."),
         None => format!(
             "Unlock this tab to run writes on {name}: the Query API can't send it read-only."
@@ -33,8 +37,9 @@ pub fn view(s: &AppState, tab: TabId, target: &Target, vcx: &ViewCtx<'_>) -> Opt
     let unlock_btn = |w: &Warning| {
         let planned = w.planned.clone();
         let destructive = w.class.is_destructive();
+        // Neutral: amber is for transitions only (FU-10).
         small(Button::new("Unlock to run"))
-            .variant(ButtonVariant::Warning)
+            .variant(ButtonVariant::Neutral)
             .on_press(move |s: &mut AppState| {
                 lock::request_unlock(s, tab, Some((planned.clone(), destructive)))
             })
@@ -54,7 +59,7 @@ pub fn view(s: &AppState, tab: TabId, target: &Target, vcx: &ViewCtx<'_>) -> Opt
                     .key("prodsafety/warning/run"),
             );
         }
-        Some(true) => {
+        Some(true) if offer_readonly => {
             let planned = w.planned.clone();
             buttons = buttons.child(unlock_btn(w)).child(
                 small(Button::new("Run read-only"))
@@ -66,7 +71,7 @@ pub fn view(s: &AppState, tab: TabId, target: &Target, vcx: &ViewCtx<'_>) -> Opt
                     .key("prodsafety/warning/run"),
             );
         }
-        None => buttons = buttons.child(unlock_btn(w)),
+        Some(true) | None => buttons = buttons.child(unlock_btn(w)),
     }
     buttons = buttons.child(
         small(Button::new("Cancel"))

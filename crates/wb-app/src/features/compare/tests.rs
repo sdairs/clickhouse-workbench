@@ -145,7 +145,9 @@ fn runtime(s: AppState) -> Runtime<AppState> {
         system_dark: true,
         scale: 2.0,
     };
-    let mut rt = Runtime::new(s, crate::view::view, (1280.0, 800.0), env);
+    // Wide enough that each side of the diff fits the seed's longest shown DDL line (83 columns),
+    // so it is split (`summary::fits_split`; at 1280 it reads unified, FU-10).
+    let mut rt = Runtime::new(s, crate::view::view, (2800.0, 900.0), env);
     rt.on_key = Some(crate::shell::on_key);
     rt.poll = Some(crate::shell::poll);
     rt.frame(0.0);
@@ -302,7 +304,9 @@ fn selecting_events_scrolls_the_split_diff_to_it() {
     assert!(r.rt.find("compare/diff").is_some());
     assert_eq!(
         r.rt.state.compare.diff.mode(),
-        rune_kit::diff::DiffMode::Split
+        rune_kit::diff::DiffMode::Split,
+        "diff pane {:?}",
+        r.rt.state.compare.diff_w
     );
     // Selecting a row scrolls the diff to that object's file, and back.
     let settle = |r: &mut Rig| {
@@ -374,7 +378,9 @@ fn pairs_persist_across_restarts_in_last_used_order() {
         "analytics_prod",
         None,
     );
-    r.rt.frame(DT);
+    for _ in 0..5 {
+        r.rt.frame(DT);
+    }
     assert!(matches!(
         r.rt.state.compare.run.as_ref().unwrap().sides[1],
         SideState::NeedsWake

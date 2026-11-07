@@ -1,7 +1,12 @@
 //! The Terminal item's tab strip (WB-042): one tab per session with its title, an activity dot
-//! (output since it was last on screen), a bell badge and an exit marker (`✓` / `✕ n`), a close
-//! button; drag to reorder, double-click to rename. Then `+` (the default profile) and the
-//! profile menu (`terminal/new-menu`).
+//! (output since it was last on screen), a bell badge, a close button; drag to reorder,
+//! double-click to rename. Then `+` (the default profile) and the profile menu
+//! (`terminal/new-menu`).
+//!
+//! Agent sessions and exited ones carry the AGENTS sidebar's status dot and word (● running,
+//! "needs input", ○ "exited", ✕ "exited n"; `agents::sidebar::{dot, badge}`, FU-10), so the
+//! sidebar and the strip use one vocabulary. Every tab shows its close button (faint until
+//! hovered on inactive tabs), so tabs sit at even gaps.
 
 use rune::{El, Icon, Key, KeyEvent, Phase, PointerButton, TextEdit, Tx, col, el, icon, row, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Placement, TextInput, popover, scrim};
@@ -96,8 +101,18 @@ fn tab(s: &AppState, t: &TerminalSession, index: usize, count: usize, vcx: &View
     if t.bell {
         label.push_str(", bell");
     }
-    if let Some(m) = t.exit_marker() {
-        label.push_str(&format!(", exited {m}"));
+    // The sidebar's status for a live agent session, and for any session once it exited (one not
+    // started, or that couldn't start, has none).
+    let status = match t.state {
+        super::SessionState::Exited { .. } => true,
+        super::SessionState::Running => t.is_agent(&s.terminal.profiles),
+        _ => false,
+    }
+    .then(|| crate::features::agents::sidebar::status_of(s, t));
+    if let Some(st) = &status
+        && *st != crate::features::agents::status::AgentStatus::Running
+    {
+        label.push_str(&format!(", {}", st.label()));
     }
     let mut r = row()
         .key(key.clone())
@@ -131,6 +146,9 @@ fn tab(s: &AppState, t: &TerminalSession, index: usize, count: usize, vcx: &View
                 }
             }
         });
+    if let Some(st) = &status {
+        r = r.child(crate::features::agents::sidebar::dot(vcx.th, st));
+    }
     // Activity: a small dot before the title, as the main strip marks unsaved tabs.
     if t.activity && !active {
         r = r.child(
@@ -166,24 +184,11 @@ fn tab(s: &AppState, t: &TerminalSession, index: usize, count: usize, vcx: &View
                 .a11y_hidden(),
         );
     }
-    if let Some(m) = t.exit_marker() {
-        let c = if m == "✓" {
-            k.c.text_muted
-        } else {
-            k.c.danger.fg
-        };
-        // "✕ exited 1", not a bare "✕1" beside the close ×, which read as a second close (FU-05).
-        let shown = match m.strip_prefix('✕') {
-            Some(code) => format!("✕ exited{code}"),
-            None => format!("{m} exited"),
-        };
-        r = r.child(
-            text(shown)
-                .key("exit")
-                .font(k.ty.small_medium)
-                .color(c)
-                .a11y_hidden(),
-        );
+    if let Some(b) = status
+        .as_ref()
+        .and_then(|st| crate::features::agents::sidebar::badge(vcx.th, st))
+    {
+        r = r.child(b.key("exit"));
     }
     let close = IconButton::new(k.glyph.close)
         .variant(IconButtonVariant::GhostMuted)
@@ -192,10 +197,11 @@ fn tab(s: &AppState, t: &TerminalSession, index: usize, count: usize, vcx: &View
         .on_press(move |s: &mut AppState| super::close::request_close(s, id))
         .build(k)
         .key(format!("{key}/close"));
+    // Faint at rest rather than hidden, so every tab reads as title + close at one gap (FU-10).
     r = r.child(if active {
         close
     } else {
-        close.group_opacity(0.0, 1.0)
+        close.group_opacity(0.45, 1.0)
     });
     // The main strip's underline: the accent glow under the active tab (FU-05).
     r = r.child(

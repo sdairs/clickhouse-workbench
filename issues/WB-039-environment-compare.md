@@ -69,10 +69,12 @@ Atomic, shown once in the header), and a definer user. Anything else is drift.
 
 **Diff.** Selecting an object builds `FileDiff::from_texts("<db>.<name>", left, right)`; "different" objects of the
 whole comparison go into one `DiffState` in summary order so `]`/`[` (file) and `j`/`k` (hunk) work via
-`diff.key(ev, tx)`, and selecting a summary row calls `scroll_to_file`. Mode is split (`set_mode`), and unchanged
+`diff.key(ev, tx)`, and selecting a summary row calls `scroll_to_file`. Mode is split (`set_mode`) while each side fits the
+longest line, else unified and scrolling sideways (split always wraps, cutting tokens; FU-10), and unchanged
 ranges fold. Only-left / only-right objects show a one-sided diff against an empty text. "Expected only" objects (equal once
-normalized) show the servers' own text with the annotations, so the hidden difference stays visible; identical
-objects are collapsed files at the end.
+normalized) show their normalized text as unchanged lines (no tint, left out of the +/− counts) with the annotations
+saying what the servers' texts differ in (FU-10); "Show raw DDL" shows the servers' own texts as a real diff.
+Identical objects are collapsed files at the end.
 
 **Version tab.** Left and right `version()`, `uptime()`, `timezone()` and `system.build_options` rows `VERSION_DESCRIBE`,
 `VERSION_GITHASH`, `BUILD_TYPE`, `SYSTEM`, side by side; a version difference is highlighted with the major/minor gap.

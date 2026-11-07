@@ -519,7 +519,8 @@ fn toolbar(s: &AppState, id: TabId, tab: &LineageTab, cache: Option<&Cached>, th
                     .center()
                     .fill(if open { k.c.layer_03 } else { k.c.layer_01 })
                     .border(1.0, k.c.border_muted)
-                    .child(text("⚠").font(k.ty.small).color(k.c.warning.fg))
+                    // Muted, not amber: amber is for transitions only (FU-10).
+                    .child(text("⚠").font(k.ty.small).color(k.c.text_muted))
                     .child(text(summary).font(k.ty.small).color(k.c.text_base))
                     .on_press(move |s: &mut AppState| {
                         if let Some(t) = s.lineage.tabs.get_mut(&id) {

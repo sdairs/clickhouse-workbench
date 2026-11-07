@@ -1,7 +1,8 @@
 //! The per-tab unlock (WB-049): the lock chip toggles it. Unlocking asks first (a click
 //! confirmation, WB-022's dialog at `Simple`); relocking is immediate.
 
-use rune::{El, icon, row, text};
+use rune::{El, Icon, icon, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize};
 use wb_core::Confirmation;
 use wb_core::safety::query::Unlock;
 
@@ -12,8 +13,32 @@ use crate::shell::TabId;
 use crate::state::AppState;
 use crate::theme::TagHue;
 
-/// The chip: "read-only" outlined in the prod red while locked, "writes allowed" filled.
+/// An open padlock (rune-kit's glyph set has only the closed one).
+static UNLOCK: Icon = Icon {
+    name: "wb-prodsafety-unlock",
+    view: 16.0,
+    body: r#"<rect x="3.5" y="7.5" width="9" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M5.5 7.5V5a2.5 2.5 0 0 1 4.9-.7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none"/>"#,
+};
+
+/// The chip: "read-only" outlined in the prod red while locked; "writes allowed" filled with an
+/// open padlock, followed by a visible "Lock" (`prodsafety/relock`) while unlocked (FU-10).
 pub fn chip(tab: TabId, unlocked: bool, vcx: &ViewCtx<'_>) -> El {
+    let c = lock_chip(tab, unlocked, vcx);
+    if !unlocked {
+        return c;
+    }
+    row().gap(6.0).center_y().child(c).child(
+        Button::new("Lock")
+            .variant(ButtonVariant::Outline)
+            .control_size(ControlSize::Small)
+            .help("Make this tab read-only again")
+            .on_press(move |s: &mut AppState| relock(s, tab))
+            .build(vcx.th.kit)
+            .key("prodsafety/relock"),
+    )
+}
+
+fn lock_chip(tab: TabId, unlocked: bool, vcx: &ViewCtx<'_>) -> El {
     let k = vcx.th.kit;
     let red = vcx.th.t.prod_frame;
     let ink = vcx.th.t.env(TagHue::Prod).fg;
@@ -41,7 +66,9 @@ pub fn chip(tab: TabId, unlocked: bool, vcx: &ViewCtx<'_>) -> El {
         .radius(4.0)
         .border(1.0, red);
     let fg = if unlocked {
-        c = c.fill(red);
+        c = c
+            .fill(red)
+            .child(icon(&UNLOCK, 12.0).color(k.c.text_base).a11y_hidden());
         k.c.text_base
     } else {
         c = c.child(icon(k.glyph.lock, 12.0).color(ink).a11y_hidden());

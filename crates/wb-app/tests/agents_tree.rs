@@ -52,6 +52,7 @@ fn menu_offer_and_missing_scenes() {
         "Codex, 0.46.0",
         "ClickCode, Not installed",
         "OpenCode, Not installed",
+        "Install…",
         "agents/profile/login",
     ] {
         assert!(m.contains(needle), "no {needle} in the menu tree");
@@ -60,10 +61,12 @@ fn menu_offer_and_missing_scenes() {
     for needle in [
         "agents/skills-offer/install",
         "agents/skills-offer/global",
-        "clickhousectl skills --agent claude --json",
+        "clickhousectl skills --agent claude",
+        "clickhousectl skills --agent claude --global",
     ] {
         assert!(o.contains(needle), "no {needle} in the offer tree");
     }
+    assert!(!o.contains("--json"), "the shown command drops --json");
     let x = tree("agents-missing-binary");
     assert!(x.contains("agents/missing/codex/choose"));
     assert!(x.contains("Codex isn't installed"));

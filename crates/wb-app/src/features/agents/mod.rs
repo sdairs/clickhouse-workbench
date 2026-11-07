@@ -201,6 +201,9 @@ pub struct State {
     pub registry: AgentSessions,
     swept: bool,
     pub menu_open: bool,
+    /// The button the profile menu opened from, which it opens under (FU-10): the toolbar's
+    /// `agents/new` or the AGENTS section's `+`.
+    pub menu_anchor: &'static str,
     pub row_menu: Option<(SessionId, Option<rune::PointerPress>)>,
     pub collapsed: bool,
     pub toast_seq: u64,
@@ -235,6 +238,7 @@ impl Default for State {
             registry: AgentSessions::new(),
             swept: false,
             menu_open: false,
+            menu_anchor: sidebar::NEW,
             row_menu: None,
             collapsed: false,
             toast_seq: 0,

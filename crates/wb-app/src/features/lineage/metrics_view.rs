@@ -1,7 +1,7 @@
 //! What lineage metrics draw (WB-038 "UI"): the `Metrics` toggle and window `Select` at the end of
 //! the Lineage toolbar, the legend row under it (`lineage/metrics/legend`, one chip per basis: what
 //! is read, and for each missing log how to turn it on), the edge label chips placed in the world at
-//! `EdgeRoute::label_at` (so they pan with the camera, and fade below zoom 0.5 while the edges stay),
+//! `EdgeRoute::label_at` (so they pan with the camera, and fade below [`LABEL_ZOOM`] while the edges stay),
 //! the stroke width and danger colour [`edge_style`] gives the canvas, card badges, and the edge
 //! inspector (`inspector/lineage/edge`). Numbers use tabular figures so they don't jitter.
 //!
@@ -20,8 +20,17 @@ use crate::shell::TabId;
 use crate::state::AppState;
 use crate::theme::Theme;
 
-/// Below this zoom the labels fade out (the edges stay).
-pub const LABEL_ZOOM: f32 = 0.5;
+/// Below this zoom the labels fade out (the edges stay). Metrics on fits the whole graph down to
+/// here (FU-10): the seed sits near 0.45 and the Kafka chain near 0.38 at the snapshot size.
+pub const LABEL_ZOOM: f32 = 0.3;
+/// How much the chips grow at most as the camera zooms out (enough to read at the fitted seed,
+/// little enough not to cover the cards beside a short edge).
+pub const LABEL_GROW: f32 = 1.3;
+
+/// The chips' world scale at `zoom`: 1 at zoom 1 and above, growing to [`LABEL_GROW`].
+pub fn label_scale(zoom: f32) -> f32 {
+    (1.0 / zoom.max(0.01)).clamp(1.0, LABEL_GROW)
+}
 /// The label layer's fade.
 pub const FADE: Spring = Spring::new(0.18, 0.0);
 
@@ -93,12 +102,14 @@ pub fn toolbar(s: &AppState, id: TabId, bar: El, vcx: &mut ViewCtx<'_>) -> El {
     bar
 }
 
-/// A legend chip: what a basis says, and its help.
+/// A legend chip: what a basis says, and its help. Chips are neutral; `off` (a log that is off,
+/// or a read that failed) adds a muted ⚠ (FU-10). A source the server simply doesn't have ("no
+/// Kafka tables") is not a problem, so it has none.
 struct Chip {
     key: &'static str,
     text: String,
     help: String,
-    warn: bool,
+    off: bool,
 }
 
 fn chips(s: &AppState, target: &TargetId, local: bool) -> Vec<Chip> {
@@ -109,7 +120,7 @@ fn chips(s: &AppState, target: &TargetId, local: bool) -> Vec<Chip> {
             key: "idle",
             text: "idle: not queried".into(),
             help: "An idle Cloud service is not queried for metrics: a read would wake it.".into(),
-            warn: false,
+            off: false,
         });
     }
     if let Some(e) = tm.and_then(|t| t.error.clone()) {
@@ -117,7 +128,7 @@ fn chips(s: &AppState, target: &TargetId, local: bool) -> Vec<Chip> {
             key: "error",
             text: "metrics unavailable".into(),
             help: e,
-            warn: true,
+            off: true,
         });
     }
     let Some(a) = tm.and_then(|t| t.latest.as_ref().map(|l| l.available)) else {
@@ -126,7 +137,7 @@ fn chips(s: &AppState, target: &TargetId, local: bool) -> Vec<Chip> {
                 key: "loading",
                 text: "reading metrics…".into(),
                 help: "The first read is on its way.".into(),
-                warn: false,
+                off: false,
             });
         }
         return out;
@@ -144,22 +155,29 @@ fn chips(s: &AppState, target: &TargetId, local: bool) -> Vec<Chip> {
             format!("Enable <{section}> in the server config.")
         }
     };
-    let basis = |key: &'static str, on: bool, label: &str, off: &str, help: String| Chip {
-        key,
-        text: if on { label.to_owned() } else { off.to_owned() },
-        help: failed(key).unwrap_or(if on {
-            format!("Read from {label}.")
-        } else {
-            help
-        }),
-        warn: !on,
-    };
+    // `problem`: whether this basis being absent is something to turn on (a log), rather than
+    // something the server just doesn't have (Kafka, S3Queue tables).
+    let basis =
+        |key: &'static str, on: bool, label: &str, off: &str, help: String, problem: bool| {
+            let failed = failed(key);
+            Chip {
+                key,
+                text: if on { label.to_owned() } else { off.to_owned() },
+                off: failed.is_some() || (!on && problem),
+                help: failed.unwrap_or(if on {
+                    format!("Read from {label}.")
+                } else {
+                    help
+                }),
+            }
+        };
     out.push(basis(
         "part_log",
         a.part_log,
         "part_log",
         "part_log off",
         how("part_log"),
+        true,
     ));
     out.push(basis(
         "query_views_log",
@@ -170,6 +188,7 @@ fn chips(s: &AppState, target: &TargetId, local: bool) -> Vec<Chip> {
             "{} The log_query_views setting (default 1) must be on too.",
             how("query_views_log")
         ),
+        true,
     ));
     out.push(basis(
         "kafka_consumers",
@@ -177,6 +196,7 @@ fn chips(s: &AppState, target: &TargetId, local: bool) -> Vec<Chip> {
         "kafka_consumers",
         "no Kafka tables",
         "system.kafka_consumers is not on this server: Kafka edges show —.".into(),
+        false,
     ));
     out.push(basis(
         "s3queue",
@@ -184,8 +204,28 @@ fn chips(s: &AppState, target: &TargetId, local: bool) -> Vec<Chip> {
         "S3Queue metadata",
         "S3Queue metadata unavailable",
         "system.s3queue_metadata_cache is not on this server: S3Queue edges show —.".into(),
+        false,
     ));
     out
+}
+
+/// Whether no basis at all can be read for `target` (every log off, or the reads failed).
+fn none_available(s: &AppState, target: &TargetId) -> bool {
+    let Some(tm) = s.lineage_metrics.targets.get(target) else {
+        return false;
+    };
+    if tm.error.is_some() {
+        return true;
+    }
+    tm.latest.as_ref().is_some_and(|l| {
+        let a = l.available;
+        let usable = |on: bool, key: &str| on && !tm.failed.contains_key(key);
+        !(usable(a.part_log, "part_log")
+            || usable(a.query_views_log, "query_views_log")
+            || usable(a.kafka_consumers, "kafka_consumers")
+            || usable(a.s3queue, "s3queue")
+            || a.azure_queue)
+    })
 }
 
 /// The legend row under the toolbar while metrics are on.
@@ -212,40 +252,49 @@ pub fn legend(s: &AppState, id: TabId, th: &Theme) -> Option<El> {
         .center_y()
         .flex_wrap()
         .child(
-            text(format!(
-                "rows/s over {} · every {} s",
-                window.label(),
-                window.every()
-            ))
+            text(if none_available(s, &tab.target) {
+                "metrics unavailable".to_owned()
+            } else {
+                format!(
+                    "rows/s over {} · every {} s",
+                    window.label(),
+                    window.every()
+                )
+            })
             .key("lineage/metrics/legend/window")
             .font(k.ty.small)
             .color(k.c.text_muted)
             .pr(6.0),
         );
     for c in chips(s, &tab.target, local) {
-        let (fg, bg, border) = if c.warn {
-            (k.c.warning.fg, k.c.warning.bg, k.c.warning.border)
-        } else {
-            (k.c.text_muted, k.c.layer_01, k.c.border_muted)
-        };
+        let mut chip = row()
+            .key(format!("lineage/metrics/legend/{}", c.key))
+            .role("status")
+            .label(c.text.clone())
+            .help(c.help)
+            .h(22.0)
+            .px(7.0)
+            .gap(4.0)
+            .radius(k.radius.sm)
+            .center()
+            .fill(k.c.layer_01)
+            .border(1.0, k.c.border_muted);
+        if c.off {
+            chip = chip.child(
+                text("⚠")
+                    .key("off")
+                    .font(k.ty.text_xsmall_medium)
+                    .color(k.c.text_faint)
+                    .a11y_hidden(),
+            );
+        }
         r = r.child(
-            row()
-                .key(format!("lineage/metrics/legend/{}", c.key))
-                .role("status")
-                .label(c.text.clone())
-                .help(c.help)
-                .h(22.0)
-                .px(7.0)
-                .radius(k.radius.sm)
-                .center()
-                .fill(bg)
-                .border(1.0, border)
-                .child(
-                    text(c.text)
-                        .font(k.ty.text_xsmall_medium)
-                        .color(fg)
-                        .a11y_hidden(),
-                ),
+            chip.child(
+                text(c.text)
+                    .font(k.ty.text_xsmall_medium)
+                    .color(k.c.text_muted)
+                    .a11y_hidden(),
+            ),
         );
     }
     Some(
@@ -266,26 +315,77 @@ pub fn label_key(e: &EdgeId) -> String {
     format!("lineage/edge-label/{}", cards::key_part(&e.0))
 }
 
+/// Room a chip may take across its edge: the horizontal run of the route's longest segment (where
+/// `label_at` sits), less a margin, so a chip between two columns never covers either card.
+pub fn label_room(points: &[[f32; 2]]) -> f32 {
+    let run = points
+        .windows(2)
+        .map(|w| {
+            (
+                (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]),
+                (w[1][0] - w[0][0]).abs(),
+            )
+        })
+        .fold(
+            (0.0_f32, 0.0_f32),
+            |best, d| if d.0 > best.0 { d } else { best },
+        )
+        .1;
+    (run - 6.0).max(0.0)
+}
+
+/// A chip's world width at scale 1: one row, or (`stacked`) the label over its error count.
+fn chip_width(label: &str, count: Option<&str>, stacked: bool) -> f32 {
+    let label = 14.0 + label.chars().count() as f32 * 6.2;
+    let count = count.map_or(0.0, |c| c.chars().count() as f32 * 6.0 + 14.0);
+    if stacked {
+        label.max(count + 6.0)
+    } else {
+        label + count
+    }
+}
+
+/// How a chip fits its room: its scale and whether it stacks. It grows with the zoom-out
+/// ([`label_scale`]) only as far as the room allows; a chip with an error count too wide for the
+/// room at scale 1 stacks the count under the label (FU-10).
+pub fn chip_fit(label: &str, count: Option<&str>, zoom: f32, room: f32) -> (f32, bool) {
+    let grow = label_scale(zoom);
+    let one = chip_width(label, count, false);
+    let stacked = count.is_some() && one > room;
+    let w = chip_width(label, count, stacked);
+    let f = if w > 0.0 { grow.min(room / w) } else { grow };
+    (f.max(0.75), stacked)
+}
+
 fn label_chip(
     id: TabId,
     tab: &LineageTab,
     e: &EdgeId,
     m: &EdgeMetrics,
     at: [f32; 2],
+    room: f32,
     th: &Theme,
 ) -> El {
     let k = th.kit;
-    let label = m.label();
+    let label = edge_label(m);
     let selected = tab.selected_edge.as_ref() == Some(e);
     let lit = tab.lit.as_ref().is_none_or(|l| l.edges.contains(e));
     let danger = m.errors > 0;
     let count = danger.then(|| format!("{} err", wb_lineage::overlay::compact(m.errors as f64)));
+    // Below zoom 1 the chips grow in the world (up to [`LABEL_GROW`]×), so a graph fitted whole
+    // still reads its rates, but never past the gap between the cards (FU-10).
+    let (f, stacked) = chip_fit(&label, count.as_deref(), tab.cam.zoom, room);
+    let font = {
+        let t = tnum(k.ty.text_xsmall_medium);
+        TextStyle {
+            size: t.size * f,
+            line_height: t.line_height * f,
+            ..t
+        }
+    };
     // Rune lays text out after the pin, so the chip is placed from its estimated width.
-    let w = 14.0
-        + label.chars().count() as f32 * 6.2
-        + count
-            .as_ref()
-            .map_or(0.0, |c| c.chars().count() as f32 * 6.0 + 14.0);
+    let w = chip_width(&label, count.as_deref(), stacked) * f;
+    let h = if stacked { 36.0 } else { 20.0 } * f;
     let (fg, bg, border) = if danger {
         (k.c.danger.fg, k.c.danger.bg, k.c.danger.border)
     } else if m.basis == MetricBasis::Unavailable {
@@ -293,18 +393,18 @@ fn label_chip(
     } else {
         (k.c.text_base, k.c.layer_02, k.c.border_base)
     };
-    let mut c = row()
+    let mut c = (if stacked { col() } else { row() })
         .key(label_key(e))
         .role("button")
         .label(match &count {
             Some(n) => format!("{label} · {n} {e}"),
             None => format!("{label} {e}"),
         })
-        .pin(Some(at[0] - w / 2.0), Some(at[1] - 10.0), None, None)
-        .size(w, 20.0)
-        .px(6.0)
-        .gap(5.0)
-        .radius(10.0)
+        .pin(Some(at[0] - w / 2.0), Some(at[1] - h / 2.0), None, None)
+        .size(w, h)
+        .px(6.0 * f)
+        .gap(if stacked { 2.0 } else { 5.0 } * f)
+        .radius(10.0 * f)
         .center()
         .fill(bg)
         .border(
@@ -312,33 +412,32 @@ fn label_chip(
             if selected { k.c.border_focus } else { border },
         )
         .opacity(if lit { 1.0 } else { super::cards::DIM })
-        .child(
-            text(label)
-                .font(tnum(k.ty.text_xsmall_medium))
-                .color(fg)
-                .a11y_hidden(),
-        );
+        .child(text(label).font(font).color(fg).a11y_hidden());
     if let Some(n) = count {
         c = c.child(
             row()
-                .h(14.0)
-                .px(4.0)
-                .radius(7.0)
+                .h(14.0 * f)
+                .px(4.0 * f)
+                .radius(7.0 * f)
                 .center()
                 .fill(k.c.danger.fg)
-                .child(
-                    text(n)
-                        .font(tnum(k.ty.text_xsmall_medium))
-                        .color(k.c.bg_deep)
-                        .a11y_hidden(),
-                ),
+                .child(text(n).font(font).color(k.c.bg_deep).a11y_hidden()),
         );
     }
     let eid = e.clone();
     c.on_press(move |s: &mut AppState| metrics::select_edge(s, id, eid.clone()))
 }
 
-/// The label chips, one per edge with metrics, in a world layer that fades below zoom 0.5.
+/// An edge chip's text: the overlay's label, but a refresh that wrote nothing while failing reads
+/// "0 refreshes" (beside its error count), not "0/refresh" (FU-10).
+pub fn edge_label(m: &EdgeMetrics) -> String {
+    match (m.basis, m.rows_per_refresh) {
+        (MetricBasis::Refresh, Some(0)) if m.errors > 0 => "0 refreshes".to_owned(),
+        _ => m.label(),
+    }
+}
+
+/// The label chips, one per edge with metrics, in a world layer that fades below [`LABEL_ZOOM`].
 pub fn labels(s: &AppState, id: TabId, tab: &LineageTab, sh: &Shown, th: &Theme) -> Option<El> {
     let ov = metrics::shown_overlay(s, id)?;
     let mut layer = el()
@@ -354,42 +453,69 @@ pub fn labels(s: &AppState, id: TabId, tab: &LineageTab, sh: &Shown, th: &Theme)
             route.label_at[0] + sh.offset[0],
             route.label_at[1] + sh.offset[1],
         ];
-        layer = layer.child(label_chip(id, tab, &e.id, m, at, th));
+        let room = label_room(&route.points);
+        layer = layer.child(label_chip(id, tab, &e.id, m, at, room, th));
     }
     Some(layer)
 }
 
-/// A card's second line under metrics: the refresh cadence and next run, or the dictionary's
-/// last load (the full `every 1h · last 2.1 s · next 13:00` is split with [`card_name_chip`] so
-/// it fits a card).
+/// A card's second line under metrics: a refreshable MV's cadence and next run on a line of its
+/// own (`every 1 h · next 10:00`, cut at the end, never in the middle; FU-10), or the dictionary's
+/// last load. The last run's duration sits beside the name ([`card_name_chip`]).
 pub fn card_subtitle(s: &AppState, id: TabId, n: &Node) -> Option<String> {
     let ov = metrics::shown_overlay(s, id)?;
     let m = ov.nodes.get(&n.id)?;
-    m.refresh
-        .as_ref()
-        .map(|r| {
-            wb_lineage::overlay::RefreshBadge {
-                last_ms: None,
-                ..r.clone()
+    m.refresh.as_ref().map(cadence).or_else(|| {
+        m.dictionary.as_ref().map(|d| {
+            match d
+                .last_update
+                .as_deref()
+                .and_then(wb_lineage::overlay::clock)
+            {
+                Some(t) => format!("loaded {t}"),
+                None => d.status.to_lowercase(),
             }
-            .text()
         })
-        .or_else(|| {
-            m.dictionary.as_ref().map(|d| {
-                match d
-                    .last_update
-                    .as_deref()
-                    .and_then(wb_lineage::overlay::clock)
-                {
-                    Some(t) => format!("loaded {t}"),
-                    None => d.status.to_lowercase(),
-                }
+    })
+}
+
+/// `every 1 h · next 10:00` (a number and its unit spaced, as the app writes durations).
+pub fn cadence(r: &wb_lineage::overlay::RefreshBadge) -> String {
+    let mut parts = Vec::new();
+    if let Some(sch) = &r.schedule {
+        let short = wb_lineage::overlay::short_schedule(sch);
+        let spaced: Vec<String> = short
+            .split(' ')
+            .map(|w| match w.find(|c: char| !c.is_ascii_digit()) {
+                Some(i) if i > 0 => format!("{} {}", &w[..i], &w[i..]),
+                _ => w.to_owned(),
             })
-        })
+            .collect();
+        parts.push(spaced.join(" "));
+    }
+    if let Some(t) = r.next.as_deref().and_then(wb_lineage::overlay::clock) {
+        parts.push(format!("next {t}"));
+    }
+    if parts.is_empty() {
+        r.status.to_lowercase()
+    } else {
+        parts.join(" · ")
+    }
+}
+
+/// Whether `n`'s second line is a refreshable MV's cadence (its own line, cut at the end).
+pub fn is_cadence(s: &AppState, id: TabId, n: &Node) -> bool {
+    metrics::shown_overlay(s, id)
+        .and_then(|ov| ov.nodes.get(&n.id).map(|m| m.refresh.is_some()))
+        .unwrap_or(false)
 }
 
 /// The chip beside a card's name under metrics: the last refresh's or load's duration.
 pub fn card_name_chip(s: &AppState, id: TabId, n: &Node, th: &Theme) -> Option<El> {
+    // A failed node's badge takes the place beside its name: the name wins over the duration.
+    if cards::badge(n).is_some() {
+        return None;
+    }
     let ov = metrics::shown_overlay(s, id)?;
     let m = ov.nodes.get(&n.id)?;
     let ms = match (&m.refresh, &m.dictionary) {
@@ -398,38 +524,25 @@ pub fn card_name_chip(s: &AppState, id: TabId, n: &Node, th: &Theme) -> Option<E
         _ => return None,
     };
     let k = th.kit;
+    // A dictionary's is its load time; a refreshable MV's, its last run (FU-10).
+    let word = if m.refresh.is_some() { "last" } else { "load" };
     Some(
-        text(format!("last {}", wb_lineage::overlay::format_ms(ms)))
+        text(format!("{word} {}", wb_lineage::overlay::format_ms(ms)))
             .key(format!("{}/last", cards::key(n.id.as_str())))
             .font(tnum(k.ty.text_xsmall))
             .color(k.c.text_faint),
     )
 }
 
-/// A card's metrics chip: inserted rows/s, or errors.
+/// A card's metrics chip: its errors. Rates live in the edge chips, not on the cards (FU-10).
 pub fn card_chip(s: &AppState, id: TabId, n: &Node, th: &Theme) -> Option<El> {
     let ov = metrics::shown_overlay(s, id)?;
     let m = ov.nodes.get(&n.id)?;
     let k = th.kit;
-    if cards::badge(n).is_some() {
+    if cards::badge(n).is_some() || m.errors == 0 || n.kind == NodeKind::RefreshableView {
         return None;
     }
-    let (label, danger) = if m.errors > 0 && n.kind != NodeKind::RefreshableView {
-        (
-            format!("{} err", wb_lineage::overlay::compact(m.errors as f64)),
-            true,
-        )
-    } else {
-        (
-            wb_lineage::format_rate(Some(m.inserted_rows_per_sec?)),
-            false,
-        )
-    };
-    let (fg, bg) = if danger {
-        (k.c.danger.fg, k.c.danger.bg)
-    } else {
-        (k.c.text_muted, k.c.layer_03)
-    };
+    let label = format!("{} err", wb_lineage::overlay::compact(m.errors as f64));
     Some(
         row()
             .key(format!("{}/metrics", cards::key(n.id.as_str())))
@@ -437,8 +550,12 @@ pub fn card_chip(s: &AppState, id: TabId, n: &Node, th: &Theme) -> Option<El> {
             .px(5.0)
             .radius(4.0)
             .center()
-            .fill(bg)
-            .child(text(label).font(tnum(k.ty.text_xsmall_medium)).color(fg)),
+            .fill(k.c.danger.bg)
+            .child(
+                text(label)
+                    .font(tnum(k.ty.text_xsmall_medium))
+                    .color(k.c.danger.fg),
+            ),
     )
 }
 
@@ -511,7 +628,10 @@ pub fn inspector(s: &AppState, sel: &Selection, vcx: &mut ViewCtx<'_>) -> Option
         .key("inspector/lineage/edge")
         .w_full()
         .gap(10.0)
-        .child(field("Edge", format!("{:?}: {from} → {to}", edge.kind)))
+        .child(field(
+            "Edge",
+            format!("{from} {} {to}", super::inspector::edge_word(edge.kind)),
+        ))
         .child(field("Basis", m.basis.table().to_owned()))
         .child(field(
             "Window",
@@ -548,15 +668,38 @@ pub fn inspector(s: &AppState, sel: &Selection, vcx: &mut ViewCtx<'_>) -> Option
             ),
     );
     if let Some(ex) = &m.last_exception {
-        body = body.child(
-            text(ex.clone())
-                .key("inspector/lineage/edge/exception")
-                .font(k.ty.mono)
-                .color(k.c.danger.fg)
-                .wrap()
-                .selectable(true)
-                .w_full(),
+        // The shared error envelope: one line, the whole text under Details (FU-10).
+        let open = s.lineage_metrics.tab(id).is_some_and(|t| t.exception_open);
+        let mut env = col()
+            .key("inspector/lineage/edge/exception")
+            .label(ex.clone())
+            .w_full()
+            .gap(4.0)
+            .child(
+                text(exception_line(ex))
+                    .key("inspector/lineage/edge/exception/line")
+                    .font(k.ty.small_medium)
+                    .color(k.c.danger.fg)
+                    .wrap()
+                    .w_full(),
+            );
+        env = env.child(
+            rune_kit::Collapsible::new("Details", open)
+                .child(
+                    text(ex.clone())
+                        .key("inspector/lineage/edge/exception/details")
+                        .font(k.ty.mono)
+                        .color(k.c.text_muted)
+                        .wrap()
+                        .selectable(true),
+                )
+                .on_toggle(move |s: &mut AppState| {
+                    let t = s.lineage_metrics.tabs.entry(id).or_default();
+                    t.exception_open = !t.exception_open;
+                })
+                .build(k),
         );
+        body = body.child(env);
     }
     if m.basis == MetricBasis::Unavailable {
         body = body.child(
@@ -567,15 +710,44 @@ pub fn inspector(s: &AppState, sel: &Selection, vcx: &mut ViewCtx<'_>) -> Option
                 .w_full(),
         );
     }
+    // The query behind the numbers, as SQL (not a `$` command card; FU-10).
     let cloud = matches!(tab.target, TargetId::CloudService { .. });
-    let commands = metrics::sql::of(m.basis, cloud, window.minutes())
-        .into_iter()
-        .collect();
+    if let Some(sql) = metrics::sql::of(m.basis, cloud, window.minutes()) {
+        let open = s.lineage_metrics.tab(id).is_some_and(|t| t.query_open);
+        body = body.child(
+            el().key("inspector/lineage/edge/query").w_full().child(
+                rune_kit::Collapsible::new("Query", open)
+                    .child(crate::features::compare::inspector::sql_card(
+                        k,
+                        &sql,
+                        "inspector/lineage/edge/query/copy".to_owned(),
+                    ))
+                    .on_toggle(move |s: &mut AppState| {
+                        let t = s.lineage_metrics.tabs.entry(id).or_default();
+                        t.query_open = !t.query_open;
+                    })
+                    .build(k),
+            ),
+        );
+    }
     Some(Inspector {
         title: format!("{from} → {to}"),
         body,
-        commands,
+        commands: Vec::new(),
     })
+}
+
+/// An exception's one line: up to the first `: while` (ClickHouse appends where it happened), at
+/// most 160 characters.
+pub fn exception_line(ex: &str) -> String {
+    let first = ex.lines().next().unwrap_or(ex);
+    let cut = first.find(": while ").map_or(first, |i| &first[..i]);
+    if cut.chars().count() > 160 {
+        let s: String = cut.chars().take(159).collect();
+        format!("{s}…")
+    } else {
+        cut.to_owned()
+    }
 }
 
 /// The label layer's opacity for a zoom: shown at [`LABEL_ZOOM`] and above.

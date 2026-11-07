@@ -195,13 +195,15 @@ fn an_unlocked_prod_drop_waits_for_the_typed_name_and_cancel_sends_nothing() {
     run_all(&mut rt);
     assert!(rt.state.env_tags.confirm.is_open());
     assert!(shown(&rt, "env_tags/confirm/typed").is_some(), "TypedName");
-    let card = rt.elements().into_iter().any(|e| {
-        e.path.contains("env_tags/confirm/commands")
-            && e.text
-                .as_deref()
-                .is_some_and(|t| t.contains("DROP TABLE x"))
-    });
-    assert!(card, "the statement in place of the command");
+    // The statement as plain SQL, not a `$` command card (FU-10).
+    let code = shown(&rt, "env_tags/confirm/code").expect("the statement");
+    assert_eq!(code, "DROP TABLE x");
+    assert!(
+        !rt.elements()
+            .iter()
+            .any(|e| e.path.contains("env_tags/confirm/commands")),
+        "no command card for SQL"
+    );
     click(&mut rt, "env_tags/confirm/cancel");
     frames(&mut rt, 5);
     assert!(!rt.state.env_tags.confirm.is_open());
@@ -248,15 +250,23 @@ fn a_locked_prod_tab_reads_readonly_and_warns_before_a_write() {
     let w = shown(&rt, "prodsafety/warning").expect("the warning");
     assert!(w.contains("(INSERT)") && w.contains(PROD), "{w}");
     assert_eq!(sent(&t).len(), 1, "nothing sent before an answer");
-    // Run read-only: it goes, read-only (the server is what refuses it).
+    // A write: readonly=2 would only refuse it, so there is no Run read-only (FU-10).
+    assert!(shown(&rt, "prodsafety/warning/run").is_none());
+    assert!(shown(&rt, "prodsafety/warning/unlock").is_some());
+
+    // An Admin statement readonly=2 may run (SET) is offered Run read-only.
+    set_text(&mut rt, id, "SET max_threads = 1");
+    run_all(&mut rt);
+    assert!(shown(&rt, "prodsafety/warning").is_some());
     click(&mut rt, "prodsafety/warning/run");
     wait_idle(&mut rt, id);
     let reqs = sent(&t);
     assert_eq!(reqs.len(), 2);
-    assert_eq!(reqs[1].sql, "INSERT INTO t VALUES (1)");
+    assert_eq!(reqs[1].sql, "SET max_threads = 1");
     assert!(reqs[1].readonly);
     assert!(shown(&rt, "prodsafety/warning").is_none());
 
+    set_text(&mut rt, id, "INSERT INTO t VALUES (1)");
     // Cancel drops the warning; an edit drops it too.
     run_all(&mut rt);
     assert!(shown(&rt, "prodsafety/warning").is_some());
@@ -433,8 +443,8 @@ fn on_fake(s: &mut AppState, fake: &FakeClickHouse) -> TargetId {
 }
 
 /// Integration over `HttpDirect` (WB-024) to `FakeClickHouse`: a locked prod tab's SELECT carries
-/// `readonly=2` (never `1`) next to the pinned output settings, and a write sent read-only comes
-/// back as the server's readonly error (code 164).
+/// `readonly=2` (never `1`) next to the pinned output settings, and a locked tab never sends a
+/// DROP read-only only for the server to refuse it (FU-10).
 #[test]
 fn a_locked_prod_tab_sends_readonly_2_with_the_pinned_settings() {
     let tokio = workers();
@@ -478,20 +488,55 @@ fn a_locked_prod_tab_sends_readonly_2_with_the_pinned_settings() {
     set_text(&mut rt, id, "DROP TABLE t");
     run_all(&mut rt);
     assert!(shown(&rt, "prodsafety/warning").is_some());
-    click(&mut rt, "prodsafety/warning/run");
-    wait_idle(&mut rt, id);
-    let drop: Vec<_> = fake
-        .requests()
-        .into_iter()
-        .filter(|r| r.body == "DROP TABLE t")
-        .collect();
-    assert_eq!(drop.len(), 1);
-    assert_eq!(drop[0].param("readonly"), Some("2"));
-    let e = &rt.state.query.tabs[&id].results.entries[0];
-    assert!(e.is_error(), "{e:?}");
+    assert!(shown(&rt, "prodsafety/warning/run").is_none());
+    frames(&mut rt, 10);
+    assert!(!fake.requests().iter().any(|r| r.body == "DROP TABLE t"));
     assert!(
         fake.requests()
             .iter()
             .all(|r| r.param("readonly") != Some("1"))
     );
+}
+
+/// FU-10 item 17: a locked prod tab offers "Run read-only" only for statements `readonly=2` can
+/// run: never for a write, a destructive statement or admin other than `SET` (the server would
+/// refuse them).
+#[test]
+fn run_read_only_is_offered_only_where_readonly_2_can_run() {
+    use wb_core::safety::query::{StatementClass, WriteKind};
+    assert!(!super::readonly_can_run(&StatementClass::Destructive(
+        "DROP TABLE"
+    )));
+    assert!(!super::readonly_can_run(&StatementClass::Write(
+        WriteKind::Data
+    )));
+    assert!(!super::readonly_can_run(&StatementClass::Write(
+        WriteKind::Ddl
+    )));
+    assert!(super::readonly_can_run(&StatementClass::Admin("SET")));
+    assert!(!super::readonly_can_run(&StatementClass::Admin("SYSTEM")));
+    assert!(!super::readonly_can_run(&StatementClass::Admin("GRANT")));
+    assert!(super::readonly_can_run(&StatementClass::Unknown));
+
+    let t = transport();
+    for (sql, offered) in [
+        ("DROP TABLE events_old", false),
+        ("TRUNCATE TABLE events", false),
+        ("INSERT INTO t VALUES (1)", false),
+        ("CREATE TABLE t (x UInt8) ENGINE = Memory", false),
+        ("SET max_threads = 1", true),
+        ("SYSTEM FLUSH LOGS", false),
+        ("GRANT SELECT ON db.t TO u", false),
+    ] {
+        let (mut rt, _) = setup(&t, sql);
+        run_all(&mut rt);
+        assert!(shown(&rt, "prodsafety/warning").is_some(), "{sql}");
+        assert!(shown(&rt, "prodsafety/warning/unlock").is_some(), "{sql}");
+        assert_eq!(
+            shown(&rt, "prodsafety/warning/run").is_some(),
+            offered,
+            "{sql}"
+        );
+    }
+    assert!(sent(&t).is_empty(), "nothing runs before an answer");
 }

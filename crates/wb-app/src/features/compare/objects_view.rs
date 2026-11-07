@@ -231,46 +231,60 @@ pub(super) fn objects(s: &AppState, vcx: &mut ViewCtx<'_>) -> El {
         if let Some(side) = ready {
             c = c.child(one_side(s, side, vcx));
         }
-        let msg = match failed.first() {
-            Some(f) => format!(
-                "The diff needs both sides: {} could not be read.",
-                target_name(
-                    s,
-                    match f {
-                        Side::Left => &r.pair.left,
-                        Side::Right => &r.pair.right,
-                    }
-                )
-            ),
-            None => match Side::BOTH
-                .into_iter()
-                .find(|x| r.sides[x.i()] == SideState::NeedsWake)
-            {
-                Some(w) => format!(
-                    "{} is idle: wake it to compare (the first query wakes it).",
-                    target_name(
-                        s,
-                        match w {
-                            Side::Left => &r.pair.left,
-                            Side::Right => &r.pair.right,
-                        }
-                    )
-                ),
-                None => "Reading both sides…".to_owned(),
-            },
+        let name_of = |x: Side| {
+            target_name(
+                s,
+                match x {
+                    Side::Left => &r.pair.left,
+                    Side::Right => &r.pair.right,
+                },
+            )
         };
-        return c.child(el().w(0.0).grow(1.0).h_full().child(shell::empty_state(
-            k,
-            "compare/diff-disabled",
-            if !failed.is_empty() {
-                "Diff unavailable"
-            } else if r.sides.contains(&SideState::NeedsWake) {
-                "Waiting to wake"
-            } else {
-                "Comparing"
-            },
-            shell::empty_detail(k, &msg),
-        )));
+        let asleep = Side::BOTH
+            .into_iter()
+            .find(|x| r.sides[x.i()] == SideState::NeedsWake);
+        // The one Wake button for an idle side (FU-10).
+        let wake = |w: Side| {
+            Button::new("Wake")
+                .variant(ButtonVariant::Outline)
+                .control_size(ControlSize::Small)
+                .on_press(move |s: &mut AppState| super::wake(s, w))
+                .build(k)
+                .key(format!("compare/side/{}/wake", w.id()))
+        };
+        let body = match (failed.first(), asleep) {
+            (Some(f), w) => {
+                let mut d = col().center().gap(12.0).child(shell::empty_detail(
+                    k,
+                    &format!(
+                        "The diff needs both sides: {} could not be read.",
+                        name_of(*f)
+                    ),
+                ));
+                if let Some(w) = w {
+                    d = d.child(wake(w));
+                }
+                shell::empty_state(k, "compare/diff-disabled", "Diff unavailable", d)
+            }
+            // One heading, one line, one Wake button.
+            (None, Some(w)) => shell::empty_state(
+                k,
+                "compare/diff-disabled",
+                &format!("{} is idle", name_of(w)),
+                col()
+                    .center()
+                    .gap(12.0)
+                    .child(shell::empty_detail(k, "Wake it to compare."))
+                    .child(wake(w)),
+            ),
+            (None, None) => shell::empty_state(
+                k,
+                "compare/diff-disabled",
+                "Comparing",
+                shell::empty_detail(k, "Reading both sides…"),
+            ),
+        };
+        return c.child(el().w(0.0).grow(1.0).h_full().child(body));
     }
     let raw = s.compare.raw;
     let kc = k.clone();
@@ -312,10 +326,11 @@ pub(super) fn objects(s: &AppState, vcx: &mut ViewCtx<'_>) -> El {
     })
     .build(k)
     .key("compare/raw");
-    // The wireframe's 40/60 split: the diff gets the wider share so DDL lines rarely wrap.
+    // The diff gets the wider share (about 2:3.6) so DDL lines rarely wrap: split mode wraps
+    // long lines, so width is what keeps tokens whole (FU-10).
     let right = col()
         .w(0.0)
-        .grow(3.0)
+        .grow(3.6)
         .h_full()
         .min_h(0.0)
         .gap(6.0)
@@ -327,11 +342,16 @@ pub(super) fn objects(s: &AppState, vcx: &mut ViewCtx<'_>) -> El {
                     text(if raw {
                         "Raw DDL as each server formats it"
                     } else {
-                        "Normalized DDL: expected differences are annotated, not counted"
+                        "Normalized: expected differences annotated, not counted"
                     })
                     .font(k.ty.small)
                     .color(k.c.text_faint)
                     .truncate()
+                    .help_when_truncated(if raw {
+                        "Raw DDL as each server formats it"
+                    } else {
+                        "Normalized DDL: expected differences are annotated, not counted as drift"
+                    })
                     .shrink()
                     .min_w(0.0),
                 )
@@ -339,12 +359,21 @@ pub(super) fn objects(s: &AppState, vcx: &mut ViewCtx<'_>) -> El {
                 .child(toggle),
         )
         .child(
-            el().w_full()
+            el().key("compare/diff-pane")
+                .w_full()
                 .grow(1.0)
                 .min_h(0.0)
                 .radius(k.radius.md)
                 .border(1.0, k.c.border_muted)
                 .clip_rounded(k.radius.md)
+                // Its width decides split or unified (`summary::fits_split`).
+                .on_layout_tx(|s: &mut AppState, r: [f32; 4], tx: &mut Tx| {
+                    if s.compare.diff_w.is_none_or(|w| (w - r[2]).abs() > 1.0) {
+                        s.compare.diff_w = Some(r[2]);
+                        s.compare.dirty = true;
+                        tx.wake_after(std::time::Duration::ZERO);
+                    }
+                })
                 .child(diff),
         );
     row()

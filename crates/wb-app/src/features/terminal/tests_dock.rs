@@ -563,7 +563,7 @@ fn tabs_show_activity_bell_and_exit_and_rename_by_double_click() {
         label(&rt, ids[1])
     );
     assert!(
-        label(&rt, ids[2]).contains("exited ✕ 1"),
+        label(&rt, ids[2]).contains("exited 1"),
         "{}",
         label(&rt, ids[2])
     );
