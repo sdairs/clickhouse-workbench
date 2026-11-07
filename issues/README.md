@@ -114,6 +114,7 @@ Small fixes from the post-wave snapshot reviews, built in the next wave like any
 | [FU-11](FU-11-wave7-data-views.md) | Consistency and bugs in the data views (fleet, table page, results, chart, explain, export) | wb-app | M | 023, 031, 032, 033, FU-08 | todo |
 | [FU-12](FU-12-wave7-services-and-leftovers.md) | Service views and FU-08 leftovers (Cloud, local, connections, history, scale bug) | wb-app | M | FU-08 | todo |
 | [FU-13](FU-13-cloud-auth-real-run.md) | Cloud auth in a real run: create the Cloud cwd, show spawn failures, always offer Sign in, notice outside logins | wb-app | S | 016, 017 | done |
+| [FU-14](FU-14-chctl-notice-masks-errors.md) | chctl's update notice masks real errors (strip it, schema pane error envelope) | wb-chctl, wb-app | S | 004, 024-c, 029 | todo |
 
 ## clickhousectl gaps
 
