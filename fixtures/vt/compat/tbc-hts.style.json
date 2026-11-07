@@ -1,0 +1,31 @@
+{
+  "cursor": {
+    "blinking": false,
+    "col": 12,
+    "row": 0,
+    "shape": "Block",
+    "visible": true
+  },
+  "default_bg": "#131312",
+  "default_fg": "#e5e5e4",
+  "display_offset": 0,
+  "events": [],
+  "history_len": 0,
+  "modes": {
+    "alt_screen": false,
+    "alternate_scroll": true,
+    "app_cursor": false,
+    "app_keypad": false,
+    "bracketed_paste": false,
+    "focus_events": false,
+    "kitty_flags": 0,
+    "mouse": "None",
+    "sgr_mouse": false
+  },
+  "runs": [],
+  "size": [
+    20,
+    6
+  ],
+  "wrapped_rows": []
+}

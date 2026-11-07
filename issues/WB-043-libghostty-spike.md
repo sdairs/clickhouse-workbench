@@ -37,10 +37,13 @@ settles it.
   example: libghostty-vt 0.1.0 needs Zig 0.17.x). Outputs: `libghostty-vt.a`, `.dylib`, headers
   `ghostty/vt.h` + `ghostty/vt/`, pkg-config files. SIMD (simdutf + Highway, on by default) matters for speed.
 - Rust: `libghostty-vt-sys` (raw FFI) and `libghostty-vt` (safe `Terminal`, `RenderState`, `KeyEncoder`,
-  `MouseEncoder`) from `github.com/Uzaaft/libghostty-rs`, third-party, pre-1.0. The `-sys` build needs Zig 0.17.x
-  on `PATH` (or `ZIG=`), and by default *downloads Ghostty source at a commit pinned in its `build.rs`*;
-  `GHOSTTY_SOURCE_DIR` and `GHOSTTY_ZIG_SYSTEM_DIR` make it offline. Static linking is the default.
-  Published `-sys` versions seen: 0.1.0, 0.1.1, 0.2.2 (rust-version 1.90).
+  `MouseEncoder`) from `github.com/Uzaaft/libghostty-rs`, third-party, pre-1.0. The `-sys` build needs the Zig
+  its pinned Ghostty commit asks for on `PATH` (or `ZIG=`), and by default *downloads Ghostty source at a commit
+  pinned in its `build.rs`*; `GHOSTTY_SOURCE_DIR` and `GHOSTTY_ZIG_SYSTEM_DIR` make it offline. Static linking
+  is the default. Published `-sys` versions seen: 0.1.0, 0.1.1, 0.2.2 (rust-version 1.90). Re-checked
+  2026-11-07: 0.2.2 pins Ghostty `a887df42` (Zig 0.15.2), which predates the `DESKTOP_NOTIFICATION`,
+  `SEMANTIC_PROMPT`, `RENDER_HOLD` and search APIs in the table below; only the unreleased libghostty-rs master
+  (pinning Ghostty `0b8b9984`, Zig 0.17.0, on the `vt-1.0.0` line) has them.
 
 ### Spike steps
 
@@ -137,3 +140,14 @@ WebAssembly; Linux/Windows builds; adding Zig to any CI.
   whether the static archive pulls in libc++ when linked from Rust).
 - Timeboxed at one agent-day: stop and report at the box. If the timebox ends before step 6, report what exists;
   an unfinished spike is a valid outcome.
+
+## Log
+
+
+- 2026-11-07 — merged the alacritty-only half; **Ghostty half dropped** (user decision: no time on libghostty;
+  alacritty_terminal is the backend per D-05). Landed: `wb-term/tests/support/suite.rs` (WB-041's fixture suite made
+  backend-generic), `fixtures/vt/compat/` (45 fixtures, `tests/compat.rs`, VERDICTS.md: alacritty vs xterm 37 ok,
+  1 gap, 7 wrong — DECSTR SGR reset, LNM, UK charset, DECDWL, DECXCPR, VT52, XTVERSION), `benches/compare.rs`
+  (alacritty 107–158 MB/s feed, 62.7 µs full snapshot, ~24 B/cell scrollback). No `ghostty` feature or dependency.
+  Builder findings for the record: published libghostty-vt 0.2.2 lags the APIs the issue mapped, and its types are
+  !Send while `VtBackend: Send`.
