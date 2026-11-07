@@ -1,0 +1,43 @@
+{
+  "server_version": "26.9.1.1312",
+  "case": "table-info-view",
+  "note": "A plain view's system.tables row.",
+  "request": {
+    "sql": "/* chwb:table */ SELECT name, engine, engine_full, uuid, is_temporary, total_rows, total_bytes, comment, partition_key, sorting_key, primary_key, sampling_key, metadata_modification_time, create_table_query, storage_policy FROM system.tables WHERE database = {db:String} AND name = {t:String}",
+    "params": {
+      "param_db": "analytics",
+      "param_t": "v_recent"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "Content-Type",
+        "text/plain; charset=UTF-8"
+      ],
+      [
+        "X-ClickHouse-Query-Id",
+        "00000000-0000-4000-8000-000000003307"
+      ],
+      [
+        "X-ClickHouse-Format",
+        "JSONCompactEachRowWithNamesAndTypes"
+      ],
+      [
+        "X-ClickHouse-Timezone",
+        "UTC"
+      ],
+      [
+        "X-ClickHouse-Exception-Tag",
+        "wbfixturetagabcd"
+      ]
+    ],
+    "chunks": [
+      {
+        "delay_ms": 0,
+        "body": "[\"name\", \"engine\", \"engine_full\", \"uuid\", \"is_temporary\", \"total_rows\", \"total_bytes\", \"comment\", \"partition_key\", \"sorting_key\", \"primary_key\", \"sampling_key\", \"metadata_modification_time\", \"create_table_query\", \"storage_policy\"]\n[\"String\", \"String\", \"String\", \"UUID\", \"UInt8\", \"Nullable(UInt64)\", \"Nullable(UInt64)\", \"String\", \"String\", \"String\", \"String\", \"String\", \"DateTime\", \"String\", \"String\"]\n[\"v_recent\", \"View\", \"\", \"e7832cd1-8b79-4358-bc5b-f077020ce58a\", 0, null, null, \"\", \"\", \"\", \"\", \"\", \"2026-11-07 00:05:56\", \"CREATE VIEW analytics.v_recent (`ts` DateTime, `user_id` UInt64, `kind` LowCardinality(String), `status` LowCardinality(String), `payload` String) AS SELECT * FROM analytics.events WHERE ts > (now() - toIntervalDay(1))\", \"\"]\n"
+      }
+    ]
+  }
+}

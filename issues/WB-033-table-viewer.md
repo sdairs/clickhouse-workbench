@@ -178,3 +178,12 @@ statistics beyond sizes, Postgres tables.
 - `OFFSET` paging is simple and correct; keyset paging on the sorting key would make deep pages fast and is a
   follow-up.
 - `min_time`/`max_time` are zero for tables not partitioned by a date; show `—` then.
+
+## Log
+
+
+- 2026-11-07 — merged. Landed: `features/table/` — the table page from WB-029's schema tree: Data (WB-026's grid,
+  filters, SAMPLE/FINAL when supported, page size and pager), Columns (keys after Type), Parts and DDL, read through
+  the query resolver with `/* chwb:<kind> */` tags on FakeClickHouse. Verifier round 1: the pager stays one
+  unbroken group and only whole groups wrap (checked at 1280 and 900 wide). Passed round 2. Seen in passing: a
+  wb-query decode proptest saved a failing seed once (`decode.proptest-regressions`, not committed) — FU-09.
