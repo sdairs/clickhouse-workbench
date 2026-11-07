@@ -1,0 +1,43 @@
+{
+  "server_version": "26.9.1.1312",
+  "case": "table-columns-events",
+  "note": "Columns with codecs, key flags, per-column sizes and marks.",
+  "request": {
+    "sql": "/* chwb:table */ SELECT name, type, position, default_kind, default_expression, comment, compression_codec, is_in_partition_key, is_in_sorting_key, is_in_primary_key, is_in_sampling_key, data_compressed_bytes, data_uncompressed_bytes, marks_bytes FROM system.columns WHERE database = {db:String} AND table = {t:String} ORDER BY position",
+    "params": {
+      "param_db": "analytics",
+      "param_t": "events"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "Content-Type",
+        "text/plain; charset=UTF-8"
+      ],
+      [
+        "X-ClickHouse-Query-Id",
+        "00000000-0000-4000-8000-000000003303"
+      ],
+      [
+        "X-ClickHouse-Format",
+        "JSONCompactEachRowWithNamesAndTypes"
+      ],
+      [
+        "X-ClickHouse-Timezone",
+        "UTC"
+      ],
+      [
+        "X-ClickHouse-Exception-Tag",
+        "wbfixturetagabcd"
+      ]
+    ],
+    "chunks": [
+      {
+        "delay_ms": 0,
+        "body": "[\"name\", \"type\", \"position\", \"default_kind\", \"default_expression\", \"comment\", \"compression_codec\", \"is_in_partition_key\", \"is_in_sorting_key\", \"is_in_primary_key\", \"is_in_sampling_key\", \"data_compressed_bytes\", \"data_uncompressed_bytes\", \"marks_bytes\"]\n[\"String\", \"String\", \"UInt64\", \"String\", \"String\", \"String\", \"String\", \"UInt8\", \"UInt8\", \"UInt8\", \"UInt8\", \"UInt64\", \"UInt64\", \"UInt64\"]\n[\"ts\", \"DateTime\", 1, \"\", \"\", \"\", \"\", 1, 1, 0, 0, 19488, 19200, 404]\n[\"user_id\", \"UInt64\", 2, \"\", \"\", \"\", \"\", 0, 1, 1, 1, 15591, 38400, 404]\n[\"kind\", \"LowCardinality(String)\", 3, \"\", \"\", \"\", \"\", 0, 1, 1, 0, 940, 5224, 800]\n[\"status\", \"LowCardinality(String)\", 4, \"\", \"\", \"\", \"\", 0, 0, 0, 0, 956, 5240, 800]\n[\"payload\", \"String\", 5, \"\", \"\", \"raw JSON\", \"CODEC(ZSTD(3))\", 0, 0, 0, 0, 9994, 85290, 808]\n"
+      }
+    ]
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "server_version": "26.9.1.1312",
+  "case": "table-merges-events",
+  "note": "Two merges running on events (rows hand-written in the captured shape).",
+  "request": {
+    "sql": "/* chwb:table */ SELECT result_part_name, elapsed, progress, num_parts, total_size_bytes_compressed FROM system.merges WHERE database = {db:String} AND table = {t:String}",
+    "params": {
+      "param_db": "analytics",
+      "param_t": "events"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "Content-Type",
+        "text/plain; charset=UTF-8"
+      ],
+      [
+        "X-ClickHouse-Query-Id",
+        "00000000-0000-4000-8000-00000000330a"
+      ],
+      [
+        "X-ClickHouse-Format",
+        "JSONCompactEachRowWithNamesAndTypes"
+      ],
+      [
+        "X-ClickHouse-Timezone",
+        "UTC"
+      ],
+      [
+        "X-ClickHouse-Exception-Tag",
+        "wbfixturetagabcd"
+      ]
+    ],
+    "chunks": [
+      {
+        "delay_ms": 0,
+        "body": "[\"result_part_name\", \"elapsed\", \"progress\", \"num_parts\", \"total_size_bytes_compressed\"]\n[\"String\", \"Float64\", \"Float64\", \"UInt64\", \"UInt64\"]\n[\"202610_1_4_1\", 3.2, 0.41, 4, 912345]\n[\"202611_5_8_1\", 1.1, 0.12, 4, 654321]\n"
+      }
+    ]
+  }
+}

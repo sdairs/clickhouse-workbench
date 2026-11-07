@@ -1,0 +1,43 @@
+{
+  "server_version": "26.9.1.1312",
+  "case": "table-parts-events",
+  "note": "Active parts of events.",
+  "request": {
+    "sql": "/* chwb:table */ SELECT partition, name, part_type, active, rows, bytes_on_disk, data_compressed_bytes, data_uncompressed_bytes, marks, level, modification_time, min_time, max_time, disk_name FROM system.parts WHERE database = {db:String} AND table = {t:String} AND active ORDER BY partition, min_block_number LIMIT 10001",
+    "params": {
+      "param_db": "analytics",
+      "param_t": "events"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "Content-Type",
+        "text/plain; charset=UTF-8"
+      ],
+      [
+        "X-ClickHouse-Query-Id",
+        "00000000-0000-4000-8000-000000003304"
+      ],
+      [
+        "X-ClickHouse-Format",
+        "JSONCompactEachRowWithNamesAndTypes"
+      ],
+      [
+        "X-ClickHouse-Timezone",
+        "UTC"
+      ],
+      [
+        "X-ClickHouse-Exception-Tag",
+        "wbfixturetagabcd"
+      ]
+    ],
+    "chunks": [
+      {
+        "delay_ms": 0,
+        "body": "[\"partition\", \"name\", \"part_type\", \"active\", \"rows\", \"bytes_on_disk\", \"data_compressed_bytes\", \"data_uncompressed_bytes\", \"marks\", \"level\", \"modification_time\", \"min_time\", \"max_time\", \"disk_name\"]\n[\"String\", \"String\", \"String\", \"UInt8\", \"UInt64\", \"UInt64\", \"UInt64\", \"UInt64\", \"UInt64\", \"UInt32\", \"DateTime\", \"DateTime\", \"DateTime\", \"String\"]\n[\"202610\", \"202610_1_1_0\", \"Wide\", 1, 1035, 16735, 9716, 32118, 2, 0, \"2026-11-07 00:05:56\", \"2026-10-01 00:00:00\", \"2026-10-31 23:46:02\", \"default\"]\n[\"202610\", \"202610_3_3_0\", \"Wide\", 1, 1035, 16699, 9648, 33228, 2, 0, \"2026-11-07 00:05:56\", \"2026-10-01 00:01:41\", \"2026-10-31 23:47:43\", \"default\"]\n[\"202610\", \"202610_5_5_0\", \"Wide\", 1, 1035, 16725, 9711, 33228, 2, 0, \"2026-11-07 00:05:56\", \"2026-10-01 00:03:22\", \"2026-10-31 23:49:24\", \"default\"]\n[\"202610\", \"202610_7_7_0\", \"Wide\", 1, 1035, 16778, 9726, 33228, 2, 0, \"2026-11-07 00:05:56\", \"2026-10-01 00:05:03\", \"2026-10-31 23:51:05\", \"default\"]\n[\"202611\", \"202611_2_2_0\", \"Wide\", 1, 165, 5826, 2042, 5388, 2, 0, \"2026-11-07 00:05:56\", \"2026-11-01 00:29:15\", \"2026-11-05 22:36:47\", \"default\"]\n[\"202611\", \"202611_4_4_0\", \"Wide\", 1, 165, 5828, 2042, 5388, 2, 0, \"2026-11-07 00:05:56\", \"2026-11-01 00:30:56\", \"2026-11-05 22:38:28\", \"default\"]\n[\"202611\", \"202611_6_6_0\", \"Wide\", 1, 165, 5837, 2043, 5388, 2, 0, \"2026-11-07 00:05:56\", \"2026-11-01 00:32:37\", \"2026-11-05 22:40:09\", \"default\"]\n[\"202611\", \"202611_8_8_0\", \"Wide\", 1, 165, 5869, 2041, 5388, 2, 0, \"2026-11-07 00:05:56\", \"2026-11-01 00:34:18\", \"2026-11-05 22:41:50\", \"default\"]\n"
+      }
+    ]
+  }
+}

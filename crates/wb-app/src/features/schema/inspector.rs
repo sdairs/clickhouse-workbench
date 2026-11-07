@@ -273,6 +273,7 @@ fn buttons(s: &AppState, node: &NodeId, vcx: &ViewCtx<'_>) -> El {
             .key("schema/inspector/insert"),
     );
     if let NodeId::Object(db, name) = node {
+        let (open_db, open_name) = (db.clone(), name.clone());
         let (db, name) = (db.clone(), name.clone());
         r = r.child(
             small(Button::new("Select top 100"))
@@ -285,8 +286,12 @@ fn buttons(s: &AppState, node: &NodeId, vcx: &ViewCtx<'_>) -> El {
         r = r.child(
             small(Button::new("Open table"))
                 .shortcut("⌘E")
-                .disabled(true)
-                .help("The table page arrives with WB-033")
+                .disabled(s.schema.current.is_none())
+                .on_press(move |s: &mut AppState| {
+                    if let Some(t) = s.schema.current.clone() {
+                        crate::features::table::open(s, t, &open_db, &open_name);
+                    }
+                })
                 .build(k)
                 .key("schema/inspector/open"),
         );

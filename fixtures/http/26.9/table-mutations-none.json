@@ -1,0 +1,43 @@
+{
+  "server_version": "26.9.1.1312",
+  "case": "table-mutations-none",
+  "note": "No pending mutations (captured).",
+  "request": {
+    "sql": "/* chwb:table */ SELECT mutation_id, command, create_time, parts_to_do, latest_fail_reason FROM system.mutations WHERE database = {db:String} AND table = {t:String} AND NOT is_done",
+    "params": {
+      "param_db": "analytics",
+      "param_t": "events"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "Content-Type",
+        "text/plain; charset=UTF-8"
+      ],
+      [
+        "X-ClickHouse-Query-Id",
+        "00000000-0000-4000-8000-00000000330d"
+      ],
+      [
+        "X-ClickHouse-Format",
+        "JSONCompactEachRowWithNamesAndTypes"
+      ],
+      [
+        "X-ClickHouse-Timezone",
+        "UTC"
+      ],
+      [
+        "X-ClickHouse-Exception-Tag",
+        "wbfixturetagabcd"
+      ]
+    ],
+    "chunks": [
+      {
+        "delay_ms": 0,
+        "body": "[\"mutation_id\", \"command\", \"create_time\", \"parts_to_do\", \"latest_fail_reason\"]\n[\"String\", \"String\", \"DateTime\", \"Int64\", \"String\"]\n"
+      }
+    ]
+  }
+}
