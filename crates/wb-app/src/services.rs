@@ -6,8 +6,9 @@
 //!   on an [`InlineDriver`] over the fake (`scenarios/empty.toml` when the variable is unset), so
 //!   every run sees the same tree; they never spawn real chctl.
 //! - A window starts in `App::on_ready`, after the first frame (D-11): a multi-thread Tokio
-//!   runtime (2 workers), then `locate` and a [`ChctlRunner`] (or the fake) behind a
-//!   [`TokioDriver`] that wakes the UI when a result lands.
+//!   runtime (2 workers), then the fake, or WB-050's search (`features::nochctl`), which calls
+//!   [`attach_runner`] with a [`ChctlRunner`] behind a [`TokioDriver`] that wakes the UI when a
+//!   result lands.
 //! - [`FEATURE`]'s `poll` steps the inventory and asks for a wake at the next due refresh.
 //!   `App::on_focus` and `AppHandle::is_visible` feed the scheduler's visibility.
 //!
@@ -19,13 +20,12 @@
 //! status `services/status`.
 
 use std::path::PathBuf;
-use std::sync::mpsc;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use rune::{App, AppHandle, Cx, El, LiveRegion, Tx, Waker, el};
 use wb_chctl::fake::{self, ScenarioError};
-use wb_chctl::{Chctl, ChctlRunner, CommandSink, FakeChctl, LocateError, Located, RunnerConfig};
+use wb_chctl::{Chctl, ChctlRunner, CommandSink, FakeChctl, Located, RunnerConfig};
 use wb_core::{Driver, InlineDriver, RefreshKind, ScopeHealth, Status, TokioDriver, Visibility};
 
 use crate::feature::{Feature, ViewCtx};
@@ -87,7 +87,6 @@ pub struct Services {
     pub chctl: Option<Arc<dyn Chctl>>,
     pub chctl_bin: Option<PathBuf>,
     runtime: Option<tokio::runtime::Runtime>,
-    locating: Option<mpsc::Receiver<Result<Located, LocateError>>>,
     unfocused: bool,
     started: bool,
     /// Why chctl isn't available (no binary, too old, no runtime). WB-004's update flow reads it.
@@ -237,13 +236,7 @@ fn start_window(s: &mut AppState, handle: AppHandle<AppState>) {
         s.services.driver = Some(tap.wrap(Box::new(inv)));
         s.services.fake = Some(f);
     } else {
-        let (tx, rx) = mpsc::channel();
-        rt.spawn(async move {
-            // Dropped only if the app is quitting.
-            let _ = tx.send(wb_chctl::locate(None, &[]).await);
-            wake();
-        });
-        s.services.locating = Some(rx);
+        crate::features::nochctl::start(s, rt.handle());
     }
     s.services.runtime = Some(rt);
     start_watching(s);
@@ -264,7 +257,7 @@ fn start_watching(s: &mut AppState) {
 
 /// The `FEATURE` poll: land `locate`, follow visibility, tick, schedule the next wake.
 pub fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
-    let mut changed = land_locate(s);
+    let mut changed = false;
     let v = s.services.visibility();
     if s.inventory.scheduler.visibility() != v {
         s.inventory.scheduler.set_visibility(v, now);
@@ -279,32 +272,21 @@ pub fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-fn land_locate(s: &mut AppState) -> bool {
-    let Some(rx) = &s.services.locating else {
-        return false;
+/// Puts the app on `located` (WB-050's search found a usable chctl): the runner with `cfg`, and
+/// the inventory and job drivers on it. No-op before the worker runtime exists.
+pub(crate) fn attach_runner(s: &mut AppState, located: Located, cfg: RunnerConfig) {
+    let Some(rt) = s.services.runtime_handle() else {
+        return;
     };
-    let Ok(found) = rx.try_recv() else {
-        return false;
-    };
-    s.services.locating = None;
-    let sink = sink(s);
-    match (found, &s.services.runtime) {
-        (Ok(located), Some(rt)) => {
-            s.services.chctl_bin = Some(located.bin.clone());
-            let runner: Arc<dyn Chctl> =
-                Arc::new(ChctlRunner::new(located, RunnerConfig::default(), sink));
-            s.services.chctl = Some(runner.clone());
-            let wake = wake(&s.services);
-            let tap = s.projects.tap.clone();
-            let jobs = TokioDriver::new(rt.handle().clone(), runner.clone(), wake.clone());
-            s.services.jobs_driver = Some(tap.wrap(Box::new(jobs)));
-            let inv = TokioDriver::new(rt.handle().clone(), runner, wake);
-            s.services.driver = Some(tap.wrap(Box::new(inv)));
-        }
-        (Err(e), _) => s.services.error = Some(e.to_string()),
-        (Ok(_), None) => {}
-    }
-    true
+    s.services.chctl_bin = Some(located.bin.clone());
+    let runner: Arc<dyn Chctl> = Arc::new(ChctlRunner::new(located, cfg, sink(s)));
+    s.services.chctl = Some(runner.clone());
+    let wake = wake(&s.services);
+    let tap = s.projects.tap.clone();
+    let jobs = TokioDriver::new(rt.clone(), runner.clone(), wake.clone());
+    s.services.jobs_driver = Some(tap.wrap(Box::new(jobs)));
+    let inv = TokioDriver::new(rt, runner, wake);
+    s.services.driver = Some(tap.wrap(Box::new(inv)));
 }
 
 /// The screen-reader summary of the inventory, e.g. "Inventory: 6 targets, 3 running · Cloud:

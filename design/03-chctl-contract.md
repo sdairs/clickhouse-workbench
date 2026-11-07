@@ -84,8 +84,8 @@ Commands run with `--json` where they accept it (the exception is `cloud service
 
 | App action | Command | Issue |
 | --- | --- | --- |
-| Version gate | `clickhousectl --version` | WB-004 |
-| Update chctl | `clickhousectl update --json` (streamed; `{current_version, latest_version, action}`, action ∈ up_to_date, update_available, updated) · `update --check --json` to look without installing | WB-004 |
+| Version gate | `clickhousectl --version` (with the resolved login-shell PATH, WB-050) | WB-004, WB-050 |
+| Update chctl | `clickhousectl update --json` (streamed; `{current_version, latest_version, action}`, action ∈ up_to_date, update_available, updated) · `update --check --json` to look without installing | WB-004, WB-050 |
 | Agent skills | `clickhousectl skills --agent <claude\|codex\|opencode\|…> --json`. Without `--global` and a TTY it installs into the cwd's project, and the universal `.agents/skills` target always too. No ClickCode value (`--agent agents` = universal only) | WB-045 |
 
 ## Rules the app follows

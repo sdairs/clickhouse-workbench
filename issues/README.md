@@ -91,7 +91,7 @@ those land, so they are not hard dependencies.
 | --- | --- | --- | --- | --- | --- |
 | [WB-048](WB-048-secrets.md) | Secrets in the OS keychain; redaction by value | wb-core | S | 006 | done |
 | [WB-049](WB-049-prod-safety.md) | Prod safety: `readonly=2`, unlock per tab, write detection | wb-core, wb-query, wb-app | M | 022, 025 | done |
-| [WB-050](WB-050-packaging.md) | macOS app bundle and locating chctl | wb-app | S | 003, 004, 007 | todo |
+| [WB-050](WB-050-packaging.md) | macOS app bundle and locating chctl | wb-app | S | 003, 004, 007 | done |
 | [WB-051](WB-051-headless-e2e.md) | Headless scenes and scripted end-to-end walkthroughs | wb-app | M | all M1–M4 | todo |
 | [WB-052](WB-052-performance-budget.md) | Performance budget: idle, polling, large results, startup, terminal | wb-app | M | 006, 024-b, 026, 041-B, 042 | todo |
 

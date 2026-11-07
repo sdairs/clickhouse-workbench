@@ -4,6 +4,7 @@
 //! per scene, sorted after `empty`. A scene is a plain `fn(&mut AppState)` applied to the initial
 //! state before setup; it cannot await, so prime chctl data synchronously (WB-005).
 
+pub mod app_icon;
 pub mod jobs;
 pub mod palette;
 pub mod shell;
@@ -21,6 +22,7 @@ pub static SCENES: &[Scene] = &[
     ("agents-missing-binary", crate::features::agents::scenes::missing_binary),
     ("agents-sidebar-states", crate::features::agents::scenes::sidebar_states),
     ("agents-skills-offer", crate::features::agents::scenes::skills_offer),
+    ("app-icon", app_icon::scene),
     ("bridge-action-toast", crate::features::bridge::scenes::action_toast),
     ("bridge-diff", crate::features::bridge::scenes::diff),
     ("bridge-settings-conflict", crate::features::bridge::scenes::conflict),
@@ -201,6 +203,11 @@ pub static SCENES: &[Scene] = &[
     ("local-start-port-in-use", crate::features::local_lifecycle::scenes::port_in_use),
     ("local-start-running-job", crate::features::local_lifecycle::scenes::running_job),
     ("local-stop-all-partial", crate::features::local_lifecycle::scenes::stop_all_partial),
+    ("nochctl-broken", crate::features::nochctl::scenes::broken),
+    ("nochctl-missing", crate::features::nochctl::scenes::missing),
+    ("nochctl-too-old", crate::features::nochctl::scenes::too_old),
+    ("nochctl-update-failed", crate::features::nochctl::scenes::update_failed),
+    ("nochctl-updating", crate::features::nochctl::scenes::updating),
     ("palette-actions", palette::actions),
     ("palette-no-results", palette::no_results),
     ("palette-open-empty", palette::open_empty),

@@ -10,6 +10,12 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     if crate::scenes::theme_gallery::shown() {
         return rune_kit::root(crate::scenes::theme_gallery::view(), Vec::new());
     }
+    if crate::scenes::app_icon::shown() {
+        return crate::scenes::app_icon::view();
+    }
+    if let Some(page) = crate::features::nochctl::page(s, cx) {
+        return page;
+    }
     crate::shell::view(s, cx)
 }
 
