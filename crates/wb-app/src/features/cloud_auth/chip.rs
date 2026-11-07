@@ -50,13 +50,62 @@ pub(super) fn refresh(s: &mut AppState, tx: &mut Tx) {
     tx.wake_after(Duration::ZERO);
 }
 
+/// FU-20: "Retry now" on the rate-limited note: ends the Cloud budget's pause.
+fn retry_now(s: &mut AppState, tx: &mut Tx) {
+    s.services.budget.retry_now();
+    tx.wake_after(Duration::ZERO);
+}
+
+/// FU-20: the popover's note while the Cloud request budget is paused by a 429, `?`-style and
+/// faint (not a failure: queued calls resume on their own), with Retry now.
+fn rate_limited_note(t: &theme::WbTokens, k: &Kit, secs: u64) -> El {
+    col()
+        .key("cloud_auth/popover/rate-limited")
+        .gap(6.0)
+        .child(
+            row()
+                .gap(6.0)
+                .center_y()
+                .child(theme::status_dot(t, StatusHue::Unknown, false))
+                .child(
+                    text(rate_limited_text(secs))
+                        .key("cloud_auth/popover/rate-limited/text")
+                        .font(k.ty.ui)
+                        .color(k.c.text_muted)
+                        .wrap(),
+                ),
+        )
+        .child(
+            row().gap(6.0).flex_wrap().child(
+                Button::new("Retry now")
+                    .variant(ButtonVariant::Neutral)
+                    .control_size(ControlSize::Small)
+                    .on_press_tx(retry_now)
+                    .build(k)
+                    .key("cloud_auth/popover/retry-now"),
+            ),
+        )
+}
+
+/// "Cloud API rate-limited · retrying in 40 s".
+pub fn rate_limited_text(secs: u64) -> String {
+    format!("Cloud API rate-limited · retrying in {secs} s")
+}
+
 /// The trailing toolbar item: `Cloud · read-only` and the rest, with the popover.
 pub fn chip(s: &AppState, vcx: &mut ViewCtx<'_>) -> Option<El> {
     let k = vcx.th.kit;
     let ca = &s.cloud_auth;
-    let label = format!("Cloud · {}", chip_label(&ca.check));
+    let paused = s.services.budget_retry_in();
+    let label = match paused {
+        Some(_) => "Cloud · rate-limited".to_owned(),
+        None => format!("Cloud · {}", chip_label(&ca.check)),
+    };
     // One chip for every state: the 02-ux status dot carries it, the label says it.
-    let (hue, pulsing) = chip_status(&ca.check);
+    let (hue, pulsing) = match paused {
+        Some(_) => (StatusHue::Unknown, false),
+        None => chip_status(&ca.check),
+    };
     let t = vcx.th.t;
     let shown = label.clone();
     let button = Button::new(label.clone())
@@ -80,7 +129,7 @@ pub fn chip(s: &AppState, vcx: &mut ViewCtx<'_>) -> Option<El> {
         .trigger(button)
         .on_close(close);
     if ca.popover_open {
-        p = p.child(popover_body(s, k));
+        p = p.child(popover_body(s, k, t));
     }
     Some(p.build(k, vcx.layer))
 }
@@ -174,10 +223,13 @@ fn identity(k: &Kit, w: &Whoami) -> El {
     }
 }
 
-fn popover_body(s: &AppState, k: &Kit) -> El {
+fn popover_body(s: &AppState, k: &Kit, t: &theme::WbTokens) -> El {
     let ca = &s.cloud_auth;
     let c = &k.c;
     let mut body = col().key("cloud_auth/popover").w(296.0).gap(12.0);
+    if let Some(secs) = s.services.budget_retry_in() {
+        body = body.child(rate_limited_note(t, k, secs));
+    }
     match &ca.check {
         Check::Unchecked => body = body.child(line(k, "Checking credentials…")),
         Check::Failed(f) => {

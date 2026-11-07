@@ -12,6 +12,13 @@
 //! - [`FEATURE`]'s `poll` steps the inventory and asks for a wake at the next due refresh.
 //!   `App::on_focus` and `AppHandle::is_visible` feed the scheduler's visibility.
 //!
+//! - FU-20: every Cloud-capable `Chctl` the app builds goes through [`Services::budget`] (D-18),
+//!   the one Cloud spawn path: [`Services::chctl`] and the job driver run person-initiated reads
+//!   ([`Lane::Person`]), the inventory driver background reads ([`Lane::Background`]), and the
+//!   runner refuses Cloud invocations without a token (`RunnerConfig::require_budget`).
+//!   Headless runs answer inline from fixtures and spawn nothing, so they skip it.
+//!   [`Services::budget_state`] is the one rate-limited state the chip and the sidebar show.
+//!
 //! The app watches `CloudOrgs` (then each org's services) and every open project (WB-011's
 //! `features::projects`, which owns the active project: never the process cwd); `LocalGlobal`
 //! only while the sidebar's "Local · all projects" is open (WB-012's `features::local_servers`). Both
@@ -27,6 +34,7 @@ use rune::{App, AppHandle, Cx, El, LiveRegion, Tx, Waker, el};
 use wb_chctl::fake::{self, ScenarioError};
 use wb_chctl::record::Clock;
 use wb_chctl::{Chctl, ChctlRunner, CommandSink, FakeChctl, Located, RunnerConfig};
+use wb_core::budget::{BudgetConfig, BudgetState, Budgeted, Lane, SharedBudget};
 use wb_core::{Driver, InlineDriver, RefreshKind, ScopeHealth, Status, TokioDriver, Visibility};
 
 use crate::feature::{Feature, ViewCtx};
@@ -101,6 +109,10 @@ pub struct Services {
     started: bool,
     /// Why chctl isn't available (no binary, too old, no runtime). WB-004's update flow reads it.
     pub error: Option<String>,
+    /// The Cloud request budget every Cloud invocation takes a token from (FU-20, D-18).
+    pub budget: Arc<SharedBudget>,
+    /// The "retrying in N s" the last frame showed, so `poll` redraws once a second while paused.
+    shown_pause: Option<u64>,
 }
 
 impl Services {
@@ -136,6 +148,22 @@ impl Services {
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn set_runtime(&mut self, rt: tokio::runtime::Runtime) {
         self.runtime = Some(rt);
+    }
+
+    /// The Cloud request budget's state: the chip's popover and the sidebar's Cloud header show
+    /// "Cloud API rate-limited · retrying in N s" while it is paused.
+    pub fn budget_state(&self) -> BudgetState {
+        self.budget.state()
+    }
+
+    /// Whole seconds until a rate-limit pause ends; `None` when Cloud calls are flowing.
+    pub fn budget_retry_in(&self) -> Option<u64> {
+        self.budget_state().retry_in_secs(self.budget.now())
+    }
+
+    /// `inner` behind the budget, reads in `lane` unless marked otherwise.
+    pub fn budgeted(&self, inner: Arc<dyn Chctl>, lane: Lane) -> Arc<dyn Chctl> {
+        Arc::new(Budgeted::new(inner, self.budget.clone(), lane))
     }
 
     fn visibility(&self) -> Visibility {
@@ -237,23 +265,34 @@ fn start_window(s: &mut AppState, handle: AppHandle<AppState>) {
             return;
         }
     };
-    let wake = wake(&s.services);
+    s.services
+        .budget
+        .set_config(BudgetConfig::from_settings(&s.store.settings.extra));
     if let Some(f) = take_preloaded(s) {
         crate::features::projects::use_fake_fs(s);
         let f = Arc::new(f);
-        let chctl: Arc<dyn Chctl> = f.clone();
-        let tap = s.projects.tap.clone();
-        let jobs = TokioDriver::new(rt.handle().clone(), chctl.clone(), wake.clone());
-        s.services.jobs_driver = Some(tap.wrap(Box::new(jobs)));
-        s.services.chctl = Some(chctl.clone());
-        let inv = TokioDriver::new(rt.handle().clone(), chctl, wake);
-        s.services.driver = Some(tap.wrap(Box::new(inv)));
+        attach_chctl(s, rt.handle().clone(), f.clone());
         s.services.fake = Some(f);
     } else {
         crate::features::nochctl::start(s, rt.handle());
     }
     s.services.runtime = Some(rt);
     start_watching(s);
+}
+
+/// Puts the window on `chctl` behind the budget: [`Services::chctl`] and the job driver for
+/// person-initiated calls, the inventory driver for background refreshes.
+pub(crate) fn attach_chctl(s: &mut AppState, rt: tokio::runtime::Handle, chctl: Arc<dyn Chctl>) {
+    let sv = &s.services;
+    let person = sv.budgeted(chctl.clone(), Lane::Person);
+    let background = sv.budgeted(chctl, Lane::Background);
+    let wake = wake(sv);
+    let tap = s.projects.tap.clone();
+    let jobs = TokioDriver::new(rt.clone(), person.clone(), wake.clone());
+    s.services.jobs_driver = Some(tap.wrap(Box::new(jobs)));
+    s.services.chctl = Some(person);
+    let inv = TokioDriver::new(rt, background, wake);
+    s.services.driver = Some(tap.wrap(Box::new(inv)));
 }
 
 pub(crate) fn wake(sv: &Services) -> Waker {
@@ -271,7 +310,7 @@ fn start_watching(s: &mut AppState) {
 
 /// The `FEATURE` poll: land `locate`, follow visibility, tick, schedule the next wake.
 pub fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
-    let mut changed = false;
+    let mut changed = budget_poll(s, tx);
     let v = s.services.visibility();
     if s.inventory.scheduler.visibility() != v {
         s.inventory.scheduler.set_visibility(v, now);
@@ -286,21 +325,76 @@ pub fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-/// Puts the app on `located` (WB-050's search found a usable chctl): the runner with `cfg`, and
-/// the inventory and job drivers on it. No-op before the worker runtime exists.
-pub(crate) fn attach_runner(s: &mut AppState, located: Located, cfg: RunnerConfig) {
+/// While the budget is paused, redraws once a second for the countdown (and once when it ends).
+fn budget_poll(s: &mut AppState, tx: &mut Tx) -> bool {
+    let shown = s.services.budget_retry_in();
+    if shown.is_some() {
+        tx.wake_after(Duration::from_secs(1));
+    }
+    if shown == s.services.shown_pause {
+        return false;
+    }
+    s.services.shown_pause = shown;
+    true
+}
+
+/// Puts the app on `located` (WB-050's search found a usable chctl): the runner with `cfg`
+/// (made to refuse unbudgeted Cloud calls), and the inventory and job drivers on it, all behind
+/// the budget. No-op before the worker runtime exists.
+pub(crate) fn attach_runner(s: &mut AppState, located: Located, mut cfg: RunnerConfig) {
     let Some(rt) = s.services.runtime_handle() else {
         return;
     };
     s.services.chctl_bin = Some(located.bin.clone());
+    cfg.require_budget = true;
     let runner: Arc<dyn Chctl> = Arc::new(ChctlRunner::new(located, cfg, sink(s)));
-    s.services.chctl = Some(runner.clone());
-    let wake = wake(&s.services);
-    let tap = s.projects.tap.clone();
-    let jobs = TokioDriver::new(rt.clone(), runner.clone(), wake.clone());
-    s.services.jobs_driver = Some(tap.wrap(Box::new(jobs)));
-    let inv = TokioDriver::new(rt, runner, wake);
-    s.services.driver = Some(tap.wrap(Box::new(inv)));
+    attach_chctl(s, rt, runner);
+}
+
+/// The API-key login's PTY (`cloud auth login --interactive`, WB-016) behind the budget: it is
+/// spawned from a handler and cannot wait, so it takes a token now or refuses with the pause.
+pub(crate) struct BudgetedSpawner<S> {
+    inner: S,
+    budget: Arc<SharedBudget>,
+}
+
+/// `inner` behind the app's budget.
+pub(crate) fn budgeted_spawner<S>(s: &AppState, inner: S) -> BudgetedSpawner<S> {
+    BudgetedSpawner {
+        inner,
+        budget: s.services.budget.clone(),
+    }
+}
+
+impl<S: crate::features::cloud_auth::api_key::PtySpawner>
+    crate::features::cloud_auth::api_key::PtySpawner for BudgetedSpawner<S>
+{
+    fn spawn(
+        &self,
+        spec: wb_term::SpawnSpec,
+        out: Arc<dyn wb_term::OutputSink>,
+    ) -> std::io::Result<Box<dyn crate::features::cloud_auth::api_key::PtyHandle>> {
+        match self.budget.try_take(Lane::Mutating) {
+            Ok(_) => self.inner.spawn(spec, out),
+            Err(state) => {
+                let wait = state
+                    .retry_in_secs(self.budget.now())
+                    .map_or_else(|| "in a moment".to_owned(), |n| format!("in {n} s"));
+                Err(std::io::Error::other(format!(
+                    "ClickHouse Cloud API rate-limited: try again {wait}"
+                )))
+            }
+        }
+    }
+}
+
+/// `cloud-rate-limited`: OAuth signed in, a 429 paused the budget for 40 s, the chip's popover
+/// open on "Cloud API rate-limited · retrying in 40 s" with Retry now.
+pub fn scene_rate_limited(s: &mut AppState) {
+    crate::features::cloud_auth::scenes::popover(s);
+    let clock = wb_core::budget::ManualClock::new(0.0);
+    s.services.budget = Arc::new(SharedBudget::with_clock(BudgetConfig::default(), clock));
+    s.services.budget.pause_for(40.0);
 }
 
 /// The screen-reader summary of the inventory, e.g. "Inventory: 6 targets, 3 running · Cloud:
@@ -346,3 +440,7 @@ fn status(s: &AppState) -> El {
 #[cfg(test)]
 #[path = "services_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "services_budget_tests.rs"]
+mod budget_tests;

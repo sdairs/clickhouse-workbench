@@ -743,3 +743,43 @@ async fn real_chctl_local_clickhouse_list() {
     }
     eprintln!("ran {} with {}", r.version(), r.bin().display());
 }
+
+// ---- the Cloud request budget (FU-20) --------------------------------------------------------
+
+#[tokio::test]
+async fn a_runner_that_requires_the_budget_never_spawns_an_unbudgeted_cloud_call() {
+    let dir = tempfile::tempdir().unwrap();
+    let dump = dir.path().join("args");
+    let (r, sink) = runner_with(RunnerConfig {
+        require_budget: true,
+        ..RunnerConfig::default()
+    });
+    let cloud = || {
+        Invocation::new(["cloud", "org", "list", "--json"])
+            .env("STUB_ARGS_DUMP", &dump.to_string_lossy())
+            .env("STUB_STDOUT", "[]")
+    };
+    match r.run(cloud()).await {
+        Err(ChctlError::Spawn(e)) => assert_eq!(e.to_string(), wb_chctl::runner::UNBUDGETED),
+        other => panic!("{other:?}"),
+    }
+    assert!(r.stream_lines(cloud()).await.is_err());
+    assert!(!dump.exists(), "an unbudgeted Cloud call was spawned");
+    assert!(
+        sink.latest()
+            .iter()
+            .all(|rec| rec.outcome == Outcome::SpawnFailed)
+    );
+
+    // Local commands are not budgeted; a ticket lets the Cloud call through, with its wait.
+    let local = Invocation::new(["local", "list"]).env("STUB_STDOUT", "{}");
+    assert!(r.run(local).await.is_ok());
+    let ticket = wb_chctl::BudgetTicket {
+        id: 1,
+        granted_at: 0.0,
+        queued_ms: 250,
+    };
+    let out = r.run(cloud().with_ticket(ticket)).await.unwrap();
+    assert!(dump.exists());
+    assert_eq!(out.record.queued_ms, Some(250));
+}

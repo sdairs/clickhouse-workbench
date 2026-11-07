@@ -14,6 +14,9 @@ use crate::feature::{Inspector, Selection, ViewCtx};
 use crate::shell;
 use crate::state::AppState;
 
+/// The inspector shows a record's budget wait only past this.
+pub const QUEUED_SHOWN_MS: u64 = 100;
+
 pub fn inspector(s: &AppState, sel: &Selection, vcx: &mut ViewCtx<'_>) -> Option<Inspector> {
     let Selection::Item { feature, .. } = sel else {
         return None;
@@ -103,6 +106,16 @@ fn body(s: &AppState, r: &CommandRecord, vcx: &ViewCtx<'_>) -> El {
     out = out
         .child(field("Started", mono(command_log::utc_iso(r.started_at))))
         .child(field("Duration", value(took)));
+    // FU-20: time waiting for the Cloud request budget (a token or a rate-limit pause).
+    if let Some(q) = r.queued_ms.filter(|q| *q > QUEUED_SHOWN_MS) {
+        out = out.child(
+            field(
+                "Queued for the Cloud budget",
+                value(command_log::duration(q)),
+            )
+            .key("commandlog/inspector/queued"),
+        );
+    }
     if let Some(t) = &r.target {
         out = out.child(field("Target", mono(t.clone())));
     }

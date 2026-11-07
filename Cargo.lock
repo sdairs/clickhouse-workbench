@@ -4770,8 +4770,10 @@ name = "wb-core"
 version = "0.0.1"
 dependencies = [
  "apple-native-keyring-store",
+ "async-trait",
  "blake3",
  "keyring-core",
+ "semver",
  "serde",
  "serde_json",
  "sha2",

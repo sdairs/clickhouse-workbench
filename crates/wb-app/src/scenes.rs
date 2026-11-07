@@ -92,6 +92,7 @@ pub static SCENES: &[Scene] = &[
     ("cloud-pg-restart-done", crate::features::cloud_postgres::scenes::restart_done),
     ("cloud-pg-rows", crate::features::cloud_postgres::scenes::rows),
     ("cloud-pg-stale", crate::features::cloud_postgres::scenes::stale),
+    ("cloud-rate-limited", crate::services::scene_rate_limited),
     ("cloud-reset-password", crate::features::cloud_lifecycle::scenes::reset_password),
     ("cloud-scale-dialog", crate::features::cloud_lifecycle::scenes::scale_dialog),
     ("cloud-service-awaking", crate::features::cloud_services::scenes::awaking),

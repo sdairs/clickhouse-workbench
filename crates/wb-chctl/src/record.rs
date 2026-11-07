@@ -31,6 +31,10 @@ pub struct CommandRecord {
     pub actor: String,
     pub label: Option<String>,
     pub target: Option<String>,
+    /// Time waiting for a Cloud budget token or a rate-limit pause (FU-20); `None` for local
+    /// commands and records from before the budget.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queued_ms: Option<u64>,
 }
 
 /// Where an invocation is. `Failed.exit` is the exit code, `-1` when killed by a signal.
@@ -68,6 +72,7 @@ impl CommandRecord {
             actor: actor.to_owned(),
             label: inv.label.clone(),
             target: inv.target.clone(),
+            queued_ms: inv.budget.map(|t| t.queued_ms),
         }
     }
 }

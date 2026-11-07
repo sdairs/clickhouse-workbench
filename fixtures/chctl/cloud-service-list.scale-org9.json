@@ -1,0 +1,690 @@
+[
+  {
+    "id": "00000000-0000-4000-8b09-000000000001",
+    "name": "svc-9-01",
+    "provider": "aws",
+    "region": "us-east-1",
+    "state": "running",
+    "clickhouseVersion": "25.10.1.6",
+    "endpoints": [
+      {
+        "protocol": "nativesecure",
+        "host": "svc-9-01.scale.example",
+        "port": 9440,
+        "username": "default"
+      },
+      {
+        "protocol": "https",
+        "host": "svc-9-01.scale.example",
+        "port": 8443,
+        "username": "default"
+      }
+    ],
+    "minReplicaMemoryGb": 8,
+    "maxReplicaMemoryGb": 16,
+    "replicaMemoryGb": 8,
+    "numReplicas": 3,
+    "minReplicas": 3,
+    "maxReplicas": 3,
+    "idleScaling": true,
+    "idleTimeoutMinutes": 15,
+    "ipAccessList": [
+      {
+        "source": "0.0.0.0/0",
+        "description": "Anywhere"
+      }
+    ],
+    "createdAt": "2026-01-01T00:00:00Z",
+    "isPrimary": true,
+    "isReadonly": false,
+    "releaseChannel": "default",
+    "dataWarehouseId": "00000000-0000-4000-8b09-000000000001",
+    "privateEndpointIds": [],
+    "tags": []
+  },
+  {
+    "id": "00000000-0000-4000-8b09-000000000002",
+    "name": "svc-9-02",
+    "provider": "aws",
+    "region": "us-east-1",
+    "state": "running",
+    "clickhouseVersion": "25.10.1.6",
+    "endpoints": [
+      {
+        "protocol": "nativesecure",
+        "host": "svc-9-02.scale.example",
+        "port": 9440,
+        "username": "default"
+      },
+      {
+        "protocol": "https",
+        "host": "svc-9-02.scale.example",
+        "port": 8443,
+        "username": "default"
+      }
+    ],
+    "minReplicaMemoryGb": 8,
+    "maxReplicaMemoryGb": 16,
+    "replicaMemoryGb": 8,
+    "numReplicas": 3,
+    "minReplicas": 3,
+    "maxReplicas": 3,
+    "idleScaling": true,
+    "idleTimeoutMinutes": 15,
+    "ipAccessList": [
+      {
+        "source": "0.0.0.0/0",
+        "description": "Anywhere"
+      }
+    ],
+    "createdAt": "2026-01-01T00:00:00Z",
+    "isPrimary": true,
+    "isReadonly": false,
+    "releaseChannel": "default",
+    "dataWarehouseId": "00000000-0000-4000-8b09-000000000002",
+    "privateEndpointIds": [],
+    "tags": []
+  },
+  {
+    "id": "00000000-0000-4000-8b09-000000000003",
+    "name": "svc-9-03",
+    "provider": "aws",
+    "region": "us-east-1",
+    "state": "running",
+    "clickhouseVersion": "25.10.1.6",
+    "endpoints": [
+      {
+        "protocol": "nativesecure",
+        "host": "svc-9-03.scale.example",
+        "port": 9440,
+        "username": "default"
+      },
+      {
+        "protocol": "https",
+        "host": "svc-9-03.scale.example",
+        "port": 8443,
+        "username": "default"
+      }
+    ],
+    "minReplicaMemoryGb": 8,
+    "maxReplicaMemoryGb": 16,
+    "replicaMemoryGb": 8,
+    "numReplicas": 3,
+    "minReplicas": 3,
+    "maxReplicas": 3,
+    "idleScaling": true,
+    "idleTimeoutMinutes": 15,
+    "ipAccessList": [
+      {
+        "source": "0.0.0.0/0",
+        "description": "Anywhere"
+      }
+    ],
+    "createdAt": "2026-01-01T00:00:00Z",
+    "isPrimary": true,
+    "isReadonly": false,
+    "releaseChannel": "default",
+    "dataWarehouseId": "00000000-0000-4000-8b09-000000000003",
+    "privateEndpointIds": [],
+    "tags": []
+  },
+  {
+    "id": "00000000-0000-4000-8b09-000000000004",
+    "name": "svc-9-04",
+    "provider": "aws",
+    "region": "us-east-1",
+    "state": "running",
+    "clickhouseVersion": "25.10.1.6",
+    "endpoints": [
+      {
+        "protocol": "nativesecure",
+        "host": "svc-9-04.scale.example",
+        "port": 9440,
+        "username": "default"
+      },
+      {
+        "protocol": "https",
+        "host": "svc-9-04.scale.example",
+        "port": 8443,
+        "username": "default"
+      }
+    ],
+    "minReplicaMemoryGb": 8,
+    "maxReplicaMemoryGb": 16,
+    "replicaMemoryGb": 8,
+    "numReplicas": 3,
+    "minReplicas": 3,
+    "maxReplicas": 3,
+    "idleScaling": true,
+    "idleTimeoutMinutes": 15,
+    "ipAccessList": [
+      {
+        "source": "0.0.0.0/0",
+        "description": "Anywhere"
+      }
+    ],
+    "createdAt": "2026-01-01T00:00:00Z",
+    "isPrimary": true,
+    "isReadonly": false,
+    "releaseChannel": "default",
+    "dataWarehouseId": "00000000-0000-4000-8b09-000000000004",
+    "privateEndpointIds": [],
+    "tags": []
+  },
+  {
+    "id": "00000000-0000-4000-8b09-000000000005",
+    "name": "svc-9-05",
+    "provider": "aws",
+    "region": "us-east-1",
+    "state": "idle",
+    "clickhouseVersion": "25.10.1.6",
+    "endpoints": [
+      {
+        "protocol": "nativesecure",
+        "host": "svc-9-05.scale.example",
+        "port": 9440,
+        "username": "default"
+      },
+      {
+        "protocol": "https",
+        "host": "svc-9-05.scale.example",
+        "port": 8443,
+        "username": "default"
+      }
+    ],
+    "minReplicaMemoryGb": 8,
+    "maxReplicaMemoryGb": 16,
+    "replicaMemoryGb": 8,
+    "numReplicas": 3,
+    "minReplicas": 3,
+    "maxReplicas": 3,
+    "idleScaling": true,
+    "idleTimeoutMinutes": 15,
+    "ipAccessList": [
+      {
+        "source": "0.0.0.0/0",
+        "description": "Anywhere"
+      }
+    ],
+    "createdAt": "2026-01-01T00:00:00Z",
+    "isPrimary": true,
+    "isReadonly": false,
+    "releaseChannel": "default",
+    "dataWarehouseId": "00000000-0000-4000-8b09-000000000005",
+    "privateEndpointIds": [],
+    "tags": []
+  },
+  {
+    "id": "00000000-0000-4000-8b09-000000000006",
+    "name": "svc-9-06",
+    "provider": "aws",
+    "region": "us-east-1",
+    "state": "idle",
+    "clickhouseVersion": "25.10.1.6",
+    "endpoints": [
+      {
+        "protocol": "nativesecure",
+        "host": "svc-9-06.scale.example",
+        "port": 9440,
+        "username": "default"
+      },
+      {
+        "protocol": "https",
+        "host": "svc-9-06.scale.example",
+        "port": 8443,
+        "username": "default"
+      }
+    ],
+    "minReplicaMemoryGb": 8,
+    "maxReplicaMemoryGb": 16,
+    "replicaMemoryGb": 8,
+    "numReplicas": 3,
+    "minReplicas": 3,
+    "maxReplicas": 3,
+    "idleScaling": true,
+    "idleTimeoutMinutes": 15,
+    "ipAccessList": [
+      {
+        "source": "0.0.0.0/0",
+        "description": "Anywhere"
+      }
+    ],
+    "createdAt": "2026-01-01T00:00:00Z",
+    "isPrimary": true,
+    "isReadonly": false,
+    "releaseChannel": "default",
+    "dataWarehouseId": "00000000-0000-4000-8b09-000000000006",
+    "privateEndpointIds": [],
+    "tags": []
+  },
+  {
+    "id": "00000000-0000-4000-8b09-000000000007",
+    "name": "svc-9-07",
+    "provider": "aws",
+    "region": "us-east-1",
+    "state": "idle",
+    "clickhouseVersion": "25.10.1.6",
+    "endpoints": [
+      {
+        "protocol": "nativesecure",
+        "host": "svc-9-07.scale.example",
+        "port": 9440,
+        "username": "default"
+      },
+      {
+        "protocol": "https",
+        "host": "svc-9-07.scale.example",
+        "port": 8443,
+        "username": "default"
+      }
+    ],
+    "minReplicaMemoryGb": 8,
+    "maxReplicaMemoryGb": 16,
+    "replicaMemoryGb": 8,
+    "numReplicas": 3,
+    "minReplicas": 3,
+    "maxReplicas": 3,
+    "idleScaling": true,
+    "idleTimeoutMinutes": 15,
+    "ipAccessList": [
+      {
+        "source": "0.0.0.0/0",
+        "description": "Anywhere"
+      }
+    ],
+    "createdAt": "2026-01-01T00:00:00Z",
+    "isPrimary": true,
+    "isReadonly": false,
+    "releaseChannel": "default",
+    "dataWarehouseId": "00000000-0000-4000-8b09-000000000007",
+    "privateEndpointIds": [],
+    "tags": []
+  },
+  {
+    "id": "00000000-0000-4000-8b09-000000000008",
+    "name": "svc-9-08",
+    "provider": "aws",
+    "region": "us-east-1",
+    "state": "stopped",
+    "clickhouseVersion": "25.10.1.6",
+    "endpoints": [
+      {
+        "protocol": "nativesecure",
+        "host": "svc-9-08.scale.example",
+        "port": 9440,
+        "username": "default"
+      },
+      {
+        "protocol": "https",
+        "host": "svc-9-08.scale.example",
+        "port": 8443,
+        "username": "default"
+      }
+    ],
+    "minReplicaMemoryGb": 8,
+    "maxReplicaMemoryGb": 16,
+    "replicaMemoryGb": 8,
+    "numReplicas": 3,
+    "minReplicas": 3,
+    "maxReplicas": 3,
+    "idleScaling": true,
+    "idleTimeoutMinutes": 15,
+    "ipAccessList": [
+      {
+        "source": "0.0.0.0/0",
+        "description": "Anywhere"
+      }
+    ],
+    "createdAt": "2026-01-01T00:00:00Z",
+    "isPrimary": true,
+    "isReadonly": false,
+    "releaseChannel": "default",
+    "dataWarehouseId": "00000000-0000-4000-8b09-000000000008",
+    "privateEndpointIds": [],
+    "tags": []
+  },
+  {
+    "id": "00000000-0000-4000-8b09-000000000009",
+    "name": "svc-9-09",
+    "provider": "aws",
+    "region": "us-east-1",
+    "state": "stopped",
+    "clickhouseVersion": "25.10.1.6",
+    "endpoints": [
+      {
+        "protocol": "nativesecure",
+        "host": "svc-9-09.scale.example",
+        "port": 9440,
+        "username": "default"
+      },
+      {
+        "protocol": "https",
+        "host": "svc-9-09.scale.example",
+        "port": 8443,
+        "username": "default"
+      }
+    ],
+    "minReplicaMemoryGb": 8,
+    "maxReplicaMemoryGb": 16,
+    "replicaMemoryGb": 8,
+    "numReplicas": 3,
+    "minReplicas": 3,
+    "maxReplicas": 3,
+    "idleScaling": true,
+    "idleTimeoutMinutes": 15,
+    "ipAccessList": [
+      {
+        "source": "0.0.0.0/0",
+        "description": "Anywhere"
+      }
+    ],
+    "createdAt": "2026-01-01T00:00:00Z",
+    "isPrimary": true,
+    "isReadonly": false,
+    "releaseChannel": "default",
+    "dataWarehouseId": "00000000-0000-4000-8b09-000000000009",
+    "privateEndpointIds": [],
+    "tags": []
+  },
+  {
+    "id": "00000000-0000-4000-8b09-000000000010",
+    "name": "svc-9-10",
+    "provider": "aws",
+    "region": "us-east-1",
+    "state": "running",
+    "clickhouseVersion": "25.10.1.6",
+    "endpoints": [
+      {
+        "protocol": "nativesecure",
+        "host": "svc-9-10.scale.example",
+        "port": 9440,
+        "username": "default"
+      },
+      {
+        "protocol": "https",
+        "host": "svc-9-10.scale.example",
+        "port": 8443,
+        "username": "default"
+      }
+    ],
+    "minReplicaMemoryGb": 8,
+    "maxReplicaMemoryGb": 16,
+    "replicaMemoryGb": 8,
+    "numReplicas": 3,
+    "minReplicas": 3,
+    "maxReplicas": 3,
+    "idleScaling": true,
+    "idleTimeoutMinutes": 15,
+    "ipAccessList": [
+      {
+        "source": "0.0.0.0/0",
+        "description": "Anywhere"
+      }
+    ],
+    "createdAt": "2026-01-01T00:00:00Z",
+    "isPrimary": true,
+    "isReadonly": false,
+    "releaseChannel": "default",
+    "dataWarehouseId": "00000000-0000-4000-8b09-000000000010",
+    "privateEndpointIds": [],
+    "tags": []
+  },
+  {
+    "id": "00000000-0000-4000-8b09-000000000011",
+    "name": "svc-9-11",
+    "provider": "aws",
+    "region": "us-east-1",
+    "state": "running",
+    "clickhouseVersion": "25.10.1.6",
+    "endpoints": [
+      {
+        "protocol": "nativesecure",
+        "host": "svc-9-11.scale.example",
+        "port": 9440,
+        "username": "default"
+      },
+      {
+        "protocol": "https",
+        "host": "svc-9-11.scale.example",
+        "port": 8443,
+        "username": "default"
+      }
+    ],
+    "minReplicaMemoryGb": 8,
+    "maxReplicaMemoryGb": 16,
+    "replicaMemoryGb": 8,
+    "numReplicas": 3,
+    "minReplicas": 3,
+    "maxReplicas": 3,
+    "idleScaling": true,
+    "idleTimeoutMinutes": 15,
+    "ipAccessList": [
+      {
+        "source": "0.0.0.0/0",
+        "description": "Anywhere"
+      }
+    ],
+    "createdAt": "2026-01-01T00:00:00Z",
+    "isPrimary": true,
+    "isReadonly": false,
+    "releaseChannel": "default",
+    "dataWarehouseId": "00000000-0000-4000-8b09-000000000011",
+    "privateEndpointIds": [],
+    "tags": []
+  },
+  {
+    "id": "00000000-0000-4000-8b09-000000000012",
+    "name": "svc-9-12",
+    "provider": "aws",
+    "region": "us-east-1",
+    "state": "running",
+    "clickhouseVersion": "25.10.1.6",
+    "endpoints": [
+      {
+        "protocol": "nativesecure",
+        "host": "svc-9-12.scale.example",
+        "port": 9440,
+        "username": "default"
+      },
+      {
+        "protocol": "https",
+        "host": "svc-9-12.scale.example",
+        "port": 8443,
+        "username": "default"
+      }
+    ],
+    "minReplicaMemoryGb": 8,
+    "maxReplicaMemoryGb": 16,
+    "replicaMemoryGb": 8,
+    "numReplicas": 3,
+    "minReplicas": 3,
+    "maxReplicas": 3,
+    "idleScaling": true,
+    "idleTimeoutMinutes": 15,
+    "ipAccessList": [
+      {
+        "source": "0.0.0.0/0",
+        "description": "Anywhere"
+      }
+    ],
+    "createdAt": "2026-01-01T00:00:00Z",
+    "isPrimary": true,
+    "isReadonly": false,
+    "releaseChannel": "default",
+    "dataWarehouseId": "00000000-0000-4000-8b09-000000000012",
+    "privateEndpointIds": [],
+    "tags": []
+  },
+  {
+    "id": "00000000-0000-4000-8b09-000000000013",
+    "name": "svc-9-13",
+    "provider": "aws",
+    "region": "us-east-1",
+    "state": "running",
+    "clickhouseVersion": "25.10.1.6",
+    "endpoints": [
+      {
+        "protocol": "nativesecure",
+        "host": "svc-9-13.scale.example",
+        "port": 9440,
+        "username": "default"
+      },
+      {
+        "protocol": "https",
+        "host": "svc-9-13.scale.example",
+        "port": 8443,
+        "username": "default"
+      }
+    ],
+    "minReplicaMemoryGb": 8,
+    "maxReplicaMemoryGb": 16,
+    "replicaMemoryGb": 8,
+    "numReplicas": 3,
+    "minReplicas": 3,
+    "maxReplicas": 3,
+    "idleScaling": true,
+    "idleTimeoutMinutes": 15,
+    "ipAccessList": [
+      {
+        "source": "0.0.0.0/0",
+        "description": "Anywhere"
+      }
+    ],
+    "createdAt": "2026-01-01T00:00:00Z",
+    "isPrimary": true,
+    "isReadonly": false,
+    "releaseChannel": "default",
+    "dataWarehouseId": "00000000-0000-4000-8b09-000000000013",
+    "privateEndpointIds": [],
+    "tags": []
+  },
+  {
+    "id": "00000000-0000-4000-8b09-000000000014",
+    "name": "svc-9-14",
+    "provider": "aws",
+    "region": "us-east-1",
+    "state": "running",
+    "clickhouseVersion": "25.10.1.6",
+    "endpoints": [
+      {
+        "protocol": "nativesecure",
+        "host": "svc-9-14.scale.example",
+        "port": 9440,
+        "username": "default"
+      },
+      {
+        "protocol": "https",
+        "host": "svc-9-14.scale.example",
+        "port": 8443,
+        "username": "default"
+      }
+    ],
+    "minReplicaMemoryGb": 8,
+    "maxReplicaMemoryGb": 16,
+    "replicaMemoryGb": 8,
+    "numReplicas": 3,
+    "minReplicas": 3,
+    "maxReplicas": 3,
+    "idleScaling": true,
+    "idleTimeoutMinutes": 15,
+    "ipAccessList": [
+      {
+        "source": "0.0.0.0/0",
+        "description": "Anywhere"
+      }
+    ],
+    "createdAt": "2026-01-01T00:00:00Z",
+    "isPrimary": true,
+    "isReadonly": false,
+    "releaseChannel": "default",
+    "dataWarehouseId": "00000000-0000-4000-8b09-000000000014",
+    "privateEndpointIds": [],
+    "tags": []
+  },
+  {
+    "id": "00000000-0000-4000-8b09-000000000015",
+    "name": "svc-9-15",
+    "provider": "aws",
+    "region": "us-east-1",
+    "state": "running",
+    "clickhouseVersion": "25.10.1.6",
+    "endpoints": [
+      {
+        "protocol": "nativesecure",
+        "host": "svc-9-15.scale.example",
+        "port": 9440,
+        "username": "default"
+      },
+      {
+        "protocol": "https",
+        "host": "svc-9-15.scale.example",
+        "port": 8443,
+        "username": "default"
+      }
+    ],
+    "minReplicaMemoryGb": 8,
+    "maxReplicaMemoryGb": 16,
+    "replicaMemoryGb": 8,
+    "numReplicas": 3,
+    "minReplicas": 3,
+    "maxReplicas": 3,
+    "idleScaling": true,
+    "idleTimeoutMinutes": 15,
+    "ipAccessList": [
+      {
+        "source": "0.0.0.0/0",
+        "description": "Anywhere"
+      }
+    ],
+    "createdAt": "2026-01-01T00:00:00Z",
+    "isPrimary": true,
+    "isReadonly": false,
+    "releaseChannel": "default",
+    "dataWarehouseId": "00000000-0000-4000-8b09-000000000015",
+    "privateEndpointIds": [],
+    "tags": []
+  },
+  {
+    "id": "00000000-0000-4000-8b09-000000000016",
+    "name": "svc-9-16",
+    "provider": "aws",
+    "region": "us-east-1",
+    "state": "idle",
+    "clickhouseVersion": "25.10.1.6",
+    "endpoints": [
+      {
+        "protocol": "nativesecure",
+        "host": "svc-9-16.scale.example",
+        "port": 9440,
+        "username": "default"
+      },
+      {
+        "protocol": "https",
+        "host": "svc-9-16.scale.example",
+        "port": 8443,
+        "username": "default"
+      }
+    ],
+    "minReplicaMemoryGb": 8,
+    "maxReplicaMemoryGb": 16,
+    "replicaMemoryGb": 8,
+    "numReplicas": 3,
+    "minReplicas": 3,
+    "maxReplicas": 3,
+    "idleScaling": true,
+    "idleTimeoutMinutes": 15,
+    "ipAccessList": [
+      {
+        "source": "0.0.0.0/0",
+        "description": "Anywhere"
+      }
+    ],
+    "createdAt": "2026-01-01T00:00:00Z",
+    "isPrimary": true,
+    "isReadonly": false,
+    "releaseChannel": "default",
+    "dataWarehouseId": "00000000-0000-4000-8b09-000000000016",
+    "privateEndpointIds": [],
+    "tags": []
+  }
+]

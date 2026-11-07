@@ -100,6 +100,21 @@ Commands run with `--json` where they accept it (the exception is `cloud service
    only if the command is in the app's allowlist of safe reads; others render as copyable text.
 5. **Tolerate change.** Unknown fields ignored, missing optional fields defaulted, unknown enum values mapped to
    `Unknown(String)` and shown verbatim.
+6. **Budget every Cloud call** ([D-18](04-decisions.md#d-18--cloud-request-budget-and-the-active-organization),
+   FU-20). Every `cloud …` invocation, `cloud service query` and the auth commands included, takes a token from
+   one app-wide bucket (`wb_core::budget`) before it is spawned: burst 8, 2 per second, from `settings.toml`
+   `[cloud] burst = …, rate = …` (clamped to 1–32 and 0.2–10/s). Writes go first, then reads a person asked for,
+   then background polls (`Invocation::background`, or the inventory's driver); identical reads (same argv, cwd and
+   env, no secrets; `cloud service query` only with the same SQL) queued or in flight share one spawn. Waiting is
+   not part of the timeout; the record carries it as `queued_ms`. Local commands are not budgeted. The app's
+   runner refuses an unbudgeted Cloud invocation (`RunnerConfig::require_budget`).
+7. **429 pauses everything.** A `rate_limited` envelope (or `http_status: 429`) pauses the whole budget: for the
+   envelope's `retry_after` seconds when present (chctl 0.5.x sends none), else 5 s doubling to 2 min (±10 %
+   jitter), reset by the next success; then one call probes before the queue drains. Reads are retried through
+   the pause (up to 6 attempts) and never failed by it; writes are not retried. The chip shows one
+   "Cloud API rate-limited · retrying in N s" with Retry now. Fixture `fixtures/chctl/cloud-rate-limited.stderr`
+   (shape from `clickhousectl`'s `CloudErrorDetail`; message from the API error's display), scenario
+   `fixtures/scenarios/cloud-scale.toml`.
 
 ## Gaps (become `CHG-NN` issues)
 

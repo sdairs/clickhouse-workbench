@@ -35,6 +35,10 @@ pub struct RunnerConfig {
     pub base_env: Vec<(String, String)>,
     /// `CLICKHOUSECTL_ACTOR` for every child.
     pub actor: String,
+    /// Refuse any `cloud …` invocation that carries no [`BudgetTicket`](crate::BudgetTicket):
+    /// the app's runner sets it, so the Cloud request budget (D-18) is the only way to spawn a
+    /// Cloud command. Tools and tests that drive the runner directly leave it off.
+    pub require_budget: bool,
 }
 
 impl Default for RunnerConfig {
@@ -43,9 +47,13 @@ impl Default for RunnerConfig {
             max_concurrent: 4,
             base_env: Vec::new(),
             actor: APP_ACTOR.to_owned(),
+            require_budget: false,
         }
     }
 }
+
+/// What a refused unbudgeted Cloud invocation fails with (a bug in the caller: nothing spawned).
+pub const UNBUDGETED: &str = "Cloud invocation without a request-budget token (not spawned)";
 
 pub struct ChctlRunner {
     bin: PathBuf,
@@ -74,6 +82,22 @@ impl ChctlRunner {
 
     pub fn config(&self) -> &RunnerConfig {
         &self.cfg
+    }
+
+    /// `Err` (recorded as a spawn failure, nothing spawned) for a Cloud invocation without a
+    /// budget token when [`RunnerConfig::require_budget`] is set.
+    fn check_budget(
+        &self,
+        inv: &Invocation,
+        tracker: CommandTracker,
+    ) -> Result<CommandTracker, ChctlError> {
+        if self.cfg.require_budget && inv.is_cloud() && inv.budget.is_none() {
+            return Err(fail(
+                tracker,
+                ChctlError::Spawn(io::Error::other(UNBUDGETED)),
+            ));
+        }
+        Ok(tracker)
     }
 
     /// Emits the `Queued` record and returns its tracker and the invocation id.
@@ -248,7 +272,8 @@ fn finish(
 #[async_trait::async_trait]
 impl Chctl for ChctlRunner {
     async fn run(&self, inv: Invocation) -> Result<Output, ChctlError> {
-        let (mut tracker, invocation_id) = self.queue(&inv);
+        let (tracker, invocation_id) = self.queue(&inv);
+        let mut tracker = self.check_budget(&inv, tracker)?;
         let _permit = self
             .limit
             .acquire()
@@ -283,7 +308,8 @@ impl Chctl for ChctlRunner {
     }
 
     async fn stream_lines(&self, inv: Invocation) -> Result<LineStream, ChctlError> {
-        let (mut tracker, invocation_id) = self.queue(&inv);
+        let (tracker, invocation_id) = self.queue(&inv);
+        let mut tracker = self.check_budget(&inv, tracker)?;
         let permit = self
             .limit
             .clone()

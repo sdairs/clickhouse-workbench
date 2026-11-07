@@ -91,7 +91,7 @@ fn driver(s: &AppState) -> Result<Box<dyn LoginDriver>, String> {
             sink,
             ..
         }) => Ok(Box::new(PtyLogin::new(
-            Box::new(RealSpawner),
+            Box::new(crate::services::budgeted_spawner(s, RealSpawner)),
             bin.clone(),
             Some(sink.clone()),
             wake.clone(),
