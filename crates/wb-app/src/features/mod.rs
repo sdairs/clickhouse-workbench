@@ -11,6 +11,7 @@
 
 use crate::feature::Feature;
 
+pub mod agents;
 pub mod bridge;
 pub mod chart;
 pub mod cloud_auth;
@@ -46,6 +47,7 @@ pub mod versions;
 
 #[rustfmt::skip]
 pub static FEATURES: &[&Feature] = &[
+    &agents::FEATURE,
     &bridge::FEATURE,
     &chart::FEATURE,
     &cloud_auth::FEATURE,

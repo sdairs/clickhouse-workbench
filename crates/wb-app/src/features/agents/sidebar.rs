@@ -1,0 +1,433 @@
+//! The AGENTS sidebar section, its rows' context menu, the toolbar's "New agent session ▾" and
+//! its profile menu (WB-045).
+//!
+//! A row is `<profile> · <project basename>` with a status dot (● running, ◐ amber "needs
+//! input", ○ exited 0, ✕ exited n) and the elapsed time; a click focuses its tab (opening the
+//! dock). The context menu: Focus, Stop (WB-042's close flow), Copy MCP config path, Install
+//! skills.
+
+use std::time::Duration;
+
+use rune::{Cx, El, PointerPress, Tx, col, el, icon, row, text};
+use rune_kit::{MenuItem, Placement, SidebarRow, SidebarSection, popover, scrim};
+
+use super::detect::Detection;
+use super::status::AgentStatus;
+use super::{launch, profiles};
+use crate::feature::ViewCtx;
+use crate::features::terminal::{self, SessionId, TerminalSession};
+use crate::shell;
+use crate::state::AppState;
+use crate::theme::{self, StatusHue};
+
+pub const SECTION: &str = "agents/section";
+pub const ROW_MENU: &str = "agents/row-menu";
+pub const MENU: &str = "agents/menu";
+pub const NEW: &str = "agents/new";
+
+pub fn row_key(id: SessionId) -> String {
+    format!("agents/row/{}", id.key())
+}
+
+/// `12s`, `4m`, `1h 05m`.
+pub fn elapsed(secs: f64) -> String {
+    let s = secs.max(0.0) as u64;
+    match s {
+        0..60 => format!("{s}s"),
+        60..3600 => format!("{}m", s / 60),
+        _ => format!("{}h {:02}m", s / 3600, (s % 3600) / 60),
+    }
+}
+
+/// The agent sessions in tab order.
+pub fn agent_sessions(s: &AppState) -> impl Iterator<Item = &TerminalSession> {
+    s.terminal
+        .sessions
+        .iter()
+        .filter(|t| t.is_agent(&s.terminal.profiles))
+}
+
+/// What a session's row reads: its status (exited from WB-042's state when nothing observed it).
+pub fn status_of(s: &AppState, t: &TerminalSession) -> AgentStatus {
+    if let terminal::SessionState::Exited { code, .. } = t.state {
+        return AgentStatus::Exited { code };
+    }
+    s.agents
+        .observers
+        .get(&t.id)
+        .map_or(AgentStatus::Running, |o| o.status)
+}
+
+fn hue(st: &AgentStatus) -> StatusHue {
+    match st {
+        AgentStatus::Running => StatusHue::Running,
+        AgentStatus::Waiting { .. } => StatusHue::Transition,
+        AgentStatus::Exited { code: Some(0) } => StatusHue::Stopped,
+        AgentStatus::Exited { .. } => StatusHue::Failed,
+    }
+}
+
+/// `<profile> · <project basename>`.
+pub fn row_title(s: &AppState, t: &TerminalSession) -> String {
+    let name = t
+        .profile(&s.terminal.profiles)
+        .map_or_else(|| t.profile.as_str().to_owned(), |p| p.name.clone());
+    let base = t.cwd.file_name().map_or_else(
+        || t.cwd.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    );
+    format!("{name} · {base}")
+}
+
+pub fn sections(s: &AppState, vcx: &mut ViewCtx<'_>) -> Vec<SidebarSection> {
+    let th = vcx.th;
+    let k = th.kit;
+    let list: Vec<&TerminalSession> = agent_sessions(s).collect();
+    let add = rune_kit::IconButton::new(&PLUS)
+        .variant(rune_kit::IconButtonVariant::GhostMuted)
+        .control_size(rune_kit::ControlSize::Small)
+        .label("New agent session")
+        .on_press(open_menu)
+        .build(k)
+        .key("agents/section/new");
+    let mut sec = SidebarSection::new("Agents")
+        .key(SECTION)
+        .count(list.len())
+        .collapsed(s.agents.collapsed)
+        .action(add)
+        .on_toggle(|s: &mut AppState, _: &mut Tx| {
+            s.agents.collapsed ^= true;
+            s.agents.generation += 1;
+        });
+    let showing = terminal::showing(s);
+    for t in &list {
+        sec = sec.row(agent_row(s, t, showing, vcx));
+    }
+    if list.is_empty() {
+        let r = SidebarRow::new("No agents — Start one")
+            .on_select(|s: &mut AppState, _: &mut Tx| open_menu(s))
+            .build(k);
+        sec = sec.row(shell::sidebar_row(th, r, false).key("agents/empty"));
+    }
+    vec![sec]
+}
+
+/// + (rune-kit has no plus glyph; the terminal strip's).
+static PLUS: rune::Icon = rune::Icon {
+    name: "wb-agents-plus",
+    view: 16.0,
+    body: r#"<path d="M8 3.5V12.5M3.5 8H12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" fill="none"/>"#,
+};
+
+fn agent_row(s: &AppState, t: &TerminalSession, showing: bool, vcx: &ViewCtx<'_>) -> El {
+    let th = vcx.th;
+    let k = th.kit;
+    let id = t.id;
+    let st = status_of(s, t);
+    let is_sel = showing && s.terminal.active == Some(id);
+    let started = s.agents.observers.get(&id).map(|o| o.started_at);
+    let until = s.agents.ended_at.get(&id).copied().unwrap_or(s.agents.now);
+    let detail = started.map(|a| elapsed(until - a)).unwrap_or_default();
+    let dot = theme::status_dot(th.t, hue(&st), false)
+        .key("status")
+        .label(st.label());
+    let mut r = SidebarRow::new(row_title(s, t))
+        .avatar(dot)
+        .detail(detail)
+        .selected(is_sel)
+        .on_select(move |s: &mut AppState, tx: &mut Tx| {
+            focus(s, id);
+            tx.wake_after(Duration::ZERO);
+        });
+    let badge = match st {
+        AgentStatus::Waiting { .. } => Some(("needs input", k.c.warning.fg, k.c.warning.bg)),
+        AgentStatus::Exited { code: Some(c) } if c != 0 => {
+            Some(("exited", k.c.danger.fg, k.c.danger.bg))
+        }
+        _ => None,
+    };
+    if let Some((label, fg, bg)) = badge {
+        let label = match st {
+            AgentStatus::Exited { code: Some(c) } => format!("{label} {c}"),
+            _ => label.to_owned(),
+        };
+        r = r.trailing(
+            row()
+                .key("badge")
+                .px(6.0)
+                .h(16.0)
+                .center_y()
+                .radius(8.0)
+                .fill(bg)
+                .child(text(label).font(k.ty.text_xsmall_medium).color(fg))
+                .a11y_hidden(),
+        );
+    }
+    shell::sidebar_row(th, r.build(k), is_sel)
+        .key(row_key(id))
+        .on_secondary_press(move |s: &mut AppState, p: PointerPress, tx: &mut Tx| {
+            s.agents.row_menu = Some((id, Some(p)));
+            s.agents.generation += 1;
+            tx.wake_after(Duration::ZERO);
+        })
+}
+
+/// A row's click: its tab, the dock open on it.
+pub fn focus(s: &mut AppState, id: SessionId) {
+    terminal::dock::activate(s, id);
+}
+
+/// The toolbar's "New agent session ▾" (`agents/new`).
+pub fn toolbar(s: &AppState, vcx: &mut ViewCtx<'_>) -> Option<El> {
+    let k = vcx.th.kit;
+    let e = row()
+        .key(NEW)
+        .role("button")
+        .label("New agent session")
+        .expanded(s.agents.menu_open)
+        .h(24.0)
+        .px(8.0)
+        .gap(4.0)
+        .center_y()
+        .radius(k.radius.md)
+        .focusable(true)
+        .focus_ring(2.0, 0.0, k.c.border_focus)
+        .on_press(open_menu)
+        .child(
+            // Short: it sits between the project picker and the palette field.
+            text("New agent")
+                .font(k.ty.small_medium)
+                .color(k.c.text_base)
+                .a11y_hidden(),
+        )
+        .child(
+            icon(k.glyph.chevron_down, 12.0)
+                .color(k.c.text_muted)
+                .a11y_hidden(),
+        );
+    Some(k.interactive(e))
+}
+
+/// Opens (or closes) the profile menu; the first opening starts detection.
+pub fn open_menu(s: &mut AppState) {
+    s.agents.menu_open ^= true;
+    if s.agents.menu_open {
+        super::detect_start(s, false);
+    }
+    s.agents.generation += 1;
+}
+
+fn close_menu(s: &mut AppState) {
+    s.agents.menu_open = false;
+    s.agents.generation += 1;
+}
+
+/// The menu's detail for a profile: the Shell's "login shell", else what detection found.
+pub fn detail(s: &AppState, p: &profiles::AgentProfile) -> (String, bool) {
+    if !p.needs_binary() {
+        return ("login shell".to_owned(), false);
+    }
+    let d = s
+        .agents
+        .detections
+        .get(&p.id)
+        .cloned()
+        .unwrap_or(Detection::Checking);
+    let missing = d == Detection::Missing;
+    (d.detail(), missing)
+}
+
+/// Overlays: the profile menu under `agents/new`, and a row's context menu.
+pub fn overlays(s: &AppState, cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) {
+    menu(s, vcx);
+    row_menu(s, cx, vcx);
+}
+
+fn menu(s: &AppState, vcx: &mut ViewCtx<'_>) {
+    if !s.agents.menu_open {
+        return;
+    }
+    let k = vcx.th.kit;
+    let mut rows = col().items_stretch();
+    for p in &s.agents.profiles {
+        let id = p.id.clone();
+        let (detail, missing) = detail(s, p);
+        let label = format!("{}, {detail}", p.name);
+        let content = row()
+            .grow(1.0)
+            .gap(12.0)
+            .center_y()
+            .a11y_hidden()
+            .child(
+                text(p.name.clone())
+                    .font(k.ty.ui_compact)
+                    .color(k.c.text_base),
+            )
+            .child(el().grow(1.0))
+            .child(
+                text(detail)
+                    .key("detail")
+                    .font(k.ty.small)
+                    .color(if missing {
+                        k.c.text_faint
+                    } else {
+                        k.c.text_muted
+                    }),
+            );
+        rows = rows.child(
+            row()
+                .key(format!("agents/profile/{}", p.id))
+                .role("menuitem")
+                .label(label)
+                .focusable(true)
+                .h(28.0)
+                .px(8.0)
+                .radius(4.0)
+                .center_y()
+                .focus_highlight(k.c.hover)
+                .on_press(move |s: &mut AppState| {
+                    close_menu(s);
+                    launch(s, &id);
+                })
+                .child(content),
+        );
+    }
+    vcx.layer.push(scrim("agents/menu-scrim", close_menu));
+    let surface = popover::raised(
+        k,
+        col()
+            .key(MENU)
+            .role("menu")
+            .label("New agent session")
+            .focus_group()
+            .min_w(240.0)
+            .padding(4.0)
+            .items_stretch()
+            .child(rows)
+            .modal(true, close_menu),
+        k.radius.md,
+    );
+    vcx.layer.push(popover::anchored(
+        k,
+        surface,
+        NEW,
+        Placement::BottomEnd,
+        4.0,
+    ));
+}
+
+fn close_row_menu(s: &mut AppState) {
+    s.agents.row_menu = None;
+    s.agents.generation += 1;
+}
+
+fn row_menu(s: &AppState, cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) {
+    let Some((id, at)) = s.agents.row_menu else {
+        return;
+    };
+    let Some(t) = s.terminal.session(id) else {
+        return;
+    };
+    let k = vcx.th.kit;
+    let point = at.or_else(|| {
+        cx.window_layout(&row_key(id)).map(|r| PointerPress {
+            x: r[0] + 12.0,
+            y: r[1] + r[3],
+        })
+    });
+    let Some(point) = point else {
+        return;
+    };
+    let config = s.agents.wiring.get(&id).and_then(|w| w.mcp_config_path());
+    let skills = t
+        .profile(&s.terminal.profiles)
+        .map(|tp| profiles::for_terminal(tp, &s.agents.profiles))
+        .and_then(|p| p.skills_agent);
+    let running = matches!(
+        status_of(s, t),
+        AgentStatus::Running | AgentStatus::Waiting { .. }
+    );
+    let mut menu = rune_kit::context_menu(
+        ROW_MENU,
+        el().key(ROW_MENU)
+            .role("menu")
+            .label("Agent session")
+            .size(0.0, 0.0),
+        Some(point),
+    )
+    .on_close(close_row_menu)
+    .item(MenuItem::new("Focus").on_select(move |s: &mut AppState| {
+        close_row_menu(s);
+        focus(s, id);
+    }));
+    let mut stop = MenuItem::new("Stop");
+    stop = if running {
+        stop.on_select(move |s: &mut AppState| {
+            close_row_menu(s);
+            terminal::close::request_close(s, id);
+        })
+    } else {
+        stop.disabled(true).description("It has exited")
+    };
+    menu = menu.item(stop);
+    let mut copy = MenuItem::new("Copy MCP config path");
+    copy = match config {
+        Some(p) => {
+            let p = p.to_string_lossy().into_owned();
+            copy.on_select_tx(move |s: &mut AppState, tx: &mut Tx| {
+                close_row_menu(s);
+                tx.copy(p.clone());
+            })
+        }
+        None => copy
+            .disabled(true)
+            .description("This session has no MCP config"),
+    };
+    menu = menu.item(copy);
+    let mut install = MenuItem::new("Install skills…");
+    install = if skills.is_some() {
+        install.on_select(move |s: &mut AppState| {
+            close_row_menu(s);
+            super::skills::reoffer(s, id);
+        })
+    } else {
+        install
+            .disabled(true)
+            .description("No ClickHouse skills for this harness")
+    };
+    menu = menu.item(install);
+    let trigger = menu.build(k, vcx.layer);
+    vcx.layer.push(trigger);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn elapsed_reads_short() {
+        assert_eq!(elapsed(-1.0), "0s");
+        assert_eq!(elapsed(12.4), "12s");
+        assert_eq!(elapsed(250.0), "4m");
+        assert_eq!(elapsed(3900.0), "1h 05m");
+    }
+
+    #[test]
+    fn status_hues_follow_the_vocabulary() {
+        assert_eq!(hue(&AgentStatus::Running), StatusHue::Running);
+        assert_eq!(
+            hue(&AgentStatus::Waiting {
+                reason: super::super::status::WaitReason::Quiet
+            }),
+            StatusHue::Transition
+        );
+        assert_eq!(
+            hue(&AgentStatus::Exited { code: Some(0) }),
+            StatusHue::Stopped
+        );
+        assert_eq!(
+            hue(&AgentStatus::Exited { code: Some(1) }),
+            StatusHue::Failed
+        );
+    }
+}

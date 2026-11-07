@@ -145,6 +145,7 @@ pub fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(k) = convert(ev, tx.key_base(), meta) else {
         return false;
     };
+    crate::features::agents::keystroke(s);
     let Some(v) = s.terminal.view_mut() else {
         return false;
     };

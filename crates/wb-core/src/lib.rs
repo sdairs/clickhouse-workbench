@@ -3,6 +3,7 @@
 //! Owns the domain model, `InventoryStore`, the refresh scheduler, `JobRunner`, `ActivityStore`,
 //! persistence, secrets, environment tags and the safety policy. No UI.
 
+pub mod agents;
 pub mod command_log;
 pub mod compare_pairs;
 pub mod consumers;
