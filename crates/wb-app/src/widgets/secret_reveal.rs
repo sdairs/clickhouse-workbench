@@ -217,6 +217,27 @@ fn save(s: &mut AppState, access: Access) {
     let rt = s.services.runtime_handle();
     let wake = crate::services::wake(&s.services);
     with(s, access, |r| r.start_save(rt, wake));
+    saved(s, access);
+}
+
+/// Lands a save in flight in the dialog at `access`. True when it changed.
+pub fn poll(s: &mut AppState, access: Access) -> bool {
+    let changed = access(s).as_mut().is_some_and(SecretReveal::poll);
+    if changed {
+        saved(s, access);
+    }
+    changed
+}
+
+/// A save that landed: the target's query tabs resolve again (FU-07).
+fn saved(s: &mut AppState, access: Access) {
+    let target = access(s)
+        .as_ref()
+        .filter(|r| r.saved())
+        .map(|r| r.target.clone());
+    if let Some(t) = target {
+        crate::features::query::forget_route(s, &t);
+    }
 }
 
 /// The dialog, while `r` is open.

@@ -272,6 +272,64 @@ fn a_start_that_timed_out_is_unknown_and_recheck_reads_never_starts_again() {
     );
 }
 
+/// FU-07: the timed-out start is `Unknown` in the Jobs dock too (not ✕), and its toast's
+/// Re-check runs `jobs.recheck`: one `get`, never a second start.
+#[test]
+fn a_timed_out_start_is_unknown_in_the_dock_and_its_toast_rechecks() {
+    let (mut rt, fake, _) = on("cloud-start-timeout", EVENTS);
+    act(&mut rt, Lifecycle::Start);
+    let job = rt.state.jobs.runner.jobs().last().unwrap();
+    assert!(
+        matches!(job.state, JobState::Unknown { .. }),
+        "{:?}",
+        job.state
+    );
+    let id = job.id;
+    rt.update(|s, _| crate::features::jobs::open_dock(s));
+    settle(&mut rt);
+    let row = format!("jobs/row/{}", id.0);
+    let state_word = label(&rt, &row).unwrap_or_default();
+    assert!(state_word.ends_with(": unknown"), "{state_word}");
+    let els = rt.elements();
+    let row_path = els
+        .iter()
+        .find(|e| e.key.as_deref() == Some(row.as_str()))
+        .map(|e| e.path.clone())
+        .expect("the row");
+    let glyphs: Vec<String> = els
+        .iter()
+        .filter(|e| !e.exiting && e.path.starts_with(&row_path) && e.role == "image")
+        .filter_map(|e| e.label.clone())
+        .collect();
+    assert_eq!(glyphs, ["unknown"], "the row's status glyph");
+    assert!(rt.find(&format!("{row}/recheck")).is_some());
+    let recheck = &crate::features::jobs::RECHECK;
+    assert!((recheck.enabled)(&rt.state).is_err(), "nothing selected");
+    rt.update(move |s, _| crate::features::jobs::select(s, id));
+    assert!(
+        (recheck.enabled)(&rt.state).is_ok(),
+        "the selected unknown job"
+    );
+    rt.update(|s, _| scenes::select(s, EVENTS));
+    settle(&mut rt);
+
+    let toast = format!("toast/{}", super::job_toast_key(id));
+    assert!(rt.find(&toast).is_some(), "an unknown toast");
+    let before = fake.calls().len();
+    click(&mut rt, &format!("{toast}/action"));
+    let after: Vec<Call> = fake.calls().into_iter().skip(before).collect();
+    let ours: Vec<&Call> = after
+        .iter()
+        .filter(|c| c.args.get(3).map(String::as_str) == Some(EVENTS))
+        .collect();
+    assert!(!ours.is_empty(), "the toast's Re-check runs a get");
+    assert!(
+        ours.iter().all(|c| c.args == args("get", EVENTS)),
+        "{ours:?}"
+    );
+    assert_eq!(calls(&fake, "start").len(), 1, "never a second start");
+}
+
 #[test]
 fn reset_password_reveals_it_and_save_replaces_the_keychain_entry() {
     let (mut rt, fake, keychain) = on("cloud-reset-password", STAGING);

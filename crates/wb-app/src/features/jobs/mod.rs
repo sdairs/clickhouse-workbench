@@ -8,7 +8,9 @@
 //!
 //! Actions (registered in `actions.rs`): `jobs.demo` ([`DEMO`]) runs [`demo`] (enabled only on a
 //! fake chctl), `jobs.show` ([`SHOW`]) opens the dock on Jobs, `jobs.cancel-selected`
-//! ([`CANCEL_SELECTED`]) cancels the selected job, killing its in-flight command.
+//! ([`CANCEL_SELECTED`]) cancels the selected job, killing its in-flight command,
+//! `jobs.recheck` ([`RECHECK`]) re-checks the selected job of unknown outcome with one read-only
+//! `get` ([`recheck`]; an unknown job's toast runs the same for its own job).
 //!
 //! The runner has its own driver (`Services::jobs_driver`). `persist::start` builds it on the
 //! app's store, so `jobs.json` is read at start (pending jobs resume) and written on every
@@ -83,6 +85,17 @@ pub static DEMO: Action = Action {
     keywords: &["jobs", "start", "events"],
     enabled: demo_enabled,
     run: demo,
+    ..Action::BASE
+};
+
+/// `jobs.recheck`.
+pub static RECHECK: Action = Action {
+    id: "jobs.recheck",
+    title: "Re-check the selected job",
+    section: "Jobs",
+    keywords: &["jobs", "unknown", "refresh", "get"],
+    enabled: recheck_enabled,
+    run: recheck_selected,
     ..Action::BASE
 };
 
@@ -192,6 +205,29 @@ fn cancel_selected_enabled(s: &AppState) -> Result<(), &'static str> {
 pub fn cancel_selected(s: &mut AppState, _tx: &mut Tx) {
     if let Some(id) = selected(s) {
         s.jobs.runner.cancel(id);
+    }
+}
+
+fn recheck_enabled(s: &AppState) -> Result<(), &'static str> {
+    match selected(s).and_then(|id| s.jobs.runner.job(id)) {
+        Some(j) if j.state.can_recheck() => Ok(()),
+        _ => Err("No job of unknown outcome is selected"),
+    }
+}
+
+/// `jobs.recheck`.
+pub fn recheck_selected(s: &mut AppState, tx: &mut Tx) {
+    if let Some(id) = selected(s) {
+        recheck(s, id, tx);
+    }
+}
+
+/// Re-checks `id`: one read (its last poll, or a refresh of its target), never the change again
+/// (WB-019's Re-check). The read goes out on the next poll, which this wakes now.
+pub fn recheck(s: &mut AppState, id: JobId, tx: &mut Tx) {
+    if s.jobs.runner.job(id).is_some_and(|j| j.state.can_recheck()) {
+        s.jobs.runner.recheck(id);
+        tx.wake_after(Duration::ZERO);
     }
 }
 

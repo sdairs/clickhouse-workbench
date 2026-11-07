@@ -140,7 +140,7 @@ fn shift_cmd_b_toggles_the_sidebar_by_its_physical_key() {
 }
 
 #[test]
-fn typing_jobs_lists_the_three_job_actions() {
+fn typing_jobs_lists_the_job_actions() {
     let els = all(&tree("shell-tabs", Some("palette-jobs.json"), Some("1.0")));
     let mut items: Vec<&str> = els
         .iter()
@@ -154,6 +154,7 @@ fn typing_jobs_lists_the_three_job_actions() {
         [
             "palette/item/actions/jobs.cancel-selected",
             "palette/item/actions/jobs.demo",
+            "palette/item/actions/jobs.recheck",
             "palette/item/actions/jobs.show",
         ]
     );

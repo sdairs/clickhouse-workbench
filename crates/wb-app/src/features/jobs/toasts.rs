@@ -58,8 +58,9 @@ pub struct ToastSpec {
     pub title: String,
     pub body: Option<String>,
     pub kind: ToastKind,
-    /// A button: (label, action id). Ids this feature runs: `jobs.show` and `jobs.recheck` (on
-    /// the job a `job-<id>` key names); any other id runs that registered action.
+    /// A button: (label, action id). On a `job-<id>` key, `jobs.show` and `jobs.recheck` act on
+    /// that job (`jobs.recheck` as the registered action does, on it rather than the selection);
+    /// any other id runs that registered action.
     pub action: Option<(&'static str, &'static str)>,
 }
 
@@ -201,7 +202,7 @@ fn run_action(s: &mut AppState, key: &str, action: &str, tx: &mut Tx) {
         .map(JobId);
     match (action, job) {
         ("jobs.recheck", Some(id)) => {
-            s.jobs.runner.recheck(id);
+            super::recheck(s, id, tx);
             s.toasts.close(key);
         }
         ("jobs.show", Some(id)) => dock::reveal(s, id),

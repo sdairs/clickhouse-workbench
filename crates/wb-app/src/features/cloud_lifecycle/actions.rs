@@ -48,7 +48,7 @@ pub fn check(s: &AppState, op: Lifecycle) -> Result<Target, &'static str> {
         .and_then(|j| s.jobs.runner.job(j))
         .is_some_and(|j| {
             s.cloud_lifecycle.tracked.contains_key(&j.id)
-                && (matches!(j.state, JobState::Unknown { .. }) || uncertain(&j.state))
+                && matches!(j.state, JobState::Unknown { .. })
         });
     if unsettled {
         return Err(RECHECK_FIRST);
@@ -329,11 +329,6 @@ pub fn inspect(s: &AppState, sel: &Selection, vcx: &mut ViewCtx<'_>) -> Option<I
     Some(ins)
 }
 
-/// Whether a failed job is really "we don't know": its mutation timed out or lost the network.
-pub fn uncertain(state: &JobState) -> bool {
-    matches!(state, JobState::Failed { error, maybe_applied: true } if error.code == "timeout" || error.code == "transport")
-}
-
 /// The service's job: "in progress" with the amber glyph and Stop watching while it runs;
 /// "Unknown — re-check" with Re-check when we can't tell how it ended; the scale warning.
 pub fn job_panel(s: &AppState, t: &Target, vcx: &ViewCtx<'_>) -> Option<El> {
@@ -351,10 +346,6 @@ pub fn job_panel(s: &AppState, t: &Target, vcx: &ViewCtx<'_>) -> Option<El> {
             ),
         ),
         JobState::Unknown { reason } => ("Unknown — re-check".to_owned(), reason.clone()),
-        st if uncertain(st) => (
-            "Unknown — re-check".to_owned(),
-            "The request may have been accepted.".to_owned(),
-        ),
         JobState::Succeeded => (format!("{} · done", j.spec.title), String::new()),
         JobState::Failed { error, .. } => {
             (format!("{} · failed", j.spec.title), error.message.clone())
@@ -373,16 +364,7 @@ pub fn job_panel(s: &AppState, t: &Target, vcx: &ViewCtx<'_>) -> Option<El> {
     let mut head = row()
         .gap(6.0)
         .center_y()
-        .child(crate::features::jobs::status_icon(
-            vcx.th,
-            &if uncertain(&j.state) {
-                JobState::Unknown {
-                    reason: String::new(),
-                }
-            } else {
-                j.state.clone()
-            },
-        ))
+        .child(crate::features::jobs::status_icon(vcx.th, &j.state))
         .child(
             text(word.clone())
                 .key(format!("{key}/status"))

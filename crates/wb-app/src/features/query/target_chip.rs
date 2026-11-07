@@ -261,7 +261,16 @@ pub fn fix_for(st: Status) -> Option<Fix> {
 fn actions(s: &AppState, id: TabId, ready: &Readiness, vcx: &ViewCtx<'_>) -> El {
     let k = vcx.th.kit;
     let running = s.query.tabs.get(&id).is_some_and(|t| t.running());
-    let small = |b: Button| b.control_size(ControlSize::Small);
+    // FU-07: the Query API can't send `{name:Type}` parameters.
+    let blocked = super::run::params_need_direct(s, id);
+    let small = |b: Button| {
+        let b = b.control_size(ControlSize::Small);
+        if blocked {
+            b.help(crate::features::history::params::NEEDS_DIRECT)
+        } else {
+            b
+        }
+    };
     match ready {
         Readiness::Ready { .. } => row()
             .gap(6.0)
@@ -269,7 +278,7 @@ fn actions(s: &AppState, id: TabId, ready: &Readiness, vcx: &ViewCtx<'_>) -> El 
                 small(Button::new("▸ Run"))
                     .variant(ButtonVariant::Submit)
                     .shortcut("⌘↩")
-                    .disabled(running)
+                    .disabled(running || blocked)
                     .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                         super::run::start(s, id, RunMode::Current, tx);
                     })
@@ -280,7 +289,7 @@ fn actions(s: &AppState, id: TabId, ready: &Readiness, vcx: &ViewCtx<'_>) -> El 
                 small(Button::new("▸▸ Run all"))
                     .variant(ButtonVariant::Outline)
                     .shortcut("⇧⌘↩")
-                    .disabled(running)
+                    .disabled(running || blocked)
                     .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                         super::run::start(s, id, RunMode::All, tx);
                     })

@@ -695,9 +695,29 @@ impl JobRunner {
     }
 }
 
+/// chctl's own envelope codes (exit 1) for a request that timed out or lost its connection: a
+/// mutation that ends with one may have been accepted, so the job's outcome is `Unknown`, as it is
+/// when the runner's own deadline kills the child (FU-07).
+pub const UNKNOWN_OUTCOME_CODES: [&str; 2] = ["timeout", "transport"];
+
+/// Whether `e` is chctl's `timeout` or `transport` envelope (branching on `code` only).
+pub fn unknown_outcome(e: &ChctlError) -> bool {
+    matches!(e, ChctlError::Runtime { .. })
+        && e.code().is_some_and(|c| UNKNOWN_OUTCOME_CODES.contains(&c))
+}
+
 /// How a failed `Run` ends the job (WB-010 situation table).
 fn run_failure(label: &str, mutating: bool, e: &ChctlError) -> JobState {
     match e {
+        ChctlError::Runtime { .. } if mutating && unknown_outcome(e) => {
+            let what = match e.code() {
+                Some("transport") => "lost its connection",
+                _ => "timed out",
+            };
+            JobState::Unknown {
+                reason: format!("“{label}” {what}: we don't know if it applied."),
+            }
+        }
         ChctlError::Runtime { .. } => JobState::Failed {
             error: JobError::from_chctl(e),
             maybe_applied: mutating,
