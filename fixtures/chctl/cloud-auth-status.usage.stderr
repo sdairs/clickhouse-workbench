@@ -1,0 +1,5 @@
+error: unexpected argument '--json' found
+
+Usage: clickhousectl cloud auth status
+
+For more information, try '--help'.

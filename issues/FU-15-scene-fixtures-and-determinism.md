@@ -65,3 +65,12 @@ time turns out to be set inside one of those, write a note to the orchestrator; 
 (new), `wb-chctl/src/record.rs` (+ `wb-chctl/src/fake/` if stamping happens there), `wb-app/src/services.rs`,
 `wb-app/tests/scene_fixture_guard.rs` (new), `features/cloud_auth/{chip,scenes,tests}.rs`, and the scene list
 registration in `wb-app/src/scenes.rs`.
+
+## Log
+
+- 2026-11-07 — merged. Landed: `cloud auth status --json` signed-out rule in empty/jobs/query-api-hang/
+  schema-error-notice scenarios (22 scenes lose the false "Couldn't check" card); guard test
+  `tests/scene_fixture_guard.rs` (every scene's tree, fails on `fake-chctl:` text); `record.rs` `Clock` with the scene
+  clock (2026-11-06T13:00Z) for fake records, so primed scenes read 13:00 deterministically; every failed status
+  check maps to the ✕ chip ("couldn't check", one line in `cloud_auth/state.rs`); scenario + scene
+  `cloud-auth-status-error`. Passed round 1.

@@ -217,7 +217,7 @@ pub fn chip_label(c: &Check) -> String {
     match c {
         Check::Unchecked => "checking…".to_owned(),
         Check::Failed(f) if f.title == COULDNT_RUN => "couldn't run".to_owned(),
-        Check::Failed(_) => "unknown".to_owned(),
+        Check::Failed(_) => "couldn't check".to_owned(),
         Check::Known(AuthState::SignedOut) | Check::Known(AuthState::LoginRequired { .. }) => {
             "signed out".to_owned()
         }

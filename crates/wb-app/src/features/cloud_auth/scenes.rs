@@ -3,7 +3,7 @@
 //! in flight (`checking`), the popover, the OAuth dialog showing its code, and the API-key dialog
 //! empty and after the API rejected the key. The status check lands in the first frame's `poll`.
 //! FU-13: the check couldn't run (`spawn-failed`, and its popover) and the first org list failed
-//! (`orgs-failed`).
+//! (`orgs-failed`). FU-15: the check ran and failed (`status-error`, exit 2).
 
 use std::sync::mpsc;
 
@@ -118,6 +118,12 @@ pub fn spawn_failed(s: &mut AppState) {
         title: COULDNT_RUN.to_owned(),
         details: SPAWN_ERROR.to_owned(),
     });
+}
+
+/// `cloud auth status` ran and exited 2: the ✕ chip and "Couldn't check Cloud credentials" with
+/// clap's reason and Retry in the sidebar.
+pub fn status_error(s: &mut AppState) {
+    on(s, "cloud-auth-status-error");
 }
 
 /// [`spawn_failed`] with the chip's popover open.

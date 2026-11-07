@@ -60,6 +60,7 @@ pub static SCENES: &[Scene] = &[
     ("cloud-auth-signed-out", crate::features::cloud_auth::scenes::signed_out),
     ("cloud-auth-spawn-failed", crate::features::cloud_auth::scenes::spawn_failed),
     ("cloud-auth-spawn-failed-popover", crate::features::cloud_auth::scenes::spawn_failed_popover),
+    ("cloud-auth-status-error", crate::features::cloud_auth::scenes::status_error),
     ("cloud-create-basics", crate::features::cloud_create::scenes::basics),
     ("cloud-create-creating", crate::features::cloud_create::scenes::creating),
     ("cloud-create-error", crate::features::cloud_create::scenes::error),

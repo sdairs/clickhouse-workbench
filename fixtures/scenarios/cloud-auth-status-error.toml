@@ -1,0 +1,32 @@
+# FU-15: `cloud auth status --json` runs and fails (clap rejects the command line, exit 2): the
+# toolbar chip is the ✕ error chip and the sidebar shows "Couldn't check Cloud credentials" with
+# the reason and Retry. The stderr is clap's usage-error shape; every other Cloud command exits 4.
+name = "cloud-auth-status-error"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--global", "--json"]
+stdout = "chctl/local-clickhouse-list.empty.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+stdout = "chctl/local-clickhouse-list.populated.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+exit = 2
+stderr = "chctl/cloud-auth-status.usage.stderr"
+
+# Every other Cloud command: no usable credentials (exit 4).
+[[rule]]
+argv = ["cloud", "**"]
+exit = 4
+stderr = "chctl/errors/auth-required.stderr"

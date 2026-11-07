@@ -32,3 +32,8 @@ stderr = "chctl/errors/startup-exit.stderr"
 [[rule]]
 argv = ["cloud", "service", "stop", "00000000-0000-4000-8000-000000000003", "**"]
 hang = true
+
+# Every run checks Cloud credentials (FU-13): signed out, so no scene shows a Cloud error (FU-15).
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.signed-out.json"

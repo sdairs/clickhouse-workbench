@@ -1,8 +1,14 @@
-# Headless default when WB_FAKE_CHCTL is unset (WB-005): only `--version` answers, so every other
-# command is recorded in `FakeChctl::unmatched()` and fails with exit 2.
+# Headless default when WB_FAKE_CHCTL is unset (WB-005): only `--version` and the startup
+# `cloud auth status --json` (signed out) answer, so every other command is recorded in
+# `FakeChctl::unmatched()` and fails with exit 2.
 name = "empty"
 chctl_version = "0.5.0"
 
 [[rule]]
 argv = ["--version"]
 stdout = "chctl/version.stdout"
+
+# Every run checks Cloud credentials (FU-13): signed out, so no scene shows a Cloud error (FU-15).
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.signed-out.json"
