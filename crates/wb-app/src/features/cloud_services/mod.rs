@@ -1,16 +1,22 @@
-//! `cloud_services` (WB-017): ClickHouse Cloud organizations and their services in the sidebar
-//! with live state, and the Service page with its Overview.
+//! `cloud_services` (WB-017, FU-21): ClickHouse Cloud organizations and their services in the
+//! sidebar with live state, and the Service page with its Overview.
 //!
+//! - One "ClickHouse Cloud" section (header: the auth state) with a row per organization,
+//!   collapsed by default, sorted by name; the active one carries an "active" pill (D-18).
+//!   Pressing an organization makes it active and expands it (pressing the active one folds or
+//!   unfolds it); its disclosure triangle only folds or unfolds.
 //! - Refresh is WB-006's: `cloud org list` (every 10 min here, [`orgs::ORG_INTERVAL`]) and
-//!   `cloud service list --org-id <org>` per org (30 s focused, 90 s unfocused), in WB-016's
-//!   `cloud_cwd()`. While a service of an org is transitional, its list is boosted (2–5 s).
+//!   `cloud service list --org-id <org>` for each *expanded* org only (30 s focused, 90 s
+//!   unfocused, nothing after a minute unfocused), in WB-016's `cloud_cwd()`. While a service
+//!   of an org is transitional, its list is boosted (2–5 s).
 //! - Rows: status dot, name, env badge (or WB-022's suggestion), detail ([`rows::row_detail`]);
 //!   a warehouse's members sit under its primary. Rows keep their keys across refreshes.
 //!   Selecting a row fills the inspector; double-clicking it, pressing it again (or Return) or
 //!   "Open" opens its Service page ([`page`]), one tab per service.
 //! - A stale org keeps its rows, dimmed, with a "Couldn't refresh" footer and Retry.
 //!
-//! Keys: `cloud_services/section/<org>`, `cloud_services/row/<target key>` (`…/env`,
+//! Keys: `cloud_services/section`, `cloud_services/org/<org>` (`…/toggle`, `…/active`,
+//! `…/loading`), `cloud_services/row/<target key>` (`…/env`,
 //! `…/env-suggest`), `cloud_services/empty/<org>`, `cloud_services/stale/<org>` (`…/retry`),
 //! `cloud_services/inspector` (`…/https`, `…/open`, `…/actions`), `cloud_services/page/<target
 //! key>`, `cloud_services/page/{header,pill,env,refresh,tabs,overview,loading,error,status,
@@ -18,11 +24,12 @@
 //! `cloud_services/page/endpoint/<protocol>` (`…/copy-host`, `…/copy-user`, `…/copy-url`),
 //! `cloud_services/page/ip/<i>`, `cloud_services/page/command/copy`, `cloud_services/page/gone/close`.
 //!
-//! Collapsed org sections (their ClickHouse and Postgres rows alike) are saved in
-//! `workspace.json` under `extra.cloud_services` ([`save_to`], [`restore`]; FU-06), the way
-//! `local_servers` keeps `extra.local_servers`. Toggling a section saves at once.
+//! The active and expanded organizations are saved in `workspace.json` under
+//! `extra.cloud_services` ([`save_to`], [`restore`]; FU-06, FU-21), the way `local_servers`
+//! keeps `extra.local_servers`. A change saves on the next poll.
 
 pub mod inspector;
+pub mod org_scenes;
 pub mod orgs;
 pub mod overview;
 pub mod page;
@@ -107,8 +114,9 @@ pub fn selected_service(s: &AppState) -> Option<TargetId> {
 pub struct State {
     /// App time of the last `poll` (ages in the stale footer and the Overview).
     pub now: f64,
-    /// Collapsed sections, by org id.
-    pub collapsed: BTreeSet<String>,
+    /// The organization choice as last saved or restored.
+    pub choice: Saved,
+    choice_seen: u64,
     /// Orgs whose service list this feature boosts.
     pub boosted: BTreeSet<String>,
     /// Open Service pages, by tab.
@@ -127,46 +135,92 @@ impl State {
 /// The `workspace.json` `extra` key for this feature's saved state.
 pub const EXTRA_KEY: &str = "cloud_services";
 
-/// What `workspace.json` keeps: the collapsed org sections, by org id.
-#[derive(Default, Serialize, Deserialize)]
-struct Saved {
+/// What `workspace.json` keeps: the active organization and the expanded ones, by org id.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Saved {
     #[serde(default)]
-    collapsed: BTreeSet<String>,
+    pub active: Option<String>,
+    #[serde(default)]
+    pub expanded: BTreeSet<String>,
 }
 
-/// Restores the collapsed sections from `ws.extra` (`persist::start`).
+/// Restores the organization choice from `ws.extra` (`persist::start`).
 pub fn restore(s: &mut AppState, ws: &WorkspaceFile) {
     if let Some(v) = ws
         .extra
         .get(EXTRA_KEY)
         .and_then(|v| serde_json::from_value::<Saved>(v.clone()).ok())
     {
-        s.cloud_services.collapsed = v.collapsed;
+        s.inventory
+            .restore_orgs(v.active.clone(), v.expanded.clone());
+        s.cloud_services.choice = v;
+        s.cloud_services.choice_seen = s.inventory.org_choice_generation();
     }
 }
 
-/// Writes the collapsed sections into `ws.extra` (`persist::save_workspace`).
+/// Writes the organization choice into `ws.extra` (`persist::save_workspace`).
 pub fn save_to(st: &State, ws: &mut WorkspaceFile) {
-    let saved = Saved {
-        collapsed: st.collapsed.clone(),
-    };
-    if let Ok(v) = serde_json::to_value(&saved) {
+    if let Ok(v) = serde_json::to_value(&st.choice) {
         ws.extra.insert(EXTRA_KEY.to_owned(), v);
     }
 }
 
-/// Collapses or expands `org`'s section, and saves.
-pub fn toggle_collapsed(s: &mut AppState, org: &str) {
-    let c = &mut s.cloud_services.collapsed;
-    if !c.remove(org) {
-        c.insert(org.to_owned());
-    }
+/// Expands or collapses `org` (its lists are polled only while expanded).
+pub fn toggle_expanded(s: &mut AppState, org: &str) {
+    let on = !s.inventory.is_expanded(org);
+    s.inventory.set_expanded(org, on);
     s.cloud_services.changed();
-    crate::persist::save_workspace(s);
+}
+
+/// Makes `org` active (and expanded); pressing the active one folds or unfolds it.
+pub fn press_org(s: &mut AppState, org: &str) {
+    if s.inventory.active_org() == Some(org) {
+        toggle_expanded(s, org);
+    } else {
+        s.inventory.set_active_org(org);
+        s.cloud_services.changed();
+    }
+}
+
+/// Saves the organization choice when the inventory's moved.
+fn sync_choice(s: &mut AppState) {
+    let g = s.inventory.org_choice_generation();
+    if g == s.cloud_services.choice_seen {
+        return;
+    }
+    s.cloud_services.choice_seen = g;
+    let now = Saved {
+        active: s.inventory.active_org().map(str::to_owned),
+        expanded: s.inventory.expanded().clone(),
+    };
+    if now != s.cloud_services.choice {
+        // Nothing to redraw: the press or the org list that moved it already did.
+        s.cloud_services.choice = now;
+        crate::persist::save_workspace(s);
+    }
+}
+
+/// The org of the last Cloud target the person used (the toolbar's active target), so first run
+/// makes it active.
+fn prefer_recent(s: &mut AppState) {
+    if s.inventory.active_org().is_some() {
+        return;
+    }
+    let recent = match &s.query.active_target {
+        Some(TargetId::CloudService { org, .. } | TargetId::CloudPostgres { org, .. }) => {
+            Some(org.clone())
+        }
+        _ => None,
+    };
+    if recent.is_some() {
+        s.inventory.preferred_org = recent;
+    }
 }
 
 fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     s.cloud_services.now = now;
+    prefer_recent(s);
+    sync_choice(s);
     orgs::set_cadence(&mut s.inventory);
     let st = &mut s.cloud_services;
     orgs::sync_boosts(&mut s.inventory, &mut st.boosted, now);
@@ -177,5 +231,7 @@ fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     changed || moved
 }
 
+#[cfg(test)]
+pub(crate) mod org_tests;
 #[cfg(test)]
 mod tests;

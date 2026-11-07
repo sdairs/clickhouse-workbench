@@ -662,18 +662,26 @@ fn a_collapsed_org_stays_collapsed_after_a_restart() {
     let home = dir.path().join("wb");
     let ch_row = row_key(PROD_EU);
     let pg_row = pg_rows::row_key(&pg_scenes::pg(pg_scenes::PG_PROD));
-    let header = format!("{}/section-header", sidebar::section_key(ORG));
+    let toggle = format!("{}/toggle", sidebar::org_row_key(ORG));
+    let press = |rt: &mut Runtime<AppState>, key: &str| {
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        for _ in 0..60 {
+            rt.frame(DT);
+        }
+    };
 
     let mut rt = at_home(&home);
+    assert_eq!(
+        rt.state.inventory.active_org(),
+        Some(ORG),
+        "first run: active"
+    );
     assert!(has(&rt, &ch_row) && has(&rt, &pg_row), "both kinds of row");
-    let (x, y) = rt.find(&header).expect("section header");
-    rt.pointer_move(x, y);
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    for _ in 0..60 {
-        rt.frame(DT);
-    }
-    assert!(rt.state.cloud_services.collapsed.contains(ORG));
+    press(&mut rt, &toggle);
+    assert!(!rt.state.inventory.is_expanded(ORG));
     assert!(
         !has(&rt, &ch_row) && !has(&rt, &pg_row),
         "collapsed hides both"
@@ -682,24 +690,20 @@ fn a_collapsed_org_stays_collapsed_after_a_restart() {
     drop(rt);
 
     let rt = at_home(&home);
-    assert!(rt.state.cloud_services.collapsed.contains(ORG));
-    assert!(has(&rt, &sidebar::section_key(ORG)), "the section is there");
+    assert!(!rt.state.inventory.is_expanded(ORG));
+    assert_eq!(rt.state.inventory.active_org(), Some(ORG), "still active");
+    assert!(has(&rt, &sidebar::org_row_key(ORG)), "the org row is there");
+    assert!(has(&rt, &format!("{}/active", sidebar::org_row_key(ORG))));
     assert!(!has(&rt, &ch_row) && !has(&rt, &pg_row), "still collapsed");
     drop(rt);
 
     // Expanding saves too.
     let mut rt = at_home(&home);
-    let (x, y) = rt.find(&header).expect("section header");
-    rt.pointer_move(x, y);
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    for _ in 0..60 {
-        rt.frame(DT);
-    }
+    press(&mut rt, &toggle);
     rt.state.store.flush();
     drop(rt);
     let rt = at_home(&home);
-    assert!(rt.state.cloud_services.collapsed.is_empty());
+    assert!(rt.state.inventory.is_expanded(ORG));
     assert!(has(&rt, &ch_row) && has(&rt, &pg_row));
 }
 

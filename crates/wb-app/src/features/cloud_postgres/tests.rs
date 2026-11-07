@@ -18,7 +18,7 @@ use crate::shell::{on_key, poll};
 
 const DT: f64 = 1.0 / 60.0;
 
-fn runtime(s: AppState) -> Runtime<AppState> {
+pub(super) fn runtime(s: AppState) -> Runtime<AppState> {
     let env = Env {
         system_dark: true,
         scale: 1.0,
@@ -37,7 +37,7 @@ fn settle(rt: &mut Runtime<AppState>) {
     }
 }
 
-fn run_for(rt: &mut Runtime<AppState>, secs: f64) {
+pub(super) fn run_for(rt: &mut Runtime<AppState>, secs: f64) {
     for _ in 0..(secs / 0.25) as usize {
         rt.frame(0.25);
     }
@@ -99,7 +99,7 @@ fn load(scenario: &str, password: &str) -> Scenario {
 }
 
 /// The app on `scenario`, recording into its command log, with an in-memory keychain.
-fn app(scenario: &str, password: &str) -> (AppState, Arc<FakeChctl>, Arc<MemoryStore>) {
+pub(super) fn app(scenario: &str, password: &str) -> (AppState, Arc<FakeChctl>, Arc<MemoryStore>) {
     let mut s = AppState::default();
     s.env_tags.use_store(None);
     let fake = Arc::new(FakeChctl::new(
@@ -118,7 +118,7 @@ fn app(scenario: &str, password: &str) -> (AppState, Arc<FakeChctl>, Arc<MemoryS
     (s, fake, keychain)
 }
 
-fn calls(fake: &FakeChctl, prefix: &[&str]) -> Vec<Call> {
+pub(super) fn calls(fake: &FakeChctl, prefix: &[&str]) -> Vec<Call> {
     fake.calls()
         .into_iter()
         .filter(|c| c.args.len() >= prefix.len() && c.args[..prefix.len()] == *prefix)
@@ -426,7 +426,7 @@ fn postgres_rows_follow_the_clickhouse_rows_and_every_call_is_scoped() {
 }
 
 /// The rect of `key`, or of the first element keyed `child` under it.
-fn rect(rt: &Runtime<AppState>, key: &str, child: Option<&str>) -> [f32; 4] {
+pub(super) fn rect(rt: &Runtime<AppState>, key: &str, child: Option<&str>) -> [f32; 4] {
     let els = rt.elements();
     let root = els
         .iter()

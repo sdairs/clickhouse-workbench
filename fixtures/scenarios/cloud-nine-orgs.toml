@@ -1,0 +1,79 @@
+# FU-21: nine organizations and 124 services (Alpha Analytics: 100 running; the other eight:
+# one running, one idle, one stopped each), Postgres for Alpha only, and ClickPipes for any
+# service. Nothing mutates. Not FU-20's cloud-scale.toml.
+#
+#   WB_FAKE_CHCTL=fixtures/scenarios/cloud-nine-orgs.toml cargo run -p wb-app
+name = "cloud-nine-orgs"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "**"]
+stdout = "chctl/local-clickhouse-list.empty.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.api-key.json"
+
+[[rule]]
+argv = ["cloud", "org", "list", "--json"]
+stdout = "chctl/cloud-org-list.nine.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8000-000000000901", "--json"]
+stdout = "chctl/cloud-service-list.nine-alpha.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8000-000000000902", "--json"]
+stdout = "chctl/cloud-service-list.nine-beta.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8000-000000000903", "--json"]
+stdout = "chctl/cloud-service-list.nine-cobalt.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8000-000000000904", "--json"]
+stdout = "chctl/cloud-service-list.nine-delta.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8000-000000000905", "--json"]
+stdout = "chctl/cloud-service-list.nine-echo.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8000-000000000906", "--json"]
+stdout = "chctl/cloud-service-list.nine-foxtrot.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8000-000000000907", "--json"]
+stdout = "chctl/cloud-service-list.nine-gamma.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8000-000000000908", "--json"]
+stdout = "chctl/cloud-service-list.nine-helix.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8000-000000000909", "--json"]
+stdout = "chctl/cloud-service-list.nine-iris.json"
+
+[[rule]]
+argv = ["cloud", "postgres", "list", "--org-id", "00000000-0000-4000-8000-000000000901", "--json"]
+stdout = "chctl/cloud-postgres-list.mixed.json"
+
+[[rule]]
+argv = ["cloud", "postgres", "list", "--org-id", "*", "--json"]
+stdout = "chctl/cloud-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "clickpipe", "list", "*", "--org-id", "*", "--json"]
+stdout = "chctl/cloud-clickpipe-list.json"
+
+[[rule]]
+argv = ["cloud", "activity", "list", "**"]
+stdout = "chctl/cloud-activity-list.json"

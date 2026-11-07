@@ -174,4 +174,6 @@ fn overlays(s: &AppState, cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) {
 }
 
 #[cfg(test)]
+mod org_tests;
+#[cfg(test)]
 mod tests;

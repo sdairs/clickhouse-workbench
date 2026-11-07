@@ -12,6 +12,7 @@
 //! - `map-stale`: the fleet with `ch-shard-b` unreachable (its `remote()` edge from the 12:04
 //!   fetch, at 40%) and a Cloud service whose ClickPipes need sign-in.
 //! - `map-mermaid`: the fleet in the view-only Mermaid renderer.
+//! - `map-one-org`, `map-load-more`: `cloud-nine-orgs` with one organization's lane (FU-21).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -283,5 +284,48 @@ pub fn stale(s: &mut AppState) {
 pub fn mermaid(s: &mut AppState) {
     fleet(s);
     s.map.force_mermaid = true;
+    show(s);
+}
+
+/// `cloud-nine-orgs` on the Map, `active` the active organization, the first `n` running Cloud
+/// services' facts primed as a fetch would leave them (FU-21).
+fn nine_orgs(s: &mut AppState, active: &str, n: usize) {
+    crate::features::cloud_services::org_scenes::nine(s, active);
+    s.map.clock = Some(clock());
+    s.map.frozen = true;
+    s.env_tags.use_store(None);
+    super::use_stores(s, ConsumerStore::new(), ComparePairStore::new());
+    let pipes: Vec<ClickPipeRow> =
+        serde_json::from_value(json("chctl/cloud-clickpipe-list.json")).unwrap_or_default();
+    let ids: Vec<TargetId> = facts::running_cloud(s)
+        .iter()
+        .take(n)
+        .map(|t| t.id.clone())
+        .collect();
+    for id in ids {
+        facts::prime(
+            s,
+            &id,
+            graph("clickpipes-cloud.json"),
+            Vec::new(),
+            Some(pipes.clone()),
+            AS_OF,
+        );
+    }
+}
+
+/// `map-one-org`: Beta Labs active (one running, one idle, one stopped); the Cloud lane is
+/// "Cloud · Beta Labs", only `beta-prod` has facts, and the header says where to switch.
+pub fn one_org(s: &mut AppState) {
+    use crate::features::cloud_services::org_scenes::BETA;
+    nine_orgs(s, BETA, facts::PAGE);
+    show(s);
+}
+
+/// `map-load-more`: Alpha Analytics active with 100 running services: facts for the first 20,
+/// "Facts for 20 of 100 running services" and "Load 20 more".
+pub fn load_more(s: &mut AppState) {
+    use crate::features::cloud_services::org_scenes::ALPHA;
+    nine_orgs(s, ALPHA, facts::PAGE);
     show(s);
 }

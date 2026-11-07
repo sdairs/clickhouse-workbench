@@ -22,7 +22,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, SegmentedControl};
 use serde_json::Value;
 use wb_chctl::models::cloud_services::Service;
 use wb_chctl::{ChctlError, Invocation, Output};
-use wb_core::{Scope, Target, TargetId, Update, Visibility, map};
+use wb_core::{Scope, Target, TargetId, Update, map};
 
 use crate::feature::{CloseVerdict, TabTitle, ViewCtx};
 use crate::features::cloud_auth::status::{Backend, Call};
@@ -271,7 +271,8 @@ pub fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         return changed;
     }
     let sched = &s.inventory.scheduler;
-    if sched.visibility() == Visibility::Hidden || sched.cloud_paused() {
+    // Hidden, unfocused past a minute (FU-21) or paused by an exit 4.
+    if sched.background_paused() || sched.cloud_paused() {
         // No wake: the visibility change or `resume_cloud` brings the next poll.
         if let Some(p) = s.cloud_services.pages.get_mut(&tab) {
             p.held = true;

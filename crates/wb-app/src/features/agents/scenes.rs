@@ -129,9 +129,7 @@ pub fn sidebar_states(s: &mut AppState) {
     }
     exit(s, opencode, 0, 1_200.0);
     exit(s, clickcode, 1, 20.0);
-    // The Cloud section folded and a short dock, so AGENTS is in view.
-    let orgs: Vec<String> = s.inventory.orgs.iter().map(|o| o.id.clone()).collect();
-    s.cloud_services.collapsed.extend(orgs);
+    // A short dock, so AGENTS is in view under the active organization (FU-21: one expanded).
     show(s, claude, 4);
 }
 

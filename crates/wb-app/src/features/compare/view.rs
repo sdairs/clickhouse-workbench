@@ -72,7 +72,7 @@ fn target_combo(s: &AppState, side: Side, vcx: &mut ViewCtx<'_>) -> El {
         Side::Left => s.compare.draft.left.clone(),
         Side::Right => s.compare.draft.right.clone(),
     };
-    let options: Vec<ComboboxOption> = super::clickhouse_targets(s)
+    let mut options: Vec<ComboboxOption> = super::clickhouse_targets(s)
         .iter()
         .map(|t| {
             let mut o = ComboboxOption::new(t.id.key(), t.display_name.clone());
@@ -83,6 +83,8 @@ fn target_combo(s: &AppState, side: Side, vcx: &mut ViewCtx<'_>) -> El {
             o
         })
         .collect();
+    // "Org: <name> · change in the sidebar" (FU-21).
+    options.extend(crate::features::query::target_chip::org_note(s));
     let chosen = current.as_ref().and_then(|c| s.inventory.store.get(c));
     let mut trigger = row()
         .key(format!("compare/{}/chip", side.id()))

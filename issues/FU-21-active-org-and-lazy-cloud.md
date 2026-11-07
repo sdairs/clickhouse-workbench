@@ -22,7 +22,7 @@ the budget itself, ClickHouse yellow (brand), "hibernating" stays `?`.
    dot or "active" pill as Local's project uses; not a colour alone). Expanding fetches that organization's
    `cloud service list` and `cloud postgres list` once, then polls it every 30 s while expanded and visible.
    Collapsed organizations are not polled. Clicking an organization's name makes it active (and expands it).
-   Expanded state and the active organization persist (`state.toml`). First run: the organization from
+   Expanded state and the active organization persist (`workspace.json`, `extra.cloud_services`). First run: the organization from
    `cloud org list` with the most recent use, else the first, is active and expanded; the rest collapsed.
 2. **Active organization as context.** Query target pickers (WB-025 target chip, ⌘K "Open query tab on…"), Compare's
    pickers, the Map, Fleet's Cloud card and Cloud activity list only the active organization's services. Each shows

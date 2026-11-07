@@ -1,5 +1,4 @@
-//! The Map tab's view (WB-036 "UI"): the header (lane toggles, env filter, warnings, Copy as
-//! Mermaid, fit), then the canvas: WB-035's camera (`lineage::canvas::Camera`, live pan and zoom,
+//! The Map tab's view (WB-036 "UI"): the header (`header.rs`), then the canvas: WB-035's camera (`lineage::canvas::Camera`, live pan and zoom,
 //! ⌘0 fit) over one world holding the column headers, the three lane bands, the edge layers
 //! (WB-035's `edge_shapes`; stale edges in their own layer at 40%), the cards and the edges' label
 //! chips. With `[map] renderer = "mermaid"` the body is the view-only Mermaid fallback.
@@ -8,10 +7,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use rune::{Cx, Drag, El, Icon, MagnifyEvent, Phase, Tx, WheelEvent, col, el, row, text};
-use rune_kit::{
-    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, MarkdownStyle, Select,
-    Spinner,
-};
+use rune_kit::{Button, ButtonVariant, ControlSize, MarkdownStyle};
 use wb_core::Engine;
 use wb_lineage::infra::{self, InfraEdge, InfraEdgeKind, InfraNode, InfraNodeKind, Lane};
 use wb_lineage::{Edge, EdgeKind, Graph, Layout};
@@ -19,7 +15,6 @@ use wb_lineage::{Edge, EdgeKind, Graph, Layout};
 use super::{KIND, Shown};
 use crate::feature::{Inspector, Selection, ViewCtx};
 use crate::features::env_tags::badge;
-use crate::features::fleet::filters::EnvFilter;
 use crate::features::lineage::{self, canvas, cards::key_part};
 use crate::features::local_servers::rows::status_hue;
 use crate::shell::{self as shell_mod, TabId};
@@ -43,7 +38,7 @@ pub const FIT_MAX: f32 = 1.0;
 /// Space between cards in a column.
 pub const NODE_GAP: f32 = 12.0;
 
-static FIT_ICON: Icon = Icon {
+pub(super) static FIT_ICON: Icon = Icon {
     name: "wb-map-fit",
     view: 16.0,
     body: r#"<path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#,
@@ -177,17 +172,22 @@ fn band(sh: &Shown, b: &infra::LaneBand, th: &Theme) -> El {
     let k = th.kit;
     let [x, y, w, h] = world_rect(sh, b.rect);
     let key = format!("map/lane/{}", b.lane.key());
+    let title = if b.lane == Lane::Cloud {
+        sh.cloud_title.clone()
+    } else {
+        b.lane.title().to_owned()
+    };
     let mut e = el()
         .key(key.clone())
         .role("group")
-        .label(b.lane.title())
+        .label(title.clone())
         .pin(Some(x), Some(y), None, None)
         .size(w, h)
         .radius(k.radius.md)
         .fill(k.c.layer_01)
         .border(1.0, k.c.border_muted)
         .child(
-            text(b.lane.title().to_uppercase())
+            text(title.to_uppercase())
                 .font(k.ty.text_xsmall_medium)
                 .color(k.c.text_faint)
                 .pin(Some(12.0), Some(8.0), None, None),
@@ -526,151 +526,6 @@ fn canvas_view(s: &AppState, sh: &Shown, th: &Theme) -> El {
         })
 }
 
-fn lane_toggle(s: &AppState, lane: Lane, th: &Theme) -> El {
-    let k = th.kit;
-    let on = !s.map.hidden.contains(&lane);
-    let label = if on {
-        format!("{} ✓", lane.title())
-    } else {
-        lane.title().to_owned()
-    };
-    let mut c = row()
-        .key(format!("map/filter/lane/{}", lane.key()))
-        .role("checkbox")
-        .label(lane.title())
-        .checked(on)
-        .h(24.0)
-        .px(9.0)
-        .radius(k.radius.sm)
-        .center()
-        .child(
-            text(label)
-                .font(k.ty.small_medium)
-                .color(if on { k.c.text_strong } else { k.c.text_muted })
-                .a11y_hidden(),
-        )
-        .on_press(move |s: &mut AppState| super::toggle_lane(s, lane));
-    c = if on {
-        c.fill(k.c.layer_03).border(1.0, k.c.border_strong)
-    } else {
-        c.border(1.0, k.c.border_muted)
-    };
-    c
-}
-
-fn header(s: &AppState, vcx: &mut ViewCtx<'_>) -> El {
-    let th = vcx.th;
-    let k = th.kit;
-    let labels: Vec<&str> = EnvFilter::ALL[..6].iter().map(|e| e.label()).collect();
-    let env = Select::new("map/filter/env", &labels)
-        .label("Environment")
-        .width(120.0)
-        .current(Some(s.map.env.label()))
-        .open(s.map.env_open)
-        .on_toggle(|s: &mut AppState| s.map.env_open = !s.map.env_open)
-        .on_close(|s: &mut AppState| s.map.env_open = false)
-        .on_choose(|s: &mut AppState, v: &str, _: &mut Tx| {
-            if let Some(e) = EnvFilter::ALL.into_iter().find(|e| e.label() == v) {
-                super::set_env(s, e);
-            }
-        })
-        .build(k, vcx.layer);
-    let mut bar = row()
-        .key("map/header")
-        .w_full()
-        .min_h(40.0)
-        .px(12.0)
-        .py(6.0)
-        .gap(8.0)
-        .center_y()
-        .flex_wrap()
-        .child(
-            text("Map")
-                .font(k.ty.ui_medium)
-                .color(k.c.text_strong)
-                .pr(8.0),
-        );
-    for lane in Lane::ALL {
-        bar = bar.child(lane_toggle(s, lane, th));
-    }
-    bar = bar.child(env).child(el().grow(1.0));
-    let inflight = s.map.facts.inflight();
-    if inflight > 0 {
-        bar = bar.child(
-            row()
-                .key("map/loading")
-                .role("status")
-                .label("Reading facts")
-                .gap(6.0)
-                .center_y()
-                .child(
-                    Spinner::new()
-                        .size(12.0)
-                        .color(th.t.status(StatusHue::Transition))
-                        .build(k)
-                        .a11y_hidden(),
-                )
-                .child(
-                    text(if inflight == 1 {
-                        "Reading 1 target…".to_owned()
-                    } else {
-                        format!("Reading {inflight} targets…")
-                    })
-                    .font(k.ty.small)
-                    .color(k.c.text_muted),
-                ),
-        );
-    }
-    if s.map.facts.entries.values().any(|e| e.pipes_need_sign_in) {
-        bar = bar.child(
-            row()
-                .key("map/warning/pipes-auth")
-                .role("button")
-                .label("Sign in to see ClickPipes")
-                .h(24.0)
-                .px(8.0)
-                .radius(k.radius.sm)
-                .center()
-                .fill(k.c.layer_02)
-                .border(1.0, k.c.border_strong)
-                .child(
-                    text("Sign in to see ClickPipes")
-                        .font(k.ty.small_medium)
-                        .color(k.c.text_base)
-                        .a11y_hidden(),
-                )
-                .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
-                    if let Some(a) = crate::action::find("cloud.sign-in")
-                        && (a.enabled)(s).is_ok()
-                    {
-                        (a.run)(s, tx);
-                    }
-                }),
-        );
-    }
-    bar.child(
-        Button::new("⧉ Copy as Mermaid")
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Small)
-            .on_press_tx(|s: &mut AppState, tx: &mut Tx| tx.copy(super::mermaid(s)))
-            .build(k)
-            .key("map/copy-mermaid"),
-    )
-    .child(
-        IconButton::new(&FIT_ICON)
-            .variant(IconButtonVariant::GhostMuted)
-            .control_size(ControlSize::Small)
-            .label("Fit map")
-            .help("Fit map")
-            .shortcut("⌘0")
-            .on_press(|s: &mut AppState| {
-                fit(s);
-            })
-            .build(k)
-            .key("map/fit"),
-    )
-}
-
 fn mermaid_body(sh: &Shown, th: &Theme) -> Option<El> {
     let k = th.kit;
     let card =
@@ -703,7 +558,7 @@ fn mermaid_body(sh: &Shown, th: &Theme) -> Option<El> {
 pub fn view(s: &AppState, _id: TabId, _cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) -> El {
     let th = vcx.th;
     let k = th.kit;
-    let head = header(s, vcx);
+    let head = super::header::header(s, vcx);
     let body = match &s.map.shown {
         Some(sh) if super::mermaid_renderer(s) => {
             mermaid_body(sh, th).unwrap_or_else(|| canvas_view(s, sh, th))

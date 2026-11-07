@@ -1,6 +1,6 @@
 //! `map`: the infrastructure map (WB-036, 02-ux "Infrastructure map", vision item 6). One
-//! singleton tab, kind `"map"`: every inventory target as a card in its lane (Local, Cloud,
-//! Remote), external sources on the left, pinned consumers on the right, and edges for ClickPipes,
+//! singleton tab, kind `"map"`: every local and remote target and the active organization's Cloud
+//! services (FU-21, D-18) as a card in its lane (Local, Cloud · <org>, Remote), external sources on the left, pinned consumers on the right, and edges for ClickPipes,
 //! Kafka / queue / Postgres engines, Distributed and `remote()` links, consumers and compare
 //! pairs. `wb_lineage::infra` builds and lays it out; it draws on WB-035's canvas pieces (camera,
 //! edge shapes). Facts are fetched only while the tab is visible (`facts.rs`).
@@ -13,12 +13,16 @@
 //! `[map] renderer = "mermaid"` draws the view-only Mermaid fallback instead.
 //!
 //! Keys: `map/tab`, `map/header`, `map/filter/lane/<lane>`, `map/filter/env`, `map/copy-mermaid`,
-//! `map/fit`, `map/warning/pipes-auth`, `map/loading`, `map/canvas`, `map/world`, `map/edges`,
+//! `map/fit`, `map/refresh`, `map/org`, `map/capped`, `map/load-more`, `map/warning/pipes-auth`,
+//! `map/loading`, `map/canvas`, `map/world`, `map/edges`,
 //! `map/edges-stale`, `map/lane/<lane>` (+ `/hint`, `/register`), `map/node/<NodeId>`,
 //! `map/edge/<EdgeId>`, `map/register/<NodeId>`, `map/as-of/<NodeId>`, `map/mermaid`, `map/empty`;
 //! the inspector's `inspector/map/pipe`.
 
+#[cfg(test)]
+mod cap_tests;
 pub mod facts;
+mod header;
 pub mod scenes;
 #[cfg(test)]
 mod tests;
@@ -99,6 +103,8 @@ pub struct Shown {
     pub size: [f32; 2],
     /// Stale target keys and their "as of" times.
     pub as_of: BTreeMap<String, String>,
+    /// The Cloud lane's title: "Cloud · <active organization>".
+    pub cloud_title: String,
 }
 
 /// What the derived view was built from: it is rebuilt when any of it moves.
@@ -110,6 +116,7 @@ struct Sig {
     pairs: u64,
     hidden: BTreeSet<Lane>,
     env: EnvFilter,
+    org: Option<String>,
 }
 
 /// `AppState::map`.
@@ -124,6 +131,8 @@ pub struct State {
     pub fit_pending: bool,
     pub moved: bool,
     pub facts: facts::Facts,
+    /// Running Cloud services that get facts ([`facts::PAGE`] per open, plus "Load 20 more").
+    pub limit: usize,
     pub shown: Option<Arc<Shown>>,
     sig: Option<Sig>,
     /// The edge whose chip was pressed (the inspector shows a ClickPipe's).
@@ -153,6 +162,7 @@ impl Default for State {
             fit_pending: true,
             moved: false,
             facts: facts::Facts::default(),
+            limit: facts::PAGE,
             shown: None,
             sig: None,
             selected_edge: None,
@@ -175,6 +185,10 @@ pub fn active(s: &AppState) -> Option<TabId> {
 
 /// Opens (or focuses) the Map tab.
 pub fn open(s: &mut AppState) -> TabId {
+    if !s.map.tab.is_some_and(|t| s.shell.tabs.contains(t)) {
+        // A new open: the first page of running Cloud services again.
+        s.map.limit = facts::PAGE;
+    }
     let id = s.shell.tabs.open(KIND);
     s.map.tab = Some(id);
     s.shell.sync();
@@ -255,6 +269,7 @@ fn sig(s: &AppState) -> Sig {
         pairs: pair_store(s).generation(),
         hidden: s.map.hidden.clone(),
         env: s.map.env,
+        org: s.inventory.active_org().map(str::to_owned),
     }
 }
 
@@ -281,10 +296,8 @@ fn derive(s: &AppState) -> Shown {
     let inputs = facts::inputs(s);
     let full = infra::extract(&inputs);
     let tags = &s.env_tags.tags;
-    let hidden: BTreeSet<NodeId> = s
-        .inventory
-        .store
-        .iter()
+    let hidden: BTreeSet<NodeId> = facts::shown_targets(s)
+        .into_iter()
         .filter(|t| {
             let lane = facts::infra_target(t).lane;
             s.map.hidden.contains(&lane) || !s.map.env.matches(t, tags)
@@ -321,6 +334,10 @@ fn derive(s: &AppState) -> Shown {
         graph: Arc::new(graph),
         lay: Arc::new(lay),
         as_of: facts::as_of(s),
+        cloud_title: match s.inventory.active_org_name() {
+            n if n.is_empty() => Lane::Cloud.title().to_owned(),
+            n => format!("{} · {n}", Lane::Cloud.title()),
+        },
     }
 }
 
@@ -502,6 +519,12 @@ fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     }
     if !s.map.frozen && facts::schedule(s) {
         changed = true;
+    }
+    if !s.map.frozen
+        && let Some(at) = facts::next_expiry(s)
+    {
+        // The slow auto refresh: look again when the first facts expire.
+        tx.wake_after(Duration::from_secs_f64((at - now).max(0.0) + 0.01));
     }
     changed |= sync(s);
     if s.map.facts.inflight() > 0 && s.services.waker().is_none() {

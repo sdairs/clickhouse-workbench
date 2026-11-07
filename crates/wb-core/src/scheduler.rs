@@ -101,6 +101,9 @@ impl Default for Cadence {
     }
 }
 
+/// An unfocused window stops every background Cloud loop after this long (seconds; FU-21, D-18).
+pub const DORMANT_AFTER: f64 = 60.0;
+
 /// The Postgres lane's backoff cap while Docker is down (WB-015).
 pub const DOCKER_BACKOFF_CAP: f64 = 30.0;
 /// Each boosted run lengthens the next interval by this factor, up to `boost_max`.
@@ -127,6 +130,10 @@ pub struct Scheduler {
     cloud_paused: bool,
     /// Per-kind base intervals that replace the cadence table's (WB-017: orgs every 10 min).
     intervals: BTreeMap<RefreshKind, f64>,
+    /// When the window stopped being focused (FU-21's dormancy).
+    unfocused_since: Option<AppTime>,
+    /// The latest time the scheduler saw (`due_lanes`, `set_visibility`).
+    now: AppTime,
 }
 
 impl Default for Scheduler {
@@ -144,6 +151,8 @@ impl Scheduler {
             lanes: BTreeMap::new(),
             cloud_paused: false,
             intervals: BTreeMap::new(),
+            unfocused_since: None,
+            now: 0.0,
         }
     }
 
@@ -194,13 +203,51 @@ impl Scheduler {
     }
 
     /// Hidden pauses everything; coming back from hidden makes every watched kind due at once.
-    pub fn set_visibility(&mut self, v: Visibility, _now: AppTime) {
+    /// Unfocused for more than [`DORMANT_AFTER`] pauses Cloud (FU-21): focus then makes the
+    /// organizations' lists due once (not the org list, which keeps its own 10 minutes).
+    pub fn set_visibility(&mut self, v: Visibility, now: AppTime) {
+        self.now = self.now.max(now);
         if self.visibility == Visibility::Hidden && v != Visibility::Hidden {
             for s in self.lanes.values_mut() {
                 s.forced = true;
             }
+        } else if v == Visibility::Focused && self.cloud_dormant(now) {
+            for (l, s) in self.lanes.iter_mut() {
+                if matches!(
+                    l.kind,
+                    RefreshKind::CloudServices { .. } | RefreshKind::CloudPostgres { .. }
+                ) {
+                    s.forced = true;
+                }
+            }
+        }
+        match v {
+            Visibility::Focused => self.unfocused_since = None,
+            // Shown again (unfocused): the minute starts now.
+            _ if self.unfocused_since.is_none() || self.visibility == Visibility::Hidden => {
+                self.unfocused_since = Some(now)
+            }
+            _ => {}
         }
         self.visibility = v;
+    }
+
+    /// Whether background Cloud work stops at `now`: the window is hidden, or unfocused for more
+    /// than [`DORMANT_AFTER`]. Every background Cloud loop (inventory, activity, Map, lineage)
+    /// follows it.
+    pub fn cloud_dormant(&self, now: AppTime) -> bool {
+        match self.visibility {
+            Visibility::Hidden => true,
+            Visibility::Focused => false,
+            Visibility::Visible => self
+                .unfocused_since
+                .is_some_and(|t| now - t > DORMANT_AFTER),
+        }
+    }
+
+    /// [`cloud_dormant`](Self::cloud_dormant) at the latest time the scheduler saw.
+    pub fn background_paused(&self) -> bool {
+        self.cloud_dormant(self.now)
     }
 
     /// Refreshes `k` at the boost cadence (2 s rising to 5 s) until `until`.
@@ -220,6 +267,7 @@ impl Scheduler {
 
     /// The lanes due at `now`, now in flight. A lane is never in flight twice.
     pub fn due_lanes(&mut self, now: AppTime) -> Vec<Lane> {
+        self.now = self.now.max(now);
         let due: Vec<Lane> = self
             .lanes
             .iter()
@@ -315,7 +363,7 @@ impl Scheduler {
     fn due_at(&self, l: &Lane, s: &LaneState, now: AppTime) -> Option<AppTime> {
         if self.visibility == Visibility::Hidden
             || s.in_flight
-            || (self.cloud_paused && l.kind.is_cloud())
+            || (l.kind.is_cloud() && (self.cloud_paused || self.cloud_dormant(now)))
         {
             return None;
         }
@@ -468,7 +516,17 @@ mod tests {
             s.completed(&RefreshKind::LocalGlobal, Ok(()), global);
             s.completed(&project(), Ok(()), global);
             let cloud_due = s.due(cloud);
-            assert!(cloud_due.contains(&RefreshKind::CloudOrgs) && cloud_due.contains(&services()));
+            if v == Visibility::Focused {
+                assert!(
+                    cloud_due.contains(&RefreshKind::CloudOrgs) && cloud_due.contains(&services())
+                );
+            } else {
+                // Unfocused past a minute: Cloud is dormant (FU-21).
+                assert!(
+                    !cloud_due.iter().any(RefreshKind::is_cloud),
+                    "{cloud_due:?}"
+                );
+            }
         }
     }
 
@@ -630,9 +688,51 @@ mod tests {
         s.set_visibility(Visibility::Visible, 600.0);
         assert_eq!(s.interval(&lane(&orgs, None), 600.0), Some(600.0));
         // A failure still backs off, capped at the override.
+        s.set_visibility(Visibility::Focused, 1200.0);
         assert!(s.due(1200.0).contains(&orgs));
         let e = ChctlError::Timeout;
         s.completed(&orgs, Err(&e), 1200.0);
         assert_eq!(s.interval(&lane(&orgs, None), 1200.0), Some(600.0));
+    }
+
+    #[test]
+    fn an_unfocused_minute_stops_cloud_and_focus_refreshes_the_org_lists_once() {
+        let orgs = RefreshKind::CloudOrgs;
+        let pg = RefreshKind::CloudPostgres { org: "o".into() };
+        let mut s = sched(&[project(), orgs.clone(), services(), pg.clone()]);
+        s.set_interval(orgs.clone(), 600.0);
+        run(&mut s, 0.0, Ok(()));
+        s.set_visibility(Visibility::Visible, 10.0);
+        assert!(!s.cloud_dormant(70.0), "a minute is allowed");
+        assert!(s.cloud_dormant(70.5));
+        // Five unfocused minutes: local keeps its 15 s, Cloud runs nothing.
+        let mut cloud = 0;
+        let mut t = 10.0;
+        while t <= 310.0 {
+            for l in run(&mut s, t, Ok(())) {
+                cloud += usize::from(l.kind.is_cloud());
+            }
+            t += 1.0;
+        }
+        assert_eq!(
+            cloud, 0,
+            "no Cloud call while unfocused (90 s unfocused cadence)"
+        );
+        assert!(s.background_paused());
+        s.set_visibility(Visibility::Focused, 311.0);
+        assert!(!s.background_paused());
+        let due: Vec<RefreshKind> = s.due(311.0);
+        assert!(due.contains(&services()) && due.contains(&pg), "{due:?}");
+        assert!(!due.contains(&orgs), "the org list keeps its own cadence");
+    }
+
+    #[test]
+    fn hidden_is_dormant_at_once() {
+        let mut s = sched(&[services()]);
+        run(&mut s, 0.0, Ok(()));
+        s.set_visibility(Visibility::Hidden, 1.0);
+        assert!(s.cloud_dormant(1.0));
+        s.set_visibility(Visibility::Focused, 2.0);
+        assert!(!s.cloud_dormant(2.0));
     }
 }

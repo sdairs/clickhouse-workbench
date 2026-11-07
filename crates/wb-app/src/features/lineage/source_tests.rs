@@ -131,6 +131,7 @@ fn transport(name: &str, with_targets: bool, refreshes: Option<Script>) -> Arc<S
 fn source(t: Arc<ScriptedTransport>, pipes: Option<PipesFetch>) -> QueryLineageSource {
     let tr: Arc<dyn QueryTransport> = t;
     QueryLineageSource {
+        known_pipes: None,
         resolve: Arc::new(move || Ok(tr.clone())),
         cloud: pipes.is_some(),
         pipes,
@@ -279,6 +280,32 @@ fn clickpipes_exit_4_keeps_the_graph_with_a_sign_in_chip() {
     assert!(!g.nodes.is_empty(), "the graph still draws");
     assert_eq!(fake.calls().len(), 1);
     assert_eq!(fake.calls()[0].rule, Some(0));
+}
+
+/// FU-21: ClickPipes already in the shared cache are used as they are; chctl isn't asked.
+#[test]
+fn known_clickpipes_are_used_without_a_read() {
+    let (p, fake) = pipes(&format!(
+        "name = \"t\"\nchctl_version = \"0.5.0\"\n[[rule]]\n{LIST_ARGV}\nstdout = \"chctl/cloud-clickpipe-list.json\"\n"
+    ));
+    let want = expected("clickpipes-cloud.json").clickpipes;
+    let mut src = source(transport("clickpipes-cloud.json", true, None), Some(p));
+    src.known_pipes = Some(PipesFact {
+        rows: want.clone(),
+        ..PipesFact::default()
+    });
+    let got = block(src.fetch(&cloud())).unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(got.inputs.clickpipes, want);
+    assert!(fake.calls().is_empty(), "{:?}", fake.calls());
+    // A cached exit 4 keeps its chip.
+    let mut src = source(transport("clickpipes-cloud.json", true, None), None);
+    src.known_pipes = Some(PipesFact {
+        need_sign_in: true,
+        ..PipesFact::default()
+    });
+    let got = block(src.fetch(&cloud())).unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(got.warnings, [FetchWarning::PipesNeedSignIn]);
+    assert!(PipesFact::from_parts(&got.inputs.clickpipes, &got.warnings).need_sign_in);
 }
 
 #[test]
