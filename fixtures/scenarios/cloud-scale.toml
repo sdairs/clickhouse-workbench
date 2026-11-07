@@ -1,0 +1,103 @@
+# FU-20: Cloud at scale, for the request-budget load test. 9 organizations ("Scale Org 1".."9"),
+# 150 services (17 in orgs 1-6, 16 in orgs 7-9; running, idle and stopped in a fixed mix), no
+# Cloud Postgres, ClickPipes on the first service of orgs 1-3, signed in with an API key. With the
+# flag `limited` set, every Cloud command answers `rate_limited` (HTTP 429). Lineage and Map
+# queries over the Query API answer nothing useful: the test counts calls, not graphs.
+#
+#   WB_FAKE_CHCTL=fixtures/scenarios/cloud-scale.toml cargo run -p wb-app
+name = "cloud-scale"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["cloud", "**"]
+when = "limited"
+exit = 1
+stderr = "chctl/cloud-rate-limited.stderr"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--global", "--json"]
+stdout = "chctl/local-clickhouse-list.empty.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+stdout = "chctl/local-clickhouse-list.empty.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.api-key.json"
+
+[[rule]]
+argv = ["cloud", "org", "list", "--json"]
+stdout = "chctl/cloud-org-list.scale.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8a00-000000000001", "--json"]
+stdout = "chctl/cloud-service-list.scale-org1.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8a00-000000000002", "--json"]
+stdout = "chctl/cloud-service-list.scale-org2.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8a00-000000000003", "--json"]
+stdout = "chctl/cloud-service-list.scale-org3.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8a00-000000000004", "--json"]
+stdout = "chctl/cloud-service-list.scale-org4.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8a00-000000000005", "--json"]
+stdout = "chctl/cloud-service-list.scale-org5.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8a00-000000000006", "--json"]
+stdout = "chctl/cloud-service-list.scale-org6.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8a00-000000000007", "--json"]
+stdout = "chctl/cloud-service-list.scale-org7.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8a00-000000000008", "--json"]
+stdout = "chctl/cloud-service-list.scale-org8.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8a00-000000000009", "--json"]
+stdout = "chctl/cloud-service-list.scale-org9.json"
+
+[[rule]]
+argv = ["cloud", "postgres", "list", "**"]
+stdout = "chctl/cloud-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "clickpipe", "list", "00000000-0000-4000-8b01-000000000001", "**"]
+stdout = "chctl/cloud-clickpipe-list.json"
+
+[[rule]]
+argv = ["cloud", "clickpipe", "list", "00000000-0000-4000-8b02-000000000001", "**"]
+stdout = "chctl/cloud-clickpipe-list.json"
+
+[[rule]]
+argv = ["cloud", "clickpipe", "list", "00000000-0000-4000-8b03-000000000001", "**"]
+stdout = "chctl/cloud-clickpipe-list.json"
+
+[[rule]]
+argv = ["cloud", "clickpipe", "list", "**"]
+stdout_inline = "[]"
+
+[[rule]]
+argv = ["cloud", "activity", "list", "**"]
+stdout_inline = "[]"
+
+[[rule]]
+argv = ["cloud", "service", "query", "**"]
+stdout_inline = ""

@@ -100,6 +100,12 @@ impl ChctlRunner {
 - **Secrets never in argv**: SQL and secrets go on stdin (`Invocation::stdin_secret`). Where chctl only takes a secret as a
   flag (`cloud auth login --api-secret`), the app drives the command's `--interactive` mode over a PTY (WB-016) and
   CHG-08 asks chctl for a stdin path.
+- **One Cloud spawn path** (D-18, FU-20): every Cloud-capable `Chctl` the app builds is a `wb_core::budget::Budgeted`
+  over one `SharedBudget` (token bucket, lanes for writes / person reads / background reads, merged identical
+  reads, one shared 429 pause), and the app's runner refuses a `cloud …` invocation without its `BudgetTicket`.
+  Per-feature concurrency caps (the runner's four permits, the Map's four targets) bound parallelism only; the
+  budget bounds requests per second across features. Headless runs answer inline from fixtures (`respond_now`)
+  and spawn nothing, so they are not budgeted.
 - **Every invocation is a `CommandRecord`** (args with secrets redacted, cwd, start, duration, exit, error code)
   in the command log, which the UI shows and can copy as a shell script.
 - **No `--wait`**: chctl deliberately doesn't block on Cloud state changes. Long operations are `Job`s in

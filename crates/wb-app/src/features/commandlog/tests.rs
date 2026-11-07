@@ -256,3 +256,52 @@ fn the_log_fills_as_m0_demo_refreshes() {
         "the table follows the newest row"
     );
 }
+
+/// FU-20: a Cloud call's wait for the request budget shows in the inspector past 100 ms.
+#[test]
+fn the_inspector_shows_a_budget_wait_over_100_ms() {
+    let mut rt = scene(scenes::populated);
+    let record = |id: u64, queued_ms: u64| {
+        let ticket = wb_chctl::BudgetTicket {
+            id,
+            granted_at: 0.0,
+            queued_ms,
+        };
+        let inv = wb_chctl::Invocation::new(["cloud", "org", "list", "--json"])
+            .label(format!("budget {id}"))
+            .with_ticket(ticket);
+        let mut r = CommandRecord::for_invocation(
+            id,
+            uuid::Uuid::from_u128(u128::from(id)),
+            &inv,
+            "app:workbench",
+        );
+        r.outcome = Outcome::Ok;
+        r.duration_ms = Some(40);
+        r
+    };
+    for (id, queued) in [(9_001, 2_500), (9_002, 50)] {
+        let r = record(id, queued);
+        assert_eq!(r.queued_ms, Some(queued));
+        rt.update(move |s, _| {
+            crate::services::sink(s).record(&r);
+            land(s);
+            let label = format!("budget {id}");
+            let shown = s
+                .commandlog
+                .shown()
+                .find(|r| r.label.as_deref() == Some(label.as_str()));
+            let shown = shown.map(|r| r.id).expect("the record is in the log");
+            select(s, shown);
+            s.shell.inspector.set_open(true);
+            s.shell.sync();
+        });
+        settle(&mut rt);
+        assert!(rt.find("commandlog/inspector").is_some());
+        let shown = rt.find("commandlog/inspector/queued").is_some();
+        assert_eq!(shown, queued > inspector::QUEUED_SHOWN_MS, "record {id}");
+        if shown {
+            assert!(texts(&rt).contains("2.50 s"), "{}", texts(&rt));
+        }
+    }
+}

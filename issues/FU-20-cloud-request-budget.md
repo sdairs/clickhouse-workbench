@@ -62,3 +62,11 @@ lazy organizations, Map cache). Not in scope: what each feature fetches (FU-21),
 sidebar structure (FU-21 owns `refresh.rs` and `scheduler.rs`); FU-21 runs in parallel.
 
 ## Log
+
+- 2026-11-07 — merged. D-18 part 1. Landed: `wb-core/src/budget.rs` CloudBudget (burst 8, 2/s, `[cloud]` settings,
+  write > person > background lanes, shared 429 pause with Retry-After or 5 s→2 min backoff, probe after a pause,
+  Retry now); `Budgeted` wrapper merges identical reads (never writes/secrets); one spawn path in `services.rs` with
+  `RunnerConfig::require_budget` refusing unbudgeted `cloud …` invocations; API-key login PTY budgeted;
+  `CommandRecord.queued_ms` + inspector note; chip "Cloud · rate-limited" with faint `?`; load test on
+  `cloud-scale.toml` (9 orgs, 150 services); scene `cloud-rate-limited`; contract rules 6–7 in 03-chctl-contract.md.
+  Map/Lineage ClickPipes reads were left in the person lane for FU-21. Passed round 1.

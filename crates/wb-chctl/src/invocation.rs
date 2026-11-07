@@ -7,6 +7,19 @@ use std::time::Duration;
 use crate::redact;
 use crate::secret::Secret;
 
+/// A token from the app's Cloud request budget (`wb_core::budget`, D-18), stamped on a Cloud
+/// invocation just before it is spawned. A runner built with `RunnerConfig::require_budget`
+/// refuses any `cloud …` invocation without one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BudgetTicket {
+    /// Unique per budget.
+    pub id: u64,
+    /// The budget clock's time (seconds) when the token was granted.
+    pub granted_at: f64,
+    /// Time spent waiting for the token or a rate-limit pause.
+    pub queued_ms: u64,
+}
+
 /// Default timeout for a read.
 pub const READ_TIMEOUT: Duration = Duration::from_secs(30);
 /// Default timeout for a `mutating` invocation.
@@ -34,6 +47,11 @@ pub struct Invocation {
     pub label: Option<String>,
     /// The target this acts on, as a `TargetId::key()` string.
     pub target: Option<String>,
+    /// A background read (a poll or prefetch): the Cloud budget serves person-initiated reads and
+    /// writes first (D-18).
+    pub background: bool,
+    /// Set by the Cloud budget when this invocation got its token.
+    pub budget: Option<BudgetTicket>,
 }
 
 impl Invocation {
@@ -96,6 +114,23 @@ impl Invocation {
         self
     }
 
+    /// Marks a background read ([`Invocation::background`]).
+    pub fn background(mut self) -> Self {
+        self.background = true;
+        self
+    }
+
+    /// Stamps the budget's token.
+    pub fn with_ticket(mut self, t: BudgetTicket) -> Self {
+        self.budget = Some(t);
+        self
+    }
+
+    /// A `cloud …` command: it talks to the ClickHouse Cloud API and is budgeted (D-18).
+    pub fn is_cloud(&self) -> bool {
+        self.args.first().is_some_and(|a| a == "cloud")
+    }
+
     /// The timeout that applies: the explicit one, else the read or mutating default.
     pub fn effective_timeout(&self) -> Duration {
         self.timeout.unwrap_or(if self.mutating {
@@ -152,6 +187,8 @@ impl fmt::Debug for Invocation {
             .field("mutating", &self.mutating)
             .field("label", &self.label)
             .field("target", &self.target)
+            .field("background", &self.background)
+            .field("budget", &self.budget)
             .finish()
     }
 }

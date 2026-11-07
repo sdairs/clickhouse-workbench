@@ -5,6 +5,7 @@
 
 pub mod activity;
 pub mod agents;
+pub mod budget;
 pub mod command_log;
 pub mod compare_pairs;
 pub mod consumers;
