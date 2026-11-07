@@ -1,0 +1,445 @@
+{
+  "note": "WB-040 drift pair, LEFT: captured from clickhouse local 26.9 (rows of WB-039's queries) and made Cloud-like by hand as WB-039's cloud seed was: SharedMergeTree, Cloud's storage policy, a Replicated database. An older shop schema: orders without note, a narrower user_id, Float64 amounts, a 30-day TTL and a legacy column; events ordered by ts; old_events still there.",
+  "database": [
+    {
+      "name": "shop",
+      "engine": "Replicated"
+    }
+  ],
+  "tables": [
+    {
+      "database": "shop",
+      "name": "events",
+      "engine": "SharedMergeTree",
+      "ddl": "CREATE TABLE shop.events\n(\n    `ts` DateTime,\n    `user_id` UInt64,\n    `kind` String\n)\nENGINE = SharedMergeTree('/clickhouse/tables/{uuid}/{shard}', '{replica}')\nORDER BY ts\nSETTINGS index_granularity = 8192, storage_policy = 's3_with_keeper'",
+      "create_table_query": "CREATE TABLE shop.events (`ts` DateTime, `user_id` UInt64, `kind` String) ENGINE = SharedMergeTree('/clickhouse/tables/{uuid}/{shard}', '{replica}') ORDER BY ts SETTINGS index_granularity = 8192, storage_policy = 's3_with_keeper'",
+      "total_rows": 0,
+      "total_bytes": 0,
+      "modified": "2026-11-06 09:12:30"
+    },
+    {
+      "database": "shop",
+      "name": "events_in",
+      "engine": "Null",
+      "ddl": "CREATE TABLE shop.events_in\n(\n    `ts` DateTime,\n    `user_id` UInt64,\n    `kind` String\n)\nENGINE = `Null`",
+      "create_table_query": "CREATE TABLE shop.events_in (`ts` DateTime, `user_id` UInt64, `kind` String) ENGINE = `Null`",
+      "total_rows": 0,
+      "total_bytes": 0,
+      "modified": "2026-11-06 09:12:30"
+    },
+    {
+      "database": "shop",
+      "name": "geo",
+      "engine": "SharedMergeTree",
+      "ddl": "CREATE TABLE shop.geo\n(\n    `country` String,\n    `region` String\n)\nENGINE = SharedMergeTree('/clickhouse/tables/{uuid}/{shard}', '{replica}')\nORDER BY country\nSETTINGS index_granularity = 8192, storage_policy = 's3_with_keeper'",
+      "create_table_query": "CREATE TABLE shop.geo (`country` String, `region` String) ENGINE = SharedMergeTree('/clickhouse/tables/{uuid}/{shard}', '{replica}') ORDER BY country SETTINGS index_granularity = 8192, storage_policy = 's3_with_keeper'",
+      "total_rows": 0,
+      "total_bytes": 0,
+      "modified": "2026-11-06 09:12:30"
+    },
+    {
+      "database": "shop",
+      "name": "mv_land",
+      "engine": "MaterializedView",
+      "ddl": "CREATE MATERIALIZED VIEW shop.mv_land TO shop.events\n(\n    `ts` DateTime,\n    `user_id` UInt64,\n    `kind` String\n)\nAS SELECT\n    ts,\n    user_id,\n    kind\nFROM shop.events_in",
+      "create_table_query": "CREATE MATERIALIZED VIEW shop.mv_land TO shop.events (`ts` DateTime, `user_id` UInt64, `kind` String) AS SELECT ts, user_id, kind FROM shop.events_in",
+      "total_rows": null,
+      "total_bytes": null,
+      "modified": "2026-11-06 09:12:30"
+    },
+    {
+      "database": "shop",
+      "name": "old_events",
+      "engine": "SharedMergeTree",
+      "ddl": "CREATE TABLE shop.old_events\n(\n    `ts` DateTime,\n    `payload` String\n)\nENGINE = SharedMergeTree('/clickhouse/tables/{uuid}/{shard}', '{replica}')\nORDER BY ts\nSETTINGS index_granularity = 8192, storage_policy = 's3_with_keeper'",
+      "create_table_query": "CREATE TABLE shop.old_events (`ts` DateTime, `payload` String) ENGINE = SharedMergeTree('/clickhouse/tables/{uuid}/{shard}', '{replica}') ORDER BY ts SETTINGS index_granularity = 8192, storage_policy = 's3_with_keeper'",
+      "total_rows": 0,
+      "total_bytes": 0,
+      "modified": "2026-11-06 09:12:30"
+    },
+    {
+      "database": "shop",
+      "name": "orders",
+      "engine": "SharedMergeTree",
+      "ddl": "CREATE TABLE shop.orders\n(\n    `id` UInt64,\n    `ts` DateTime,\n    `user_id` UInt16,\n    `status` Enum8('new' = 1, 'paid' = 2),\n    `amount` Float64,\n    `country` LowCardinality(String),\n    `region` String COMMENT 'sales region',\n    `legacy_flag` UInt8\n)\nENGINE = SharedMergeTree('/clickhouse/tables/{uuid}/{shard}', '{replica}')\nORDER BY (id, ts)\nTTL ts + toIntervalDay(30)\nSETTINGS index_granularity = 8192, storage_policy = 's3_with_keeper'",
+      "create_table_query": "CREATE TABLE shop.orders (`id` UInt64, `ts` DateTime, `user_id` UInt16, `status` Enum8('new' = 1, 'paid' = 2), `amount` Float64, `country` LowCardinality(String), `region` String COMMENT 'sales region', `legacy_flag` UInt8) ENGINE = SharedMergeTree('/clickhouse/tables/{uuid}/{shard}', '{replica}') ORDER BY (id, ts) TTL ts + toIntervalDay(30) SETTINGS index_granularity = 8192, storage_policy = 's3_with_keeper'",
+      "total_rows": 0,
+      "total_bytes": 0,
+      "modified": "2026-11-06 09:12:30"
+    }
+  ],
+  "columns": [
+    {
+      "table": "events",
+      "name": "ts",
+      "type": "DateTime",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 1,
+      "is_in_primary_key": 1
+    },
+    {
+      "table": "events",
+      "name": "user_id",
+      "type": "UInt64",
+      "position": 2,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "events",
+      "name": "kind",
+      "type": "String",
+      "position": 3,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "events_in",
+      "name": "ts",
+      "type": "DateTime",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "events_in",
+      "name": "user_id",
+      "type": "UInt64",
+      "position": 2,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "events_in",
+      "name": "kind",
+      "type": "String",
+      "position": 3,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "geo",
+      "name": "country",
+      "type": "String",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 1,
+      "is_in_primary_key": 1
+    },
+    {
+      "table": "geo",
+      "name": "region",
+      "type": "String",
+      "position": 2,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "mv_land",
+      "name": "ts",
+      "type": "DateTime",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "mv_land",
+      "name": "user_id",
+      "type": "UInt64",
+      "position": 2,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "mv_land",
+      "name": "kind",
+      "type": "String",
+      "position": 3,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "old_events",
+      "name": "ts",
+      "type": "DateTime",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 1,
+      "is_in_primary_key": 1
+    },
+    {
+      "table": "old_events",
+      "name": "payload",
+      "type": "String",
+      "position": 2,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "orders",
+      "name": "id",
+      "type": "UInt64",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 1,
+      "is_in_primary_key": 1
+    },
+    {
+      "table": "orders",
+      "name": "ts",
+      "type": "DateTime",
+      "position": 2,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 1,
+      "is_in_primary_key": 1
+    },
+    {
+      "table": "orders",
+      "name": "user_id",
+      "type": "UInt16",
+      "position": 3,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "orders",
+      "name": "status",
+      "type": "Enum8('new' = 1, 'paid' = 2)",
+      "position": 4,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "orders",
+      "name": "amount",
+      "type": "Float64",
+      "position": 5,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "orders",
+      "name": "country",
+      "type": "LowCardinality(String)",
+      "position": 6,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "orders",
+      "name": "region",
+      "type": "String",
+      "position": 7,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "sales region",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "orders",
+      "name": "legacy_flag",
+      "type": "UInt8",
+      "position": 8,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    }
+  ],
+  "merge_tree_settings": [
+    {
+      "name": "index_granularity",
+      "value": "8192"
+    },
+    {
+      "name": "index_granularity_bytes",
+      "value": "10485760"
+    },
+    {
+      "name": "min_bytes_for_wide_part",
+      "value": "10485760"
+    },
+    {
+      "name": "min_rows_for_wide_part",
+      "value": "0"
+    },
+    {
+      "name": "storage_policy",
+      "value": "s3_with_keeper"
+    },
+    {
+      "name": "ttl_only_drop_parts",
+      "value": "0"
+    },
+    {
+      "name": "merge_with_ttl_timeout",
+      "value": "14400"
+    }
+  ],
+  "version": [
+    {
+      "version": "25.10.1.6",
+      "uptime": 86400,
+      "timezone": "UTC"
+    }
+  ],
+  "build_options": [
+    {
+      "name": "VERSION_DESCRIBE",
+      "value": "v25.10.1.6-stable"
+    },
+    {
+      "name": "SYSTEM",
+      "value": "Linux"
+    },
+    {
+      "name": "VERSION_GITHASH",
+      "value": "00000000000000000000000000000000000000a1"
+    },
+    {
+      "name": "BUILD_TYPE",
+      "value": "Release"
+    }
+  ],
+  "settings": [
+    {
+      "name": "async_insert",
+      "value": "1"
+    },
+    {
+      "name": "cloud_mode",
+      "value": "1"
+    },
+    {
+      "name": "cloud_mode_engine",
+      "value": "2"
+    },
+    {
+      "name": "distributed_ddl_output_mode",
+      "value": "none_only_active"
+    },
+    {
+      "name": "max_threads",
+      "value": "4"
+    },
+    {
+      "name": "readonly",
+      "value": "2"
+    }
+  ],
+  "server_settings": [
+    {
+      "name": "background_pool_size",
+      "value": "32"
+    },
+    {
+      "name": "max_concurrent_queries",
+      "value": "1000"
+    },
+    {
+      "name": "max_server_memory_usage",
+      "value": "7730941132"
+    },
+    {
+      "name": "path",
+      "value": "/var/lib/clickhouse/"
+    }
+  ]
+}

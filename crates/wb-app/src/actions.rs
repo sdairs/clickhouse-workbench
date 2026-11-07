@@ -47,6 +47,7 @@ pub static ACTIONS: &[&Action] = &[
     &crate::features::cloud_auth::USE_API_KEY,
     &crate::features::cloud_lifecycle::WAKE,
     &crate::features::commandlog::COPY_SCRIPT,
+    &crate::features::migration::GENERATE,
     &crate::features::compare::OPEN,
     &crate::features::completion::TRIGGER,
     &crate::features::connections::OPEN,

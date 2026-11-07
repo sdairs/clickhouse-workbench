@@ -33,6 +33,7 @@ pub struct AppState {
     pub local_postgres: crate::features::local_postgres::State,
     pub local_servers: crate::features::local_servers::State,
     pub map: crate::features::map::State,
+    pub migration: crate::features::migration::State,
     pub nochctl: crate::features::nochctl::State,
     pub palette: crate::features::palette::PaletteState,
     pub prodsafety: crate::features::prodsafety::State,

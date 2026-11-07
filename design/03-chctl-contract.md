@@ -51,7 +51,7 @@ Commands run with `--json` where they accept it (the exception is `cloud service
 | Stop from another project | `local clickhouse stop NAME --global --project P --json` | WB-013 |
 | Remove (data too) | `local clickhouse remove NAME --json` | WB-013 |
 | Write `.env` | `local clickhouse dotenv NAME [--local] [--user U] [--database D] --json` (never `--password`) | WB-013 |
-| Versions | `local list --json` · `local list --remote --json` · `local which --json` | WB-014 |
+| Versions | `local list --json` · `local list --remote --json` · `local which --json` | WB-014; WB-040's `#[ignore]` round trip reads `which` for the `clickhouse local` binary |
 | Install / use / remove version | `local install V --json` · `local use V --json` · `local remove V --json` | WB-014 |
 | Postgres instances | `local postgres list --json` (Postgres key = `<name>-pg<major>`) | WB-015 |
 | Postgres lifecycle | `local postgres start [NAME] --version TAG [--port P] [--user U] [--database D] [-e K=V]… [--wait-timeout S] --json` → `{name, container_id, image, port, user, password, database}` (chctl generates the password and prints it once; never `--password`, never `-e POSTGRES_PASSWORD`; a resume ignores port/user/database/env) · `stop NAME --version MAJOR --json` · `stop-all --json` · `remove NAME --version MAJOR --json` · `dotenv NAME --version MAJOR [--local] --json` (`vars` hold `POSTGRES_PASSWORD` in plaintext). Codes: `docker_unavailable`, `docker_error`, `container_name_conflict`, `postgres_error`, plus WB-013's. Fixtures `fixtures/chctl/local-postgres-*` | WB-015 |
