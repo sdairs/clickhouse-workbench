@@ -25,7 +25,8 @@ rows/s"). An MV that silently stopped writing is the most common pipeline failur
 
 ## Behaviour
 
-**When it runs.** Off by default per tab; the toggle (`M`) state persists per tab (WB-007 workspace state). While on
+**When it runs.** Off by default per tab; the toggle (`M` on the tab, a feature key: the action registry refuses
+unmodified chords, so the palette action `lineage.metrics.toggle` has no shortcut) state persists per tab (WB-007 workspace state). While on
 and the tab is visible: a probe once per target per session, then the metric queries every 15 s (window ≥ 15 min)
 or 5 s (5 min window); paused when hidden; an idle Cloud service is not queried (the legend says "idle"). Queries
 go through WB-024 with `readonly = true`, tagged `lineage-metrics` (the leading `/* chwb:lineage-metrics */`
@@ -39,13 +40,17 @@ previous `MetricRows` for counter deltas):
 | --- | --- | --- |
 | `Triggers` table → MV | MV's `read_rows / window` (rows pushed into the MV; correct for Null and Kafka sources, which have no parts) | `query_views_log` |
 | `WritesTo` MV → target | MV's `written_rows / window`, errors, p95 duration | `query_views_log` |
-| `WritesTo` RMV → target | `written_rows` of the last refresh ("12k rows / refresh"), not a rate | `view_refreshes` |
-| `Consumes` endpoint → Kafka table | Δ`num_messages_read` / Δt summed over the table's consumers; first sample shows "—" | `kafka_consumers` |
+| `WritesTo` RMV → target | `written_rows` of the last refresh ("12k/refresh"), not a rate | `view_refreshes` |
+| `Consumes` endpoint → Kafka table | Δ`num_messages_read` / Δt summed over the table's consumers; first sample shows "—"; errors are the exceptions the consumers hold | `kafka_consumers` |
 | `Consumes` endpoint → S3Queue / AzureQueue | files and `rows_processed` with `processing_end_time` in the window; failed files as errors | `s3queue_metadata_cache` / `azure_queue_metadata_cache` |
 | `Ingests` pipe → table, and any edge into a table with no better basis | destination's NewPart `rows / window` | `part_log` |
 | Table / MV node badge | NewPart rows/s and last insert time (inner-table rows go to the owning MV) | `part_log` |
 | Refreshable MV node | `every <schedule> · last <last_success_duration_ms> · next <next_refresh_time>`, status, exception | `view_refreshes` (already fetched by WB-035; refreshed with metrics) |
-| Dictionary node | last update, loading duration, `last_exception` | `system.dictionaries` (WB-035 rows) |
+| Dictionary node | last update, loading duration, `last_exception` | `system.dictionaries` (its own read: WB-035's rows lack `loading_start_time` and `loading_duration`) |
+
+Reference edges (`Reads`, `Lookup`, `LoadsFrom`, `DependsOn`, `Unions`, `InnerStorage`) carry no rows: no metrics,
+no label chip. On a card the refresh line is split to fit: `every 1h · next 13:00` as the second line and
+`last 2.1 s` beside the name.
 
 Labels: `12.3k/s`, `210/s`, `<1/s`, `0/s`, `—` (no basis). Edge width grows with `log10(rows/s)` from 1.5 to 5 pt.
 An edge with errors > 0 draws in the danger colour with a count chip; selecting it (label chip press) puts the
@@ -96,13 +101,17 @@ FROM system.kafka_consumers;
 
 SELECT s.database, s.table, c.file_name, c.rows_processed, toString(c.status) AS status, c.processing_end_time, c.exception
 FROM system.s3queue_metadata_cache AS c
-INNER JOIN (SELECT database, table, value AS keeper_path FROM system.s3_queue_settings WHERE name = 'keeper_path') AS s
+INNER JOIN (SELECT DISTINCT database, table, value AS keeper_path FROM system.s3_queue_settings WHERE name = 'keeper_path') AS s
   ON c.zookeeper_path = s.keeper_path
 WHERE c.processing_end_time >= now() - toIntervalMinute({m});   -- same shape for azure_queue_*
 
 SELECT database, view, toString(status) AS status, last_success_duration_ms, written_rows,
        toString(next_refresh_time) AS next_refresh_time, exception
 FROM system.view_refreshes;
+
+SELECT database, name, toString(status) AS status, toString(loading_start_time) AS last_update,
+       loading_duration, last_exception
+FROM system.dictionaries;
 ```
 
 Column names checked against `system.columns` on 26.9 for `kafka_consumers`, `view_refreshes`,
@@ -112,20 +121,21 @@ created on first flush, so the capture step below confirms them with `DESCRIBE`.
 ```rust
 pub struct MetricRows { pub window_secs: u32, pub sampled_at_ms: i64, pub available: Availability,
     pub parts: Vec<PartLogRow>, pub views: Vec<ViewLogRow>, pub kafka: Vec<KafkaConsumerRow>,
-    pub queues: Vec<QueueFileRow>, pub refreshes: Vec<RefreshMetricRow> }       // all #[derive(Deserialize)]
+    pub queues: Vec<QueueFileRow>, pub refreshes: Vec<RefreshMetricRow>, pub dictionaries: Vec<DictionaryMetricRow> } // all #[derive(Deserialize)]
 pub struct Availability { pub part_log: bool, pub query_views_log: bool, pub kafka_consumers: bool, pub s3queue: bool, pub azure_queue: bool }
 pub enum MetricBasis { ViewsLog, PartLog, KafkaDelta, QueueFiles, Refresh, Unavailable }
 pub struct EdgeMetrics { pub rows_per_sec: Option<f64>, pub rows_per_refresh: Option<u64>, pub bytes_per_sec: Option<f64>,
-    pub errors: u64, pub p95_ms: Option<f64>, pub last_exception: Option<String>, pub basis: MetricBasis }
+    pub files: Option<u64> /* queue files */, pub errors: u64, pub p95_ms: Option<f64>, pub last_exception: Option<String>, pub basis: MetricBasis }
 pub struct NodeMetrics { pub inserted_rows_per_sec: Option<f64>, pub last_insert: Option<String>,
-    pub refresh: Option<RefreshBadge>, pub errors: u64 }
+    pub refresh: Option<RefreshBadge>, pub dictionary: Option<DictionaryBadge>, pub errors: u64 }
 pub struct Overlay { pub edges: BTreeMap<EdgeId, EdgeMetrics>, pub nodes: BTreeMap<NodeId, NodeMetrics>, pub available: Availability }
 pub fn overlay(graph: &Graph, now: &MetricRows, previous: Option<&MetricRows>) -> Overlay;
 pub fn format_rate(rows_per_sec: Option<f64>) -> String;
 ```
 
 `view_name` and `view_target` are `db.name` strings; map them to `NodeId` with WB-034's id rules, and inner-table
-names to their MV. A counter that goes backwards (server restart) gives no rate for that sample.
+names to their MV (`overlay::attribute_inner(rows, &inputs.tables)`, which the app runs first, since
+`.inner_id.<uuid>` needs the MV's uuid). A counter that goes backwards (server restart) gives no rate for that sample.
 
 ## UI
 
@@ -165,7 +175,8 @@ Historical charts per edge (WB-032 could draw one later), alerting, Cloud ClickP
 ## Notes
 
 - Capture: on the WB-034 seed server, run `INSERT INTO raw.events_in SELECT now() - number, number % 1000,
-  ['DE', 'FR', 'US'][number % 3 + 1], '' FROM numbers(100000)` three times, then `SYSTEM FLUSH LOGS`, then the
+  ['DE', 'FR', 'US'][number % 3 + 1], '' FROM numbers(100000)` three times with `materialized_views_ignore_errors = 1`
+  (the seed's `mart.mv_orphan` has a dropped target, so a plain insert fails with `UNKNOWN_TABLE`), then `SYSTEM FLUSH LOGS`, then the
   queries above as `FORMAT JSONEachRow` into `seed-traffic.json`. The failing-MV fixture comes from an MV whose
   select divides by a zero column (`intDiv(1, user_id - user_id)`), inserted into with
   `materialized_views_ignore_errors = 1` so the insert still lands.
