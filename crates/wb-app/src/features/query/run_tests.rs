@@ -145,3 +145,364 @@ fn readiness_by_status_and_location() {
         Readiness::Unsupported
     );
 }
+
+/// FU-07: the parameters bar's values reach the server, and the Query API route can't run them.
+#[allow(clippy::expect_used, clippy::unwrap_used)]
+mod params {
+    use std::path::PathBuf;
+    use std::time::{Duration, Instant};
+
+    use rune::{Env, Runtime, TextEdit};
+    use wb_core::{Protocol, Scope, TargetId, Update};
+    use wb_query::fake::{FakeClickHouse, cassette};
+
+    use super::*;
+    use crate::features::history::params::{NEEDS_DIRECT, NEEDS_DIRECT_GUESS};
+
+    const DT: f64 = 1.0 / 60.0;
+    const PROJECT: &str = "/home/user/acme";
+    /// `analytics` in m0-demo: a running Cloud service with no password saved (Query API).
+    const ANALYTICS: &str = "00000000-0000-4000-8000-000000000002";
+
+    fn primed() -> AppState {
+        let mut s = AppState::default();
+        crate::services::prime(&mut s, "m0-demo.toml", PROJECT)
+            .unwrap_or_else(|e| panic!("m0-demo: {e}"));
+        let workers = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .unwrap_or_else(|e| panic!("runtime: {e}"));
+        s.services.set_runtime(workers);
+        s.completion.enabled = false;
+        s
+    }
+
+    fn tab_on(s: &mut AppState, target: TargetId, text: &str) -> TabId {
+        let id = crate::features::query::new_tab(s);
+        crate::features::query::target_chip::set_target(s, id, target);
+        crate::features::query::tests::close_side_pane(s, id);
+        let t = s.query.tab_mut(id);
+        t.set_text(text);
+        t.edit.focused = false;
+        id
+    }
+
+    fn runtime(s: AppState) -> Runtime<AppState> {
+        let env = Env {
+            system_dark: true,
+            scale: 1.0,
+        };
+        let mut rt = Runtime::new(s, crate::view::view, (1280.0, 800.0), env);
+        rt.on_key = Some(crate::shell::on_key);
+        rt.poll = Some(crate::shell::poll);
+        rt.frame(0.0);
+        rt.frame(DT);
+        rt
+    }
+
+    fn set_param(rt: &mut Runtime<AppState>, id: TabId, name: &str, value: &str) {
+        let (name, value) = (name.to_owned(), value.to_owned());
+        rt.update(move |s, _| {
+            let p = s.history.params.get_mut(&id).expect("the tab's parameters");
+            assert!(p.list.iter().any(|(n, _)| *n == name), "{:?}", p.list);
+            p.values.insert(name, TextEdit::new(&value));
+        });
+        rt.frame(DT);
+    }
+
+    #[test]
+    fn each_statement_sends_the_parameters_it_uses_as_param_name() {
+        let tokio = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .unwrap_or_else(|e| panic!("{e}"));
+        let dir = wb_chctl::fake::fixtures_dir().join("http/handwritten");
+        let mut cs = Vec::new();
+        for case in ["select-param", "select-one"] {
+            cs.extend(
+                cassette::load(&dir.join(format!("{case}.json"))).unwrap_or_else(|e| panic!("{e}")),
+            );
+        }
+        let fake = tokio.block_on(FakeClickHouse::with(cs));
+        let mut s = primed();
+        // The local servers' HTTP endpoints point at the fake.
+        let targets: Vec<_> = s
+            .inventory
+            .store
+            .iter()
+            .filter(|t| {
+                t.kind == Engine::ClickHouse && matches!(t.location, Location::Local { .. })
+            })
+            .cloned()
+            .map(|mut t| {
+                for e in &mut t.endpoints {
+                    if e.protocol == Protocol::Http {
+                        e.port = fake.port();
+                    }
+                }
+                t
+            })
+            .collect();
+        s.inventory.store.apply(Update {
+            scope: Scope::LocalProject {
+                project: PathBuf::from(PROJECT),
+                engine: Engine::ClickHouse,
+            },
+            targets,
+            at: 0.0,
+        });
+        let default = TargetId::LocalClickHouse {
+            project: PathBuf::from(PROJECT),
+            name: "default".into(),
+        };
+        let id = tab_on(&mut s, default, "SELECT {n:UInt8} AS n;\nSELECT 1 AS n");
+        let mut rt = runtime(s);
+        set_param(&mut rt, id, "n", "7");
+        assert!(!params_need_direct(&rt.state, id), "HTTP takes parameters");
+        assert!(rt.update_if(|s, tx| start(s, id, RunMode::All, tx)));
+        let until = Instant::now() + Duration::from_secs(20);
+        while rt.state.query.tabs[&id].running() {
+            assert!(Instant::now() < until, "the run never finished");
+            rt.frame(DT);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let ran: Vec<_> = fake
+            .requests()
+            .into_iter()
+            .filter(|r| r.body.starts_with("SELECT") && r.body.ends_with("AS n"))
+            .collect();
+        assert_eq!(ran.len(), 2, "{ran:?}");
+        assert_eq!(ran[0].param("param_n"), Some("7"));
+        assert_eq!(
+            ran[1].param("param_n"),
+            None,
+            "only where the statement uses it"
+        );
+        let entries = &rt.state.query.tabs[&id].results.entries;
+        assert!(
+            entries.iter().all(|e| !e.is_error()),
+            "both statements ran: {:?}",
+            entries.iter().map(|e| &e.state).collect::<Vec<_>>()
+        );
+    }
+
+    fn wait_idle(rt: &mut Runtime<AppState>, id: TabId) {
+        let until = Instant::now() + Duration::from_secs(20);
+        while rt.state.query.tabs[&id].running() {
+            assert!(Instant::now() < until, "the run never finished");
+            rt.frame(DT);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        rt.frame(DT);
+    }
+
+    fn analytics() -> TargetId {
+        TargetId::CloudService {
+            org: crate::features::jobs::DEMO_ORG.into(),
+            id: ANALYTICS.into(),
+        }
+    }
+
+    /// The parameters bar's Query API note, if shown.
+    fn note(rt: &Runtime<AppState>) -> Option<String> {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("history/params/needs-direct") && !e.exiting)
+            .map(|e| e.text.clone().unwrap_or_default())
+    }
+
+    /// Whether the Run button takes focus (is enabled).
+    fn run_enabled(rt: &Runtime<AppState>) -> bool {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("query/run"))
+            .expect("Run")
+            .focusable
+    }
+
+    #[test]
+    fn run_is_disabled_on_the_query_api_while_the_tab_has_parameters() {
+        let mut s = primed();
+        let id = tab_on(&mut s, analytics(), "SELECT {n:UInt8} AS n");
+        let mut rt = runtime(s);
+        // The inventory guesses the Query API, but only a resolve knows (a saved password makes
+        // it HTTP): a fresh tab runs, and the worker refuses the parameterised statement.
+        assert_eq!(rt.state.query.tabs[&id].route, None);
+        assert!(!params_need_direct(&rt.state, id));
+        // A fresh tab with no saved password: the bar's note says the run will fail without one,
+        // and Run stays enabled (only the worker can read the keychain).
+        assert_eq!(note(&rt).as_deref(), Some(NEEDS_DIRECT_GUESS));
+        assert!(run_enabled(&rt), "Run is enabled before a resolve");
+        assert_eq!((crate::features::query::RUN.enabled)(&rt.state), Ok(()));
+        assert!(rt.update_if(|s, tx| start(s, id, RunMode::Current, tx)));
+        wait_idle(&mut rt, id);
+        let tab = &rt.state.query.tabs[&id];
+        assert_eq!(tab.route, Some(Route::QueryApi));
+        let e = &tab.results.entries[0];
+        assert!(e.is_error(), "{:?}", e.state);
+        assert!(
+            matches!(&e.error, Some(QueryError::Connect { message, .. }) if message == NEEDS_DIRECT),
+            "{:?}",
+            e.error
+        );
+
+        // Now the route is known: Run and Run all are disabled while there are parameters.
+        assert!(params_need_direct(&rt.state, id));
+        assert_eq!(note(&rt).as_deref(), Some(NEEDS_DIRECT));
+        let els = rt.elements();
+        for key in ["query/run", "query/run-all"] {
+            let b = els
+                .iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("no {key}"));
+            assert!(!b.focusable, "{key} is disabled");
+            let help = b.help.as_deref().unwrap_or_default();
+            assert!(help.starts_with(NEEDS_DIRECT), "{key}: {help}");
+        }
+        assert_eq!(
+            (crate::features::query::RUN.enabled)(&rt.state),
+            Err(NEEDS_DIRECT)
+        );
+        assert!(!rt.update_if(|s, tx| start(s, id, RunMode::Current, tx)));
+
+        // Without parameters it runs on the Query API as before.
+        rt.update(move |s, _| s.query.tab_mut(id).set_text("SELECT 1"));
+        rt.frame(DT);
+        rt.frame(DT);
+        assert!(!params_need_direct(&rt.state, id));
+        assert_eq!((crate::features::query::RUN.enabled)(&rt.state), Ok(()));
+        assert!(run_enabled(&rt));
+    }
+
+    #[test]
+    fn saving_the_service_password_lets_a_query_api_tab_with_parameters_run_again() {
+        use crate::widgets::secret_reveal::SecretReveal;
+        use wb_core::secrets::{MemoryStore, Secret, SecretKind, SecretStore};
+
+        let mut s = primed();
+        let id = tab_on(&mut s, analytics(), "SELECT {n:UInt8} AS n");
+        let mut rt = runtime(s);
+        assert!(rt.update_if(|s, tx| start(s, id, RunMode::Current, tx)));
+        wait_idle(&mut rt, id);
+        assert_eq!(rt.state.query.tabs[&id].route, Some(Route::QueryApi));
+        assert!(params_need_direct(&rt.state, id));
+        assert!(!run_enabled(&rt), "Run is disabled");
+
+        // The user follows the hint: a reset password's dialog saves it for the service.
+        let store = Arc::new(MemoryStore::new());
+        let dyn_store: Arc<dyn SecretStore> = store.clone();
+        rt.update(move |s, _| {
+            s.cloud_lifecycle.reveal = Some(SecretReveal::new(
+                analytics(),
+                "analytics",
+                "default",
+                Secret::from("wb-test-password"),
+                dyn_store,
+            ));
+        });
+        for _ in 0..30 {
+            rt.frame(DT);
+        }
+        let (x, y) = rt.find("secret_reveal/keychain").expect("the save button");
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        let until = Instant::now() + Duration::from_secs(20);
+        while !rt
+            .state
+            .cloud_lifecycle
+            .reveal
+            .as_ref()
+            .is_some_and(|r| r.saved())
+        {
+            assert!(Instant::now() < until, "the save never landed");
+            rt.frame(DT);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        rt.frame(DT);
+        assert!(
+            store
+                .get(&analytics(), SecretKind::Password)
+                .expect("get")
+                .is_some(),
+            "saved"
+        );
+
+        // The tab resolves again on its next run: Run is enabled.
+        assert_eq!(rt.state.query.tabs[&id].route, None);
+        assert!(!params_need_direct(&rt.state, id));
+        assert_eq!((crate::features::query::RUN.enabled)(&rt.state), Ok(()));
+        rt.update(|s, _| s.cloud_lifecycle.reveal = None);
+        rt.frame(DT);
+        assert!(run_enabled(&rt), "Run is enabled again");
+    }
+
+    #[test]
+    fn a_cloud_service_with_a_saved_password_sends_parameters_on_a_fresh_tab() {
+        use wb_core::secrets::{CachedSecrets, MemoryStore, Secret, SecretKind};
+        use wb_query::conn::ConnectionResolver;
+        use wb_query::http::{HttpDirect, HttpEndpoint};
+        use wb_query::transport::Resolved;
+
+        let tokio = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .unwrap_or_else(|e| panic!("{e}"));
+        let dir = wb_chctl::fake::fixtures_dir().join("http/handwritten");
+        let cs = cassette::load(&dir.join("select-param.json")).unwrap_or_else(|e| panic!("{e}"));
+        let fake = tokio.block_on(FakeClickHouse::with(cs));
+        let mut s = primed();
+        // `analytics` with a password in the in-memory store: the real resolver picks HTTP. The
+        // Cloud endpoint is TLS, so the transport it picked is pointed at the fake instead.
+        let secrets = Arc::new(CachedSecrets::new(Arc::new(MemoryStore::new())));
+        secrets
+            .set(
+                &analytics(),
+                SecretKind::Password,
+                Secret::from("wb-test-password"),
+            )
+            .expect("set");
+        let conn = Arc::new(ConnectionResolver::new(secrets));
+        let port = fake.port();
+        s.query.resolver = Arc::new(move |t: &Target| {
+            conn.insert(t.clone());
+            let r = conn.resolve(&t.id)?;
+            assert_eq!(r.route, Route::Http, "a saved password goes over HTTP");
+            let ep = HttpEndpoint::local(port).password(Some(Secret::from("wb-test-password")));
+            Ok(Resolved {
+                transport: Arc::new(HttpDirect::new(ep).expect("client")),
+                route: r.route,
+                wakes: r.wakes,
+            })
+        });
+        let id = tab_on(&mut s, analytics(), "SELECT {n:UInt8} AS n");
+        let mut rt = runtime(s);
+        set_param(&mut rt, id, "n", "7");
+        assert_eq!(rt.state.query.tabs[&id].route, None, "a fresh tab");
+        assert!(!params_need_direct(&rt.state, id));
+        assert_eq!((crate::features::query::RUN.enabled)(&rt.state), Ok(()));
+        assert!(run_enabled(&rt), "Run is enabled");
+        assert_eq!(note(&rt).as_deref(), Some(NEEDS_DIRECT_GUESS), "the guess");
+        assert!(rt.update_if(|s, tx| start(s, id, RunMode::Current, tx)));
+        wait_idle(&mut rt, id);
+        let ran: Vec<_> = fake
+            .requests()
+            .into_iter()
+            .filter(|r| r.body.starts_with("SELECT"))
+            .collect();
+        assert_eq!(ran.len(), 1, "{ran:?}");
+        assert_eq!(ran[0].param("param_n"), Some("7"));
+        let tab = &rt.state.query.tabs[&id];
+        assert_eq!(tab.route, Some(Route::Http));
+        assert!(
+            !tab.results.entries[0].is_error(),
+            "{:?}",
+            tab.results.entries[0].error
+        );
+        assert!(!params_need_direct(&rt.state, id));
+        assert_eq!(note(&rt), None, "HTTP takes parameters");
+    }
+}

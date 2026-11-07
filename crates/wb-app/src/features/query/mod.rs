@@ -11,6 +11,13 @@
 //! `query/fix`, `query/not-ready`, `query/editor` (field `query/editor-input`),
 //! `query/status-bar`, `query/error-mark`, WB-027's status line and cancel (`status.rs`, `status_view.rs`,
 //! `cancel.rs`), `query/enable-query-api` (on the results' Messages), `query/enable-dialog`, `query/overwrite-dialog`.
+//!
+//! Seams other issues own here (keep them): the tab title goes through
+//! `history::saved::title` and the parameters bar (`history::params::bar`) sits above the editor,
+//! both WB-028's; `prod_frame` is WB-049's slot. FU-07 disables Run once a run has put the tab on
+//! the Query API route while it has parameters ([`run::params_need_direct`]; the worker refuses
+//! them there until then; the bar's note shows on the guessed route too), and sends their values
+//! as `param_<name>`.
 
 pub mod cancel;
 pub mod conn;
@@ -75,6 +82,31 @@ fn has_query_tab(s: &AppState) -> Result<(), &'static str> {
     active(s).map(|_| ()).ok_or("no query tab is active")
 }
 
+/// Run and Run all: a query tab, and not parameters on the Query API route (FU-07).
+fn can_run(s: &AppState) -> Result<(), &'static str> {
+    let id = active(s).ok_or("no query tab is active")?;
+    if run::params_need_direct(s, id) {
+        return Err(crate::features::history::params::NEEDS_DIRECT);
+    }
+    Ok(())
+}
+
+/// Drops the resolved route of every query tab on `target`, so the next run resolves again: a
+/// password was just saved for it, and a tab the Query API refused parameters for (FU-07's
+/// "add the service password") may now go over HTTP.
+pub fn forget_route(s: &mut AppState, target: &TargetId) {
+    let mut changed = false;
+    for t in s.query.tabs.values_mut() {
+        if t.target.as_ref() == Some(target) && t.route.is_some() {
+            t.route = None;
+            changed = true;
+        }
+    }
+    if changed {
+        s.shell.generation += 1;
+    }
+}
+
 fn on_active(s: &mut AppState, tx: &mut Tx, f: fn(&mut AppState, TabId, &mut Tx)) {
     if let Some(id) = active(s) {
         f(s, id, tx);
@@ -109,7 +141,7 @@ pub static RUN: Action = Action {
     section: "Query",
     keywords: &["execute", "selection", "cursor"],
     shortcut: Some("cmd+enter"),
-    enabled: has_query_tab,
+    enabled: can_run,
     run: |s, tx| {
         on_active(s, tx, |s, id, tx| {
             run::start(s, id, RunMode::Current, tx);
@@ -124,7 +156,7 @@ pub static RUN_ALL: Action = Action {
     section: "Query",
     keywords: &["execute", "file", "script"],
     shortcut: Some("shift+cmd+enter"),
-    enabled: has_query_tab,
+    enabled: can_run,
     run: |s, tx| {
         on_active(s, tx, |s, id, tx| {
             run::start(s, id, RunMode::All, tx);

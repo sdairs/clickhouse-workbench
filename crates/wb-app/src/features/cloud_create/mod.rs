@@ -333,9 +333,7 @@ fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     if fetch_profiles(s) {
         changed |= land_profiles(s);
     }
-    if let Some(r) = s.cloud_create.reveal.as_mut() {
-        changed |= r.poll();
-    }
+    changed |= secret_reveal::poll(s, reveal_slot);
     changed |= job::follow(s, now);
     if changed {
         // A create may have started a job: let it tick this frame.

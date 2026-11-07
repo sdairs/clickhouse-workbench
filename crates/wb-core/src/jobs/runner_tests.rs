@@ -289,6 +289,60 @@ fn run_timeout_cancel_or_crash_of_a_write_is_unknown() {
 }
 
 #[test]
+fn chctl_timeout_or_transport_envelope_on_a_write_is_unknown() {
+    // FU-07: chctl's own `timeout`/`transport` envelope (exit 1) is "we don't know", like the
+    // runner's own deadline; any other envelope code stays a failure.
+    for (body, unknown) in [
+        ("stderr = \"chctl/errors/timeout.stderr\"", true),
+        ("stderr = \"chctl/errors/transport.stderr\"", true),
+        ("stderr = \"chctl/errors/rate-limited.stderr\"", false),
+    ] {
+        let rules = format!(
+            "[[rule]]\nargv = [\"cloud\", \"service\", \"start\", \"**\"]\nexit = 1\n{body}\n"
+        );
+        let (s, f) = ended(&rules, start_spec(POLL_TIMEOUT_SECS));
+        assert_eq!(
+            matches!(s, JobState::Unknown { .. }),
+            unknown,
+            "{body}: {s:?}"
+        );
+        assert!(s.can_recheck(), "{body}");
+        assert_eq!(f.calls().len(), 1, "{body}: never retried, never polled");
+
+        // The same envelope on a read is an ordinary failure: nothing may have applied.
+        let mut read = start_spec(POLL_TIMEOUT_SECS);
+        if let StepSpec::Run { inv, .. } = &mut read.steps[0] {
+            inv.mutating = false;
+        }
+        let (s, _) = ended(&rules, read);
+        assert!(
+            matches!(
+                s,
+                JobState::Failed {
+                    maybe_applied: false,
+                    ..
+                }
+            ),
+            "{body}: {s:?}"
+        );
+    }
+}
+
+#[test]
+fn unknown_outcome_branches_on_the_envelope_code_only() {
+    let runtime = |code: &str| ChctlError::Runtime {
+        code: code.to_owned(),
+        message: "timeout".to_owned(),
+        details: None,
+        raw: serde_json::Value::Null,
+    };
+    assert!(unknown_outcome(&runtime("timeout")));
+    assert!(unknown_outcome(&runtime("transport")));
+    assert!(!unknown_outcome(&runtime("http_5xx")));
+    assert!(!unknown_outcome(&ChctlError::Timeout), "handled as a kill");
+}
+
+#[test]
 fn poll_value_in_failed_names_the_state() {
     let (s, _) = ended(
         &format!(

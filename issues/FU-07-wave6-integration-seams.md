@@ -22,6 +22,9 @@ Seams left by parallel builders in wave 6. Behaviour these issues already specif
    `run.rs` doesn't use them. Send each value as `param_<name>` on `HttpDirect`, and disable Run on the Query API
    route while the statement has parameters (reason: "Parameters need a direct connection"). FakeClickHouse test
    that the request carries `param_<name>`; Runtime test that Run is disabled on a Query API tab with parameters.
+   "The Query API route" means the one a resolve gave: the inventory guesses it for every Cloud service, but a saved
+   password resolves to HTTP and only the worker reads the keychain. On the guess Run stays enabled and the bar's
+   note says a run without a saved password fails (the worker refuses it); once resolved, Run is disabled.
 4. **WB-028's two seams in `features/query/mod.rs`.** The tab title goes through `history::saved::title` and the
    params bar sits above the editor, as one-line calls in WB-025's file. Leave them, but add a line to the
    `query/mod.rs` header saying who owns each, so later builders don't remove them.
@@ -34,4 +37,6 @@ Seams left by parallel builders in wave 6. Behaviour these issues already specif
 ## Files
 
 `wb-core` jobs/runner outcome mapping, `features/jobs/`, `features/cloud_lifecycle/` (only if the mapping changes its
-handling), `features/query/{run,mod}.rs`, `features/history/params.rs`.
+handling), `features/query/{run,run_tests,mod,target_chip}.rs` (the Run buttons are drawn in `target_chip.rs`), the save in `widgets/secret_reveal.rs` (a saved password clears its target's query routes) and one line each in `features/{cloud_lifecycle,cloud_create}/mod.rs` (their reveal polls),
+`features/history/params.rs`, `fixtures/http/handwritten/select-param.json` (new); one line in `tests/palette.rs`
+(the palette lists the new `jobs.recheck`).

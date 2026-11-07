@@ -1,7 +1,14 @@
 //! The parameters bar (`history/params`): when a query tab's SQL has `{name:Type}` parameters
 //! (WB-024's lexer `Param` tokens), a row of labelled inputs over the editor, prefilled from a
-//! saved query's `parameters`. Their values go to Save / Update as `--param name=value`. The
-//! Query API route can't send parameters, so the bar says so there.
+//! saved query's `parameters`. Their values go to Save / Update as `--param name=value`, and to a
+//! run as `param_<name>` ([`values`], read by `query::run`). The Query API route can't send
+//! parameters, so the bar says so there (`history/params/needs-direct`).
+//!
+//! Run rule (FU-07): the inventory guesses the Query API for every Cloud service, but a saved
+//! password makes the resolve give HTTP, and only the worker may read the keychain. So on the
+//! guessed route the note says a run without a saved password fails ([`NEEDS_DIRECT_GUESS`]) and
+//! Run stays enabled; once a resolve put the tab on the Query API the note is [`NEEDS_DIRECT`]
+//! and Run is disabled (`query::run::params_need_direct`).
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -15,8 +22,11 @@ use crate::features::query::state::Readiness;
 use crate::shell::TabId;
 use crate::state::AppState;
 
-/// Shown on the Query API route.
+/// Shown once a resolve put the tab on the Query API route (Run is disabled).
 pub const NEEDS_DIRECT: &str = "Parameters need a direct connection (add the service password)";
+/// Shown on the inventory's guessed Query API route, before a resolve (Run stays enabled).
+pub const NEEDS_DIRECT_GUESS: &str =
+    "Parameters need a direct connection: without a saved service password, Run fails";
 
 /// One tab's parameters.
 #[derive(Default)]
@@ -162,6 +172,7 @@ pub fn bar(s: &AppState, tab: TabId, vcx: &mut ViewCtx<'_>) -> Option<El> {
                 .color(k.c.text_muted),
         )
         .child(fields);
+    // On the Query API route, guessed or resolved (WB-028); Run is disabled only once resolved.
     let api = matches!(
         crate::features::query::run::readiness(s, tab),
         Readiness::Ready {
@@ -170,8 +181,13 @@ pub fn bar(s: &AppState, tab: TabId, vcx: &mut ViewCtx<'_>) -> Option<El> {
         }
     );
     if api {
+        let note = if crate::features::query::run::params_need_direct(s, tab) {
+            NEEDS_DIRECT
+        } else {
+            NEEDS_DIRECT_GUESS
+        };
         out = out.child(
-            text(NEEDS_DIRECT)
+            text(note)
                 .key("history/params/needs-direct")
                 .font(k.ty.small)
                 .color(k.c.warning.fg)

@@ -420,9 +420,7 @@ pub fn step(s: &mut AppState, now: f64) -> bool {
     changed |= land_dialogs(s);
     changed |= reset_password::land(s);
     changed |= land_replace_check(s);
-    if let Some(r) = s.cloud_lifecycle.reveal.as_mut() {
-        changed |= r.poll();
-    }
+    changed |= secret_reveal::poll(s, reveal_slot);
     changed |= follow(s, now);
     if let Some(m) = &s.cloud_lifecycle.menu
         && s.inventory.store.get(&m.target).is_none()
@@ -597,18 +595,6 @@ fn settle(
                     format!("{name} no longer exists"),
                     Some(error.message.clone()),
                 );
-            } else if actions::uncertain(state) {
-                s.toasts.push(ToastSpec {
-                    key: job_toast_key(id),
-                    title: format!("{name}: unknown — re-check"),
-                    body: Some(
-                        "The request may have been accepted. Re-check reads its state; it never \
-                         sends the change again."
-                            .to_owned(),
-                    ),
-                    kind: ToastKind::Unknown,
-                    action: Some(("Re-check", "jobs.recheck")),
-                });
             } else if t.op == Lifecycle::Delete && error.code == "http_4xx" {
                 toast(
                     s,
@@ -619,7 +605,20 @@ fn settle(
                 );
             }
         }
-        JobState::Unknown { .. } if rechecked => {
+        // The change may have been accepted (chctl's `timeout`/`transport` envelope, or no
+        // answer before the deadline): the runner says `Unknown`, and so does this toast.
+        JobState::Unknown { reason } if !rechecked => {
+            s.toasts.push(ToastSpec {
+                key: job_toast_key(id),
+                title: format!("{name}: unknown — re-check"),
+                body: Some(format!(
+                    "{reason} Re-check reads its state; it never sends the change again."
+                )),
+                kind: ToastKind::Unknown,
+                action: Some(("Re-check", "jobs.recheck")),
+            });
+        }
+        JobState::Unknown { .. } => {
             let accepted = last.is_some_and(|v| jobs::accepted(t.op, v));
             if accepted && let Some((org, svc)) = ids(&t.target) {
                 let cwd = crate::features::cloud_auth::cloud_cwd(s);

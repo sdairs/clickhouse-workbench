@@ -2,6 +2,7 @@
 //! worker that sends them one at a time over the tab's `QueryTransport`, and landing its events
 //! on the UI thread (results, the session record, `USE`, the error mark, the finished-run log).
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Instant, SystemTime};
@@ -101,12 +102,32 @@ pub fn readiness(s: &AppState, tab: TabId) -> Readiness {
     }
 }
 
+/// Whether `tab` is known to be on the Query API route with `{name:Type}` parameters in its SQL
+/// (WB-028's bar): the Query API can't send them, so Run is disabled there with
+/// [`NEEDS_DIRECT`](crate::features::history::params::NEEDS_DIRECT) (FU-07).
+///
+/// Only a route a resolve gave counts (`tab.route`): the inventory's guess is the Query API for
+/// every Cloud service, but one with a saved password resolves to HTTP. Until a run settles the
+/// route, Run goes to the resolver, and the worker fails a parameterised statement with
+/// `NEEDS_DIRECT` if that resolve gives the Query API.
+pub fn params_need_direct(s: &AppState, tab: TabId) -> bool {
+    let api = s.query.tabs.get(&tab).and_then(|t| t.route) == Some(Route::QueryApi)
+        && matches!(readiness(s, tab), Readiness::Ready { .. });
+    api && s
+        .history
+        .params
+        .get(&tab)
+        .is_some_and(|p| !p.list.is_empty())
+}
+
 /// What the request for one planned statement carries besides its SQL.
 #[derive(Clone, Debug)]
 struct Template {
     database: Option<String>,
     max_rows: usize,
     readonly: bool,
+    /// The parameters bar's values (`history::params::values`), by name.
+    params: BTreeMap<String, String>,
 }
 
 fn request(t: &Template, sql: &str, p: &PlannedStatement) -> QueryRequest {
@@ -115,6 +136,12 @@ fn request(t: &Template, sql: &str, p: &PlannedStatement) -> QueryRequest {
     q.database = t.database.clone();
     q.max_rows = t.max_rows;
     q.readonly = t.readonly;
+    // Each `{name:Type}` this statement uses goes as `param_<name>` (FU-07).
+    for (name, _) in crate::features::history::params::parse(sql) {
+        if let Some(v) = t.params.get(&name) {
+            q.params.insert(name, v.clone());
+        }
+    }
     if let Some(f) = &p.raw_format {
         q.format = Format::Raw(f.clone());
     }
@@ -155,7 +182,7 @@ pub fn start(s: &mut AppState, tab: TabId, mode: RunMode, tx: &mut Tx) -> bool {
     let Some(t) = s.query.tabs.get(&tab) else {
         return false;
     };
-    if t.running() {
+    if t.running() || params_need_direct(s, tab) {
         return false;
     }
     let (a, b) = t.edit.range();
@@ -202,6 +229,7 @@ pub fn start_plan(
         n => n,
     };
     let keep_going = continue_on_error(s);
+    let params = crate::features::history::params::values(s, tab);
     let Some(handle) = s.services.runtime_handle() else {
         return false;
     };
@@ -214,6 +242,7 @@ pub fn start_plan(
         database: t.database.clone(),
         max_rows,
         readonly,
+        params,
     };
     let route = t.route.unwrap_or(guess);
     t.error_mark = None;
@@ -282,6 +311,24 @@ pub fn start_plan(
                 index,
                 query_id: q.query_id.clone(),
             });
+            // The Query API can't send `{name:Type}` parameters: never send it without them.
+            if resolved.route == Route::QueryApi
+                && !crate::features::history::params::parse(&sql).is_empty()
+            {
+                send(Msg::Event {
+                    tab,
+                    run: run_id,
+                    index,
+                    ev: QueryEvent::Failed(QueryError::Connect {
+                        message: crate::features::history::params::NEEDS_DIRECT.into(),
+                        hint: ConnectHint::None,
+                    }),
+                });
+                if keep_going {
+                    continue;
+                }
+                break;
+            }
             let cx = super::cancel::StatementCtx {
                 tab,
                 run: run_id,

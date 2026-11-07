@@ -53,6 +53,7 @@ pub static ACTIONS: &[&Action] = &[
     &crate::features::history::TOGGLE,
     &crate::features::jobs::CANCEL_SELECTED,
     &crate::features::jobs::DEMO,
+    &crate::features::jobs::RECHECK,
     &crate::features::jobs::SHOW,
     &crate::features::lineage::FIT,
     &crate::features::lineage::OPEN,

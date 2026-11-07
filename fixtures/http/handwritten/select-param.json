@@ -1,0 +1,38 @@
+{
+  "server_version": "handwritten",
+  "case": "select-param",
+  "note": "FU-07: a `{n:UInt8}` parameter, answered only when the request carries `param_n=7`.",
+  "request": {
+    "sql": "SELECT {n:UInt8} AS n",
+    "params": {
+      "param_n": "7"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "Content-Type",
+        "text/plain; charset=UTF-8"
+      ],
+      [
+        "X-ClickHouse-Query-Id",
+        "00000000-0000-4000-8000-000000000000"
+      ],
+      [
+        "X-ClickHouse-Format",
+        "JSONCompactEachRowWithNamesAndTypes"
+      ],
+      [
+        "X-ClickHouse-Timezone",
+        "UTC"
+      ]
+    ],
+    "chunks": [
+      {
+        "delay_ms": 0,
+        "body": "[\"n\"]\n[\"UInt8\"]\n[7]\n"
+      }
+    ]
+  }
+}
