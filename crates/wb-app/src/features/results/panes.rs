@@ -27,6 +27,8 @@ pub struct PaneSpec {
 
 #[rustfmt::skip]
 pub static PANES: &[&PaneSpec] = &[
+    &crate::features::explain::STATS_PANE,
+    &crate::features::explain::EXPLAIN_PANE,
 ];
 
 /// Raw output shown at most (then "truncated; export to see all").

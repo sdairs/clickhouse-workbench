@@ -22,6 +22,7 @@ pub mod completion;
 pub mod connections;
 pub mod demo;
 pub mod env_tags;
+pub mod explain;
 pub mod history;
 pub mod jobs;
 pub mod lineage;
@@ -50,6 +51,7 @@ pub static FEATURES: &[&Feature] = &[
     &connections::FEATURE,
     &demo::FEATURE,
     &env_tags::FEATURE,
+    &explain::FEATURE,
     &history::FEATURE,
     &jobs::FEATURE,
     &lineage::FEATURE,

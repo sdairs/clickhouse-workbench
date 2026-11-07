@@ -57,6 +57,9 @@ Operators want the server's own numbers, not the client's estimate.
   ```
   Cloud targets read `clusterAllReplicas(default, system.query_log)` (the query may have run on another replica).
   The time predicates let the server prune `query_log`'s `event_date` partitions.
+- **No query log.** A server without a `query_log` section in its config has no `system.query_log` table (code 60):
+  clickhousectl 0.5.1's own local servers are like that (checked on 24.10 and 26.9). Stats says "This server keeps no
+  query log" rather than an error. `SYSTEM FLUSH LOGS` still succeeds there.
 - **Flush delay.** `system.query_log` is written by a background flush (`flush_interval_milliseconds`, 7 500 ms by
   default), so the row is usually absent right after the query. Policy:
   - **Local targets** (`TargetId::LocalClickHouse`) and not `prod`-tagged: run `SYSTEM FLUSH LOGS` once, then look up.
@@ -74,7 +77,8 @@ Operators want the server's own numbers, not the client's estimate.
   server version), sorted by value, with a pinned group shown first when present: `SelectedParts`,
   `SelectedRanges`, `SelectedMarks`, `SelectedRows`, `SelectedBytes`, `ReadCompressedBytes`, `OSReadBytes`,
   `MarkCacheHits`, `MarkCacheMisses`, `RealTimeMicroseconds`, `UserTimeMicroseconds`, `SystemTimeMicroseconds`,
-  `NetworkSendBytes`. Byte-valued events (`…Bytes`) and time (`…Microseconds`) format with units. Changed
+  `NetworkSendBytes`. Descriptions come with `system_events_show_zero_values = 1` (else `system.events` lists only
+  events that already happened on the server). Byte-valued events (`…Bytes`) and time (`…Microseconds`) format with units. Changed
   `Settings` listed under a collapsible. When the lookup lands, WB-027's final line switches to these values (drops `~`).
 
 ## Data and commands
@@ -100,7 +104,7 @@ pub struct QueryLogRow { pub kind: String, pub duration_ms: u64, pub read_rows: 
     pub exception_code: i32, pub exception: String, pub tables: Vec<String>, pub functions: Vec<String>,
     pub profile_events: Vec<(String, u64)>, pub settings: Vec<(String, String)>, pub peak_threads: Option<u64> }
 pub enum FlushPolicy { FlushFirst, PollOnly }
-pub fn flush_policy(target: &TargetId, env: EnvTag) -> FlushPolicy;
+pub fn flush_policy(target: &TargetId, env: Option<&EnvTag>) -> FlushPolicy; // untagged allowed
 pub async fn lookup(t: &dyn QueryTransport, qid: &str, started: SystemTime, cluster: bool,
     policy: FlushPolicy, on_wait: impl Fn(Duration)) -> Result<Option<QueryLogRow>, QueryError>;
 ```
@@ -121,11 +125,20 @@ pub async fn lookup(t: &dyn QueryTransport, qid: &str, started: SystemTime, clus
            Skip iv     bloom_filter  —                        0/2     0/3        ██████████ 100%
 ```
 
-Keys: `explain/pane`, `explain/view/<plan|pipeline|indexes|estimate>`, `explain/plan-tree`,
+Keys: `explain/pane`, `explain/view` (a `SegmentedControl`, so its segments are `explain/view/segment<0-3>` in
+Plan · Pipeline · Indexes · Estimate order), `explain/plan-tree`,
 `explain/pipeline-tree`, `explain/indexes`, `explain/estimate`, `explain/rerun`, `explain/stats`,
 `explain/stats/waiting`, `explain/stats/events`, `explain/stats/retry`. Scenes: `explain-plan`,
 `explain-indexes`, `explain-pipeline`, `explain-estimate`, `explain-error`, `stats-done`, `stats-waiting`,
-`stats-not-logged`, `stats-matched-by-text`.
+`stats-not-logged`, `stats-matched-by-text` (plus `explain-loading`, `stats-not-found`, `stats-no-query-log`).
+
+At 1280 × 800 with the schema pane and inspector open the query column is about 410 points wide, so the Plan view
+sums the index analysis up in one line under the tree ("Granules kept: Min-Max 37/77 · …") instead of the table
+the wireframe shows, the Indexes table merges parts and granules into one column, shows the table column only for
+plans reading several tables (else a caption) and puts `Search Algorithm` in the caption. The tree also opens every
+step on the way to a table read, so the granules badge (the read's own `Granules` over the first index's initial
+count) is visible. Rune's tree rows have one font, so pipeline steps keep their parentheses in strong ink rather
+than bold.
 
 ## Acceptance criteria
 
@@ -151,8 +164,11 @@ from `system.trace_log`, historical query analysis across many queries (WB-037's
 ## Files
 
 - Owns `wb-query/src/{explain,query_log}.rs`, `wb-query/tests/{explain,query_log}.rs`,
-  `wb-app/src/features/explain/{mod,plan,pipeline,indexes,estimate,stats}.rs`, `wb-app/tests/explain.rs`,
-  `fixtures/http/*/explain-*.json`, `fixtures/http/*/query-log-*.json` (new).
+  `wb-app/src/features/explain/{mod,plan,pipeline,indexes,estimate,stats,scenes,tests}.rs` (`chwb` is a binary crate,
+  so the `rune::Runtime` tests live beside the feature), `wb-app/tests/explain.rs`,
+  `fixtures/http/*/explain-*.json`, `fixtures/http/*/query-log-*.json` (new; `handwritten/query-log-missing.json`
+  holds bodies captured from a local server without `query_log`).
+- `wb-query/src/lib.rs`: two `pub mod` lines (`explain`, `query_log`).
 - Registration points: `features/mod.rs`, `features/results/panes.rs` (two lines: `explain`, `stats`; owned by
   WB-026), `scenes.rs`, `actions.rs` (`explain.open`, `explain.rerun`), `state.rs` (one field, only if the feature
   keeps state outside the query tab).
@@ -165,3 +181,15 @@ from `system.trace_log`, historical query analysis across many queries (WB-037's
 - `SYSTEM FLUSH LOGS` on a local server is safe (single-user, ours); the prohibition elsewhere follows D-12's
   "nothing writes to prod as a side effect".
 - Cloud `clusterAllReplicas(default, …)` is a live-checklist item, as in WB-027.
+- The plan fixture's table sets `auto_statistics_types = ''`: with 26.x's default automatic statistics the plan
+  gains a `Statistics` index row (which here pruned every part before the primary key ran). The parser keeps any
+  `Type` it sees, so a `Statistics` row shows as one more index.
+
+## Log
+
+
+- 2026-11-07 — merged. Landed: `features/explain/` — EXPLAIN views (plan, pipeline, estimate, indexes) and
+  finished-query stats from `query_log` in the results panes, on FakeClickHouse. Verifier round 1: estimate's Marks
+  column and indexes' Skipped labels fit inside their borders at 1280×800 (`--tree` tests), stats Retry keeps its
+  natural width, the pipeline scene shows its own SQL. Also fixed a temp-file race in `tests/explain.rs`. Passed
+  round 2.

@@ -18,6 +18,7 @@ pub struct AppState {
     pub connections: crate::features::connections::State,
     pub demo: crate::features::demo::State,
     pub env_tags: crate::features::env_tags::State,
+    pub explain: crate::features::explain::ExplainState,
     pub history: crate::features::history::HistoryState,
     pub inventory: wb_core::Inventory,
     pub jobs: crate::features::jobs::State,

@@ -1,0 +1,43 @@
+{
+  "server_version": "24.10.4.191",
+  "case": "query-log-finish",
+  "note": "The query_log row of a finished SELECT (query id ...0001), after SYSTEM FLUSH LOGS.",
+  "request": {
+    "sql": "/* chwb:stats */ SELECT type, event_time_microseconds, query_duration_ms, read_rows, read_bytes, written_rows, written_bytes, result_rows, result_bytes, memory_usage, exception_code, exception, query_kind, databases, tables, used_functions, ProfileEvents, Settings, peak_threads_usage FROM system.query_log WHERE event_date >= toDate({started:DateTime}) - 1 AND event_time >= {started:DateTime} - INTERVAL 1 MINUTE AND query_id = {qid:String} AND type IN ('QueryFinish', 'ExceptionWhileProcessing', 'ExceptionBeforeStart') ORDER BY event_time_microseconds DESC LIMIT 1",
+    "params": {
+      "param_started": "1794007817",
+      "param_qid": "00000000-0000-4000-8000-000000000001"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "Content-Type",
+        "text/plain; charset=UTF-8"
+      ],
+      [
+        "X-ClickHouse-Query-Id",
+        "00000000-0000-4000-8000-000000003102"
+      ],
+      [
+        "X-ClickHouse-Format",
+        "JSONCompactEachRowWithNamesAndTypes"
+      ],
+      [
+        "X-ClickHouse-Timezone",
+        "UTC"
+      ],
+      [
+        "X-ClickHouse-Summary",
+        "{\"read_rows\":\"10\",\"read_bytes\":\"2729\",\"written_rows\":\"0\",\"written_bytes\":\"0\",\"total_rows_to_read\":\"10\",\"result_rows\":\"0\",\"result_bytes\":\"0\",\"elapsed_ns\":\"14109417\"}"
+      ]
+    ],
+    "chunks": [
+      {
+        "delay_ms": 0,
+        "body": "[\"type\", \"event_time_microseconds\", \"query_duration_ms\", \"read_rows\", \"read_bytes\", \"written_rows\", \"written_bytes\", \"result_rows\", \"result_bytes\", \"memory_usage\", \"exception_code\", \"exception\", \"query_kind\", \"databases\", \"tables\", \"used_functions\", \"ProfileEvents\", \"Settings\", \"peak_threads_usage\"]\n[\"Enum8('QueryStart' = 1, 'QueryFinish' = 2, 'ExceptionBeforeStart' = 3, 'ExceptionWhileProcessing' = 4)\", \"DateTime64(6)\", \"UInt64\", \"UInt64\", \"UInt64\", \"UInt64\", \"UInt64\", \"UInt64\", \"UInt64\", \"UInt64\", \"Int32\", \"String\", \"LowCardinality(String)\", \"Array(LowCardinality(String))\", \"Array(LowCardinality(String))\", \"Array(LowCardinality(String))\", \"Map(LowCardinality(String), UInt64)\", \"Map(LowCardinality(String), LowCardinality(String))\", \"UInt64\"]\n[\"QueryFinish\", \"2026-11-06 23:30:22.746757\", \"5\", \"0\", \"0\", \"0\", \"0\", \"1\", \"136\", \"4210940\", 0, \"\", \"Select\", [\"default\"], [\"default.t\"], [\"toYYYYMM\",\"lessOrEquals\",\"and\",\"notIn\",\"greaterOrEquals\",\"equals\"], {\"Query\":\"1\",\"SelectQuery\":\"1\",\"InitialQuery\":\"1\",\"QueriesWithSubqueries\":\"1\",\"SelectQueriesWithSubqueries\":\"1\",\"SelectQueriesWithPrimaryKeyUsage\":\"1\",\"FileOpen\":\"2\",\"ReadBufferFromFileDescriptorReadBytes\":\"3805\",\"ReadCompressedBytes\":\"3805\",\"CompressedReadBufferBlocks\":\"2\",\"CompressedReadBufferBytes\":\"3737\",\"UncompressedCacheMisses\":\"2\",\"UncompressedCacheWeightLost\":\"3865\",\"OpenedFileCacheMisses\":\"2\",\"OpenedFileCacheMicroseconds\":\"5\",\"IOBufferAllocs\":\"12\",\"IOBufferAllocBytes\":\"4219114\",\"ArenaAllocChunks\":\"1\",\"ArenaAllocBytes\":\"16384\",\"MarkCacheHits\":\"2\",\"CreatedReadBufferOrdinary\":\"2\",\"DiskReadElapsedMicroseconds\":\"11\",\"NetworkSendElapsedMicroseconds\":\"73\",\"NetworkSendBytes\":\"591\",\"GlobalThreadPoolExpansions\":\"2\",\"GlobalThreadPoolThreadCreationMicroseconds\":\"35\",\"GlobalThreadPoolLockWaitMicroseconds\":\"255\",\"GlobalThreadPoolJobs\":\"21\",\"LocalThreadPoolExpansions\":\"20\",\"LocalThreadPoolShrinks\":\"16\",\"LocalThreadPoolThreadCreationMicroseconds\":\"327\",\"LocalThreadPoolJobs\":\"22\",\"SelectedPartsTotal\":\"3\",\"SelectedMarksTotal\":\"37\",\"WaitMarksLoadMicroseconds\":\"10\",\"ContextLock\":\"32\",\"RWLockAcquiredReadLocks\":\"1\",\"PartsLockHoldMicroseconds\":\"7\",\"PartsLockWaitMicroseconds\":\"1\",\"RealTimeMicroseconds\":\"46452\",\"ThreadPoolReaderPageCacheMiss\":\"2\",\"ThreadPoolReaderPageCacheMissBytes\":\"3805\",\"ThreadPoolReaderPageCacheMissElapsedMicroseconds\":\"11\",\"SynchronousReadWaitMicroseconds\":\"96\",\"LogTrace\":\"20\",\"LogDebug\":\"5\",\"InterfaceHTTPSendBytes\":\"591\",\"ConcurrencyControlSlotsGranted\":\"1\",\"ConcurrencyControlSlotsAcquired\":\"14\"}, {\"cancel_http_readonly_queries_on_client_close\":\"1\",\"session_timezone\":\"UTC\",\"output_format_json_quote_denormals\":\"1\",\"output_format_json_validate_utf8\":\"1\",\"output_format_decimal_trailing_zeros\":\"1\"}, \"18\"]\n"
+      }
+    ]
+  }
+}
