@@ -83,6 +83,7 @@ fn drift(s: &mut AppState, prod: bool) -> Option<Preview> {
 fn opened(s: &mut AppState, p: &Preview) {
     let path = PathBuf::from(cs::PROJECT).join(&p.file_name);
     open_saved(s, p, &path, compared_at());
+    crate::features::schema::scenes::prime_catalog(s);
 }
 
 pub fn preview(s: &mut AppState) {

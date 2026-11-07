@@ -161,3 +161,4 @@ rather than adding one here.
   TTL, settings, MV backfill) commented; key-column type changes always UNSAFE. Preview dialog (Copy, Save…), then a
   query tab on LEFT with the file, nothing run; prod LEFT opens locked (WB-049). Goldens, no-live-DROP check, proptest.
   Doc drift: `SystemTime` (no chrono), zero-request criterion reworded. Passed round 1.
+  Post-merge fix: the migration query-tab scenes prime the Schema pane (FU-12 test).
