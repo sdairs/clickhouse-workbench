@@ -1,0 +1,625 @@
+{
+  "note": "WB-039 Cloud side, hand-written from the local side: SharedMergeTree with Cloud's storage policy, a Replicated database, a different definer, and one real change (events.country is LowCardinality(String)).",
+  "database": [
+    {
+      "name": "raw",
+      "engine": "Replicated"
+    }
+  ],
+  "tables": [
+    {
+      "database": "raw",
+      "name": "dict_geo",
+      "engine": "Dictionary",
+      "ddl": "CREATE DICTIONARY raw.dict_geo\n(\n    `country` String,\n    `region` String\n)\nPRIMARY KEY country\nSOURCE(CLICKHOUSE(TABLE 'geo' DB 'raw'))\nLIFETIME(MIN 0 MAX 300)\nLAYOUT(COMPLEX_KEY_HASHED())",
+      "create_table_query": "CREATE DICTIONARY raw.dict_geo (`country` String, `region` String) PRIMARY KEY country SOURCE(CLICKHOUSE(TABLE 'geo' DB 'raw')) LIFETIME(MIN 0 MAX 300) LAYOUT(COMPLEX_KEY_HASHED())",
+      "total_rows": null,
+      "total_bytes": null,
+      "modified": "2026-11-06 14:26:48"
+    },
+    {
+      "database": "raw",
+      "name": "events",
+      "engine": "SharedMergeTree",
+      "ddl": "CREATE TABLE raw.events\n(\n    `ts` DateTime,\n    `user_id` UInt64,\n    `country` LowCardinality(String),\n    `payload` String\n)\nENGINE = SharedMergeTree('/clickhouse/tables/{uuid}/{shard}', '{replica}')\nORDER BY ts\nSETTINGS index_granularity = 8192, storage_policy = 's3_with_keeper'",
+      "create_table_query": "CREATE TABLE raw.events (`ts` DateTime, `user_id` UInt64, `country` LowCardinality(String), `payload` String) ENGINE = SharedMergeTree('/clickhouse/tables/{uuid}/{shard}', '{replica}') ORDER BY ts SETTINGS index_granularity = 8192, storage_policy = 's3_with_keeper'",
+      "total_rows": 48000000,
+      "total_bytes": 960000000,
+      "modified": "2026-11-06 14:26:48"
+    },
+    {
+      "database": "raw",
+      "name": "events_all",
+      "engine": "Merge",
+      "ddl": "CREATE TABLE raw.events_all\n(\n    `ts` DateTime,\n    `user_id` UInt64,\n    `country` String,\n    `payload` String\n)\nENGINE = Merge('raw', '^events$|^events_old$')",
+      "create_table_query": "CREATE TABLE raw.events_all (`ts` DateTime, `user_id` UInt64, `country` String, `payload` String) ENGINE = Merge('raw', '^events$|^events_old$')",
+      "total_rows": 0,
+      "total_bytes": 0,
+      "modified": "2026-11-06 14:26:48"
+    },
+    {
+      "database": "raw",
+      "name": "events_buf",
+      "engine": "Buffer",
+      "ddl": "CREATE TABLE raw.events_buf\n(\n    `ts` DateTime,\n    `user_id` UInt64,\n    `country` String,\n    `payload` String\n)\nENGINE = Buffer('raw', 'events', 1, 10, 100, 10000, 1000000, 10000000, 100000000)",
+      "create_table_query": "CREATE TABLE raw.events_buf (`ts` DateTime, `user_id` UInt64, `country` String, `payload` String) ENGINE = Buffer('raw', 'events', 1, 10, 100, 10000, 1000000, 10000000, 100000000)",
+      "total_rows": 0,
+      "total_bytes": 0,
+      "modified": "2026-11-06 14:26:48"
+    },
+    {
+      "database": "raw",
+      "name": "events_in",
+      "engine": "Null",
+      "ddl": "CREATE TABLE raw.events_in\n(\n    `ts` DateTime,\n    `user_id` UInt64,\n    `country` String,\n    `payload` String\n)\nENGINE = `Null`",
+      "create_table_query": "CREATE TABLE raw.events_in (`ts` DateTime, `user_id` UInt64, `country` String, `payload` String) ENGINE = `Null`",
+      "total_rows": 0,
+      "total_bytes": 0,
+      "modified": "2026-11-06 14:26:48"
+    },
+    {
+      "database": "raw",
+      "name": "geo",
+      "engine": "SharedMergeTree",
+      "ddl": "CREATE TABLE raw.geo\n(\n    `country` String,\n    `region` String\n)\nENGINE = SharedMergeTree('/clickhouse/tables/{uuid}/{shard}', '{replica}')\nORDER BY country\nSETTINGS index_granularity = 8192, storage_policy = 's3_with_keeper'",
+      "create_table_query": "CREATE TABLE raw.geo (`country` String, `region` String) ENGINE = SharedMergeTree('/clickhouse/tables/{uuid}/{shard}', '{replica}') ORDER BY country SETTINGS index_granularity = 8192, storage_policy = 's3_with_keeper'",
+      "total_rows": 250,
+      "total_bytes": 5000,
+      "modified": "2026-11-06 14:26:48"
+    },
+    {
+      "database": "raw",
+      "name": "logs",
+      "engine": "SharedMergeTree",
+      "ddl": "CREATE TABLE raw.logs\n(\n    `line` String\n)\nENGINE = SharedMergeTree('/clickhouse/tables/{uuid}/{shard}', '{replica}')\nORDER BY tuple()\nSETTINGS index_granularity = 8192, storage_policy = 's3_with_keeper'",
+      "create_table_query": "CREATE TABLE raw.logs (`line` String) ENGINE = SharedMergeTree('/clickhouse/tables/{uuid}/{shard}', '{replica}') ORDER BY tuple() SETTINGS index_granularity = 8192, storage_policy = 's3_with_keeper'",
+      "total_rows": 91000,
+      "total_bytes": 1820000,
+      "modified": "2026-11-06 14:26:48"
+    },
+    {
+      "database": "raw",
+      "name": "mv_geo",
+      "engine": "MaterializedView",
+      "ddl": "CREATE MATERIALIZED VIEW raw.mv_geo TO mart.events_geo\n(\n    `ts` DateTime,\n    `country` String,\n    `region` String\n)\nAS SELECT\n    ts,\n    country,\n    dictGet('raw.dict_geo', 'region', tuple(country)) AS region\nFROM raw.events_in",
+      "create_table_query": "CREATE MATERIALIZED VIEW raw.mv_geo TO mart.events_geo (`ts` DateTime, `country` String, `region` String) AS SELECT ts, country, dictGet('raw.dict_geo', 'region', tuple(country)) AS region FROM raw.events_in",
+      "total_rows": null,
+      "total_bytes": null,
+      "modified": "2026-11-06 14:26:48"
+    },
+    {
+      "database": "raw",
+      "name": "mv_land",
+      "engine": "MaterializedView",
+      "ddl": "CREATE MATERIALIZED VIEW raw.mv_land TO raw.events\n(\n    `ts` DateTime,\n    `user_id` UInt64,\n    `country` String,\n    `payload` String\n)\nAS SELECT *\nFROM raw.events_in",
+      "create_table_query": "CREATE MATERIALIZED VIEW raw.mv_land TO raw.events (`ts` DateTime, `user_id` UInt64, `country` String, `payload` String) AS SELECT * FROM raw.events_in",
+      "total_rows": null,
+      "total_bytes": null,
+      "modified": "2026-11-06 14:26:48"
+    },
+    {
+      "database": "raw",
+      "name": "pg_users",
+      "engine": "PostgreSQL",
+      "ddl": "CREATE TABLE raw.pg_users\n(\n    `id` UInt64,\n    `name` String\n)\nENGINE = PostgreSQL('pg.invalid:5432', 'app', 'users', 'app', '[HIDDEN]', 'public')",
+      "create_table_query": "CREATE TABLE raw.pg_users (`id` UInt64, `name` String) ENGINE = PostgreSQL('pg.invalid:5432', 'app', 'users', 'app', '[HIDDEN]', 'public')",
+      "total_rows": null,
+      "total_bytes": null,
+      "modified": "2026-11-06 14:26:48"
+    },
+    {
+      "database": "raw",
+      "name": "rmv_s3",
+      "engine": "MaterializedView",
+      "ddl": "CREATE MATERIALIZED VIEW raw.rmv_s3\nREFRESH EVERY 1 DAY TO raw.logs\n(\n    `line` String\n)\nDEFINER = deploy_bot SQL SECURITY DEFINER\nAS SELECT line\nFROM s3('https://wb-fixtures.invalid/logs/*.csv', NOSIGN, 'CSV', 'line String')",
+      "create_table_query": "CREATE MATERIALIZED VIEW raw.rmv_s3 REFRESH EVERY 1 DAY TO raw.logs (`line` String) DEFINER = deploy_bot SQL SECURITY DEFINER AS SELECT line FROM s3('https://wb-fixtures.invalid/logs/*.csv', NOSIGN, 'CSV', 'line String')",
+      "total_rows": null,
+      "total_bytes": null,
+      "modified": "2026-11-06 14:26:48"
+    }
+  ],
+  "columns": [
+    {
+      "table": "dict_geo",
+      "name": "country",
+      "type": "String",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "dict_geo",
+      "name": "region",
+      "type": "String",
+      "position": 2,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "events",
+      "name": "ts",
+      "type": "DateTime",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 1,
+      "is_in_primary_key": 1
+    },
+    {
+      "table": "events",
+      "name": "user_id",
+      "type": "UInt64",
+      "position": 2,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "events",
+      "name": "country",
+      "type": "LowCardinality(String)",
+      "position": 3,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "events",
+      "name": "payload",
+      "type": "String",
+      "position": 4,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "events_all",
+      "name": "ts",
+      "type": "DateTime",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "events_all",
+      "name": "user_id",
+      "type": "UInt64",
+      "position": 2,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "events_all",
+      "name": "country",
+      "type": "String",
+      "position": 3,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "events_all",
+      "name": "payload",
+      "type": "String",
+      "position": 4,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "events_buf",
+      "name": "ts",
+      "type": "DateTime",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "events_buf",
+      "name": "user_id",
+      "type": "UInt64",
+      "position": 2,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "events_buf",
+      "name": "country",
+      "type": "String",
+      "position": 3,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "events_buf",
+      "name": "payload",
+      "type": "String",
+      "position": 4,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "events_in",
+      "name": "ts",
+      "type": "DateTime",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "events_in",
+      "name": "user_id",
+      "type": "UInt64",
+      "position": 2,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "events_in",
+      "name": "country",
+      "type": "String",
+      "position": 3,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "events_in",
+      "name": "payload",
+      "type": "String",
+      "position": 4,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "geo",
+      "name": "country",
+      "type": "String",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 1,
+      "is_in_primary_key": 1
+    },
+    {
+      "table": "geo",
+      "name": "region",
+      "type": "String",
+      "position": 2,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "logs",
+      "name": "line",
+      "type": "String",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "mv_geo",
+      "name": "ts",
+      "type": "DateTime",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "mv_geo",
+      "name": "country",
+      "type": "String",
+      "position": 2,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "mv_geo",
+      "name": "region",
+      "type": "String",
+      "position": 3,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "mv_land",
+      "name": "ts",
+      "type": "DateTime",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "mv_land",
+      "name": "user_id",
+      "type": "UInt64",
+      "position": 2,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "mv_land",
+      "name": "country",
+      "type": "String",
+      "position": 3,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "mv_land",
+      "name": "payload",
+      "type": "String",
+      "position": 4,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "pg_users",
+      "name": "id",
+      "type": "UInt64",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "pg_users",
+      "name": "name",
+      "type": "String",
+      "position": 2,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "rmv_s3",
+      "name": "line",
+      "type": "String",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    }
+  ],
+  "merge_tree_settings": [
+    {
+      "name": "index_granularity",
+      "value": "8192"
+    },
+    {
+      "name": "index_granularity_bytes",
+      "value": "10485760"
+    },
+    {
+      "name": "min_bytes_for_wide_part",
+      "value": "10485760"
+    },
+    {
+      "name": "min_rows_for_wide_part",
+      "value": "0"
+    },
+    {
+      "name": "storage_policy",
+      "value": "s3_with_keeper"
+    },
+    {
+      "name": "ttl_only_drop_parts",
+      "value": "0"
+    },
+    {
+      "name": "merge_with_ttl_timeout",
+      "value": "14400"
+    }
+  ],
+  "version": [
+    {
+      "version": "25.10.1.6",
+      "uptime": 86400,
+      "timezone": "UTC"
+    }
+  ],
+  "build_options": [
+    {
+      "name": "VERSION_DESCRIBE",
+      "value": "v25.10.1.6-stable"
+    },
+    {
+      "name": "SYSTEM",
+      "value": "Linux"
+    },
+    {
+      "name": "VERSION_GITHASH",
+      "value": "00000000000000000000000000000000000000a1"
+    },
+    {
+      "name": "BUILD_TYPE",
+      "value": "Release"
+    }
+  ],
+  "settings": [
+    {
+      "name": "async_insert",
+      "value": "1"
+    },
+    {
+      "name": "cloud_mode",
+      "value": "1"
+    },
+    {
+      "name": "cloud_mode_engine",
+      "value": "2"
+    },
+    {
+      "name": "distributed_ddl_output_mode",
+      "value": "none_only_active"
+    },
+    {
+      "name": "max_threads",
+      "value": "4"
+    },
+    {
+      "name": "readonly",
+      "value": "2"
+    }
+  ],
+  "server_settings": [
+    {
+      "name": "background_pool_size",
+      "value": "32"
+    },
+    {
+      "name": "max_concurrent_queries",
+      "value": "1000"
+    },
+    {
+      "name": "max_server_memory_usage",
+      "value": "7730941132"
+    },
+    {
+      "name": "path",
+      "value": "/var/lib/clickhouse/"
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+# No merge tree defaults matter here.
+expected = [
+    '7: Definer("alice")',
+]

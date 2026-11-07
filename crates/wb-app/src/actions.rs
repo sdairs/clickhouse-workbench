@@ -40,6 +40,7 @@ pub static ACTIONS: &[&Action] = &[
     &crate::features::cloud_auth::USE_API_KEY,
     &crate::features::cloud_lifecycle::WAKE,
     &crate::features::commandlog::COPY_SCRIPT,
+    &crate::features::compare::OPEN,
     &crate::features::completion::TRIGGER,
     &crate::features::connections::OPEN,
     &crate::features::env_tags::CLEAR,
@@ -133,4 +134,5 @@ pub static PROVIDERS: &[&PaletteProvider] = &[
     &providers::ACTIONS,
     &providers::TABS,
     &providers::TARGETS,
+    &crate::features::compare::PAIRS,
 ];

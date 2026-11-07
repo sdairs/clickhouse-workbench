@@ -15,6 +15,7 @@ pub struct AppState {
     pub cloud_postgres: crate::features::cloud_postgres::State,
     pub cloud_services: crate::features::cloud_services::State,
     pub commandlog: crate::features::commandlog::State,
+    pub compare: crate::features::compare::State,
     pub completion: crate::features::completion::CompletionState,
     pub connections: crate::features::connections::State,
     pub demo: crate::features::demo::State,

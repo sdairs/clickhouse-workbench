@@ -19,6 +19,7 @@ pub mod cloud_lifecycle;
 pub mod cloud_postgres;
 pub mod cloud_services;
 pub mod commandlog;
+pub mod compare;
 pub mod completion;
 pub mod connections;
 pub mod demo;
@@ -53,6 +54,7 @@ pub static FEATURES: &[&Feature] = &[
     &cloud_postgres::FEATURE,
     &cloud_services::FEATURE,
     &commandlog::FEATURE,
+    &compare::FEATURE,
     &completion::FEATURE,
     &connections::FEATURE,
     &demo::FEATURE,
