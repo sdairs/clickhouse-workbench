@@ -9,7 +9,7 @@ recommendation; build agents treat the recommendation as taken until a person ch
 | D-02 | clickhousectl as a subprocess, not a linked library | Taken |
 | D-03 | Queries go direct over HTTP where possible; chctl Query API otherwise | Taken (revisit with CHG-01) |
 | D-04 | Separate Cargo workspace under `workbench/` | Taken |
-| D-05 | Terminal: `alacritty_terminal`; libghostty-vt only as a feature-gated spike | Taken |
+| D-05 | Terminal: `alacritty_terminal` only; libghostty-vt dropped | Taken |
 | D-06 | Agent context via an MCP context bridge, plus an optional context file | Taken |
 | D-07 | Graph layout: own layered layout on a Rune canvas for lineage and the infra map; Mermaid only for "Copy as Mermaid" | Taken |
 | D-08 | Remote targets stored by the app until chctl has them | Taken (temporary) |
@@ -69,9 +69,9 @@ root manifest lists `workbench` under `exclude`.
 | libghostty-vt (Zig, C API) | Very correct VT parsing, Kitty graphics and keyboard protocols, fast | Zig toolchain in the build, C FFI, young embedding API |
 | `vt100` crate | Tiny | Too incomplete for full-screen TUIs |
 
-**Taken**: `alacritty_terminal` behind a `VtBackend` trait (WB-041), with a timeboxed
-libghostty-vt spike (WB-043) that implements the same trait behind an off-by-default `ghostty` cargo feature, so the
-normal build never needs Zig.
+**Taken**: `alacritty_terminal` behind a `VtBackend` trait (WB-041). libghostty-vt is dropped (2026-11-07): no spike,
+no `ghostty` feature, no Zig in any build. WB-043 kept only its backend-generic fixture suite, the xterm compat
+fixtures and the benches, all run against alacritty.
 
 State of libghostty-vt on 2026-11-06: usable today from Zig and C on macOS, Linux, Windows and wasm, with a full C
 API (write/resize, render state with per-row dirty tracking, key/mouse/paste encoders, selection, search, OSC

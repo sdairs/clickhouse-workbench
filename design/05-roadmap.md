@@ -8,7 +8,7 @@
 | **M1 Inventory** | Projects, local servers and Postgres, versions, Cloud auth, orgs, services, create wizard, lifecycle, remotes, env tags, fleet | Start a local server on `latest`; see Cloud services with live state; wake an idle service; register a remote |
 | **M2 Query** | Transports, editor, results grid, progress and cancel, history, schema browser, completion, explain, export and charts, table page | Write a query with completion, stream 100k rows with progress, cancel one, browse a table's parts |
 | **M3 Graphs** | Lineage extraction and view, infra map, connections, throughput overlay, compare, migration script | Kafka → MV → target graph with rows/s; who connects to prod; local vs prod schema diff |
-| **M4 Agents** | Terminal core and dock, libghostty spike, context bridge, agent launcher, activity timeline, live refresh | Launch Claude Code in the dock, it creates a table, the timeline and schema tree update by themselves |
+| **M4 Agents** | Terminal core and dock, context bridge, agent launcher, activity timeline, live refresh | Launch Claude Code in the dock, it creates a table, the timeline and schema tree update by themselves |
 | **M5 Polish** | Secrets, prod safety, packaging, headless e2e, performance budget | A `.app` that a colleague can run; the end-to-end script in [00-vision.md](00-vision.md) passes headlessly |
 
 M5's secrets (WB-048) and prod safety basics (WB-022) are pulled forward because remotes and Cloud writes need them.

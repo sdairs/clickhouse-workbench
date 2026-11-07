@@ -1,5 +1,8 @@
 # WB-043 — Spike: libghostty-vt behind `VtBackend`
 
+> **Ghostty half dropped (2026-11-07, user decision).** `alacritty_terminal` is the only backend (D-05). Only the
+> backend-generic suite, compat fixtures and benches landed; do not build any libghostty part of this issue.
+
 | Milestone | Crate(s) | Size | Depends on | Blocks |
 | --- | --- | --- | --- | --- |
 | M4 | wb-term | M | WB-041-A | WB-051 |
