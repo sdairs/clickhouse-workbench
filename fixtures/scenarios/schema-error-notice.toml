@@ -13,3 +13,8 @@ chctl_version = "0.5.0"
 argv = ["cloud", "service", "query", "00000000-0000-4000-8000-000000000002", "**"]
 exit = 1
 stderr = "chctl/cloud-service-query-access-denied-notice.stderr"
+
+# Every run checks Cloud credentials (FU-13): signed out, so no scene shows a Cloud error (FU-15).
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.signed-out.json"

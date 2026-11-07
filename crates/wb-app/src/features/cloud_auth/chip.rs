@@ -9,7 +9,7 @@ use wb_chctl::models::cloud_auth::{AuthScope, AuthSource, AuthState, Verificatio
 use wb_core::Confirmation;
 
 use super::key_dialog::{self, display_path};
-use super::state::{COULDNT_RUN, Check, Logout, Reason, chip_label};
+use super::state::{Check, Logout, Reason, chip_label};
 use super::{oauth, status};
 use crate::feature::ViewCtx;
 use crate::features::env_tags::confirm::{self, ConfirmRequest};
@@ -86,12 +86,12 @@ pub fn chip(s: &AppState, vcx: &mut ViewCtx<'_>) -> Option<El> {
 }
 
 /// The chip's dot: green once credentials are verified, ◐ while checking, ✕ when Cloud wants a
-/// new sign-in, ○ signed out, ? when unverified (offline) or the check failed.
+/// new sign-in or the check failed (it couldn't start, or ran and failed: FU-15, the sidebar's
+/// red card agrees), ○ signed out, ? when unverified (offline).
 fn chip_status(c: &Check) -> (StatusHue, bool) {
     match c {
         Check::Unchecked => (StatusHue::Transition, true),
-        Check::Failed(f) if f.title == COULDNT_RUN => (StatusHue::Failed, false),
-        Check::Failed(_) => (StatusHue::Unknown, false),
+        Check::Failed(_) => (StatusHue::Failed, false),
         Check::Known(AuthState::SignedOut) | Check::Known(AuthState::LoginRequired { .. }) => {
             (StatusHue::Stopped, false)
         }

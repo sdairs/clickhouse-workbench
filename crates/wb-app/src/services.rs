@@ -25,6 +25,7 @@ use std::time::Duration;
 
 use rune::{App, AppHandle, Cx, El, LiveRegion, Tx, Waker, el};
 use wb_chctl::fake::{self, ScenarioError};
+use wb_chctl::record::Clock;
 use wb_chctl::{Chctl, ChctlRunner, CommandSink, FakeChctl, Located, RunnerConfig};
 use wb_core::{Driver, InlineDriver, RefreshKind, ScopeHealth, Status, TokioDriver, Visibility};
 
@@ -46,6 +47,15 @@ pub const WORKERS: usize = 2;
 /// it to `commands.jsonl`. Every `Chctl` the app builds, and every hand-made record, uses it.
 pub(crate) fn sink(s: &AppState) -> Arc<dyn CommandSink> {
     s.commandlog.log.clone()
+}
+
+/// The instant headless fakes stamp on every command record: the activity scenes' clock
+/// (`s.activity.clock`), so Recent activity and the command log read the same on every run
+/// (FU-15). A window on `WB_FAKE_CHCTL` keeps the wall clock.
+pub(crate) fn scene_clock() -> Clock {
+    Clock::Fixed(wb_core::activity::system_of(
+        crate::features::activity::scenes::clock(),
+    ))
 }
 
 /// The scenario `preflight` loaded from `WB_FAKE_CHCTL`, taken by whichever start runs.
@@ -149,7 +159,7 @@ pub fn setup(s: &mut AppState, waker: Waker) {
             .map(Ok)
             .unwrap_or_else(|| fake::headless_default(sink(s)))
         {
-            Ok(f) => Arc::new(f),
+            Ok(f) => Arc::new(f.with_clock(scene_clock())),
             Err(e) => {
                 s.services.error = Some(format!("headless fake: {e}"));
                 return;
@@ -171,11 +181,15 @@ pub fn start_inline(s: &mut AppState, fake: Arc<FakeChctl>) {
 }
 
 /// For scenes that need targets: starts on `scenario` (under `fixtures/scenarios/`) with
-/// `project` open and active, and lands everything due at time 0 synchronously.
+/// `project` open and active, and lands everything due at time 0 synchronously. Its records
+/// carry [`scene_clock`].
 #[cfg_attr(not(test), allow(dead_code))] // the first callers are WB-012's and WB-017's scenes
 pub fn prime(s: &mut AppState, scenario: &str, project: &str) -> Result<(), ScenarioError> {
     let sc = fake::Scenario::load(&fake::scenarios_dir().join(scenario))?;
-    start_inline(s, Arc::new(FakeChctl::new(sc, sink(s))));
+    start_inline(
+        s,
+        Arc::new(FakeChctl::new(sc, sink(s)).with_clock(scene_clock())),
+    );
     crate::features::projects::fixture(s, project);
     s.inventory.cloud_cwd = crate::features::cloud_auth::cloud_cwd(s);
     tick_now(s, 0.0);

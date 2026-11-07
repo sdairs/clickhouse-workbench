@@ -72,6 +72,24 @@ impl CommandRecord {
     }
 }
 
+/// Where a record's `started_at` comes from: the wall clock, or a fixed instant so headless
+/// scenes stamp the same time on every run (FU-15).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Clock {
+    #[default]
+    System,
+    Fixed(SystemTime),
+}
+
+impl Clock {
+    pub fn now(self) -> SystemTime {
+        match self {
+            Self::System => SystemTime::now(),
+            Self::Fixed(t) => t,
+        }
+    }
+}
+
 /// Receives every record update. WB-008's store lives above this crate and implements it.
 pub trait CommandSink: Send + Sync {
     fn record(&self, r: &CommandRecord);
@@ -122,6 +140,7 @@ pub struct CommandTracker {
     sink: Arc<dyn CommandSink>,
     record: CommandRecord,
     started: Option<Instant>,
+    clock: Clock,
 }
 
 impl CommandTracker {
@@ -132,7 +151,20 @@ impl CommandTracker {
             sink,
             record,
             started: None,
+            clock: Clock::System,
         }
+    }
+
+    /// [`queued`](Self::queued), stamping `started_at` (now and at `running`) from `clock`.
+    pub fn queued_with_clock(
+        sink: Arc<dyn CommandSink>,
+        mut record: CommandRecord,
+        clock: Clock,
+    ) -> Self {
+        record.started_at = clock.now();
+        let mut t = Self::queued(sink, record);
+        t.clock = clock;
+        t
     }
 
     pub fn record(&self) -> &CommandRecord {
@@ -142,7 +174,7 @@ impl CommandTracker {
     /// Emits `Running` and starts the clock.
     pub fn running(&mut self) {
         self.started = Some(Instant::now());
-        self.record.started_at = SystemTime::now();
+        self.record.started_at = self.clock.now();
         self.record.outcome = Outcome::Running;
         self.sink.record(&self.record);
     }
@@ -187,6 +219,18 @@ mod tests {
             outcomes,
             [Outcome::Queued, Outcome::Running, Outcome::Cancelled]
         );
+    }
+
+    #[test]
+    fn a_fixed_clock_stamps_queue_and_start() {
+        let at = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_793_970_000);
+        let sink = VecSink::new();
+        let rec = CommandRecord::for_invocation(3, Uuid::new_v4(), &Invocation::new(["x"]), "a");
+        let mut t = CommandTracker::queued_with_clock(sink.clone(), rec, Clock::Fixed(at));
+        t.running();
+        let done = t.finish(Outcome::Ok);
+        assert_eq!(done.started_at, at);
+        assert!(sink.records().iter().all(|r| r.started_at == at));
     }
 
     #[test]

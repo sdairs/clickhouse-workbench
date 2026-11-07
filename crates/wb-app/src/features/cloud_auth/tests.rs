@@ -443,3 +443,30 @@ fn write_ability_follows_the_scope() {
         WriteAbility::Unknown
     );
 }
+
+/// FU-15: a status check that ran and failed (exit 2) is the ✕ error chip, matching the
+/// sidebar's red "Couldn't check" card, in the `cloud-auth-status-error` scene.
+#[test]
+fn a_status_check_that_fails_is_the_error_chip_and_card() {
+    let mut s = AppState::default();
+    s.env_tags.use_store(None);
+    super::scenes::status_error(&mut s);
+    let rt = runtime(s);
+    assert_eq!(
+        rt.state.cloud_auth.failure().map(|f| f.title.as_str()),
+        Some(super::state::COULDNT_CHECK)
+    );
+    let chip = chip(&rt);
+    assert!(chip.contains("Cloud · couldn't check"), "{chip}");
+    // The status dot's label is its hue: ✕, not ?.
+    assert!(
+        chip.contains("failed") && !chip.contains("unknown"),
+        "{chip}"
+    );
+    let section = shown(&rt, "cloud_auth/section");
+    assert!(section.contains(super::state::COULDNT_CHECK), "{section}");
+    let details = shown(&rt, "cloud_auth/section/details");
+    assert!(details.contains("unexpected argument"), "{details}");
+    assert!(!screen(&rt).contains("fake-chctl:"), "no fixture text");
+    assert!(rt.find("cloud_auth/section/retry").is_some());
+}

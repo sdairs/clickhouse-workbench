@@ -126,3 +126,50 @@ fn summary_says_when_cloud_needs_auth() {
         "Inventory: 0 targets, 0 running · Cloud auth needed"
     );
 }
+
+/// FU-15: a scene's command records carry the scene clock, not the render's wall clock. The
+/// `local-start-port-in-use` scene is built twice, the wall clock moving on in between: the
+/// start record's `started_at` and Recent activity's time are the same both times, and are
+/// the scene clock's.
+#[test]
+fn scene_records_use_the_scene_clock() {
+    let Clock::Fixed(at) = scene_clock() else {
+        panic!("the scene clock is fixed");
+    };
+    let hm = wb_core::command_log::utc_hms(at)[..5].to_owned();
+    let run = || {
+        let mut s = AppState::default();
+        s.env_tags.use_store(None);
+        crate::features::local_lifecycle::scenes::port_in_use(&mut s);
+        let env = Env {
+            system_dark: true,
+            scale: 1.0,
+        };
+        let mut rt = Runtime::new(s, crate::view::view, (1280.0, 800.0), env);
+        rt.poll = Some(crate::shell::poll);
+        for _ in 0..10 {
+            rt.frame(1.0 / 60.0);
+        }
+        let start = rt
+            .state
+            .commandlog
+            .log
+            .records()
+            .into_iter()
+            .find(|r| r.mutating && r.args.iter().any(|a| a == "start"))
+            .expect("the start record");
+        let row = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("fleet/activity/0"))
+            .and_then(|e| e.label)
+            .expect("a Recent activity row");
+        (start.started_at, row)
+    };
+    let first = run();
+    std::thread::sleep(Duration::from_millis(1100));
+    let second = run();
+    assert_eq!(first, second, "identical across runs");
+    assert_eq!(first.0, at, "the record's time is the scene clock");
+    assert!(first.1.starts_with(&hm), "{:?} shows {hm}", first.1);
+}

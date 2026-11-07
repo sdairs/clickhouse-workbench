@@ -22,7 +22,7 @@ pub use scenario::{Response, Rule, Scenario, ScenarioError};
 
 use crate::error::{ChctlError, map_exit};
 use crate::invocation::Invocation;
-use crate::record::{CommandRecord, CommandSink, CommandTracker, Outcome};
+use crate::record::{Clock, CommandRecord, CommandSink, CommandTracker, Outcome};
 use crate::runner::APP_ACTOR;
 use crate::stream::{LineStream, StreamEvent};
 use crate::{Chctl, Output};
@@ -53,6 +53,7 @@ pub struct FakeChctl {
     state: Mutex<State>,
     sink: Arc<dyn CommandSink>,
     next_id: AtomicU64,
+    clock: Clock,
 }
 
 impl FakeChctl {
@@ -67,7 +68,14 @@ impl FakeChctl {
             state: Mutex::new(state),
             sink,
             next_id: AtomicU64::new(1),
+            clock: Clock::System,
         }
+    }
+
+    /// Stamps every record's `started_at` from `clock` (scenes pass a fixed instant, FU-15).
+    pub fn with_clock(mut self, clock: Clock) -> Self {
+        self.clock = clock;
+        self
     }
 
     pub fn scenario(&self) -> &Scenario {
@@ -123,7 +131,7 @@ impl FakeChctl {
         // Deterministic, so headless command logs are identical on every run.
         let record =
             CommandRecord::for_invocation(id, Uuid::from_u128(u128::from(id)), inv, APP_ACTOR);
-        let mut tracker = CommandTracker::queued(self.sink.clone(), record);
+        let mut tracker = CommandTracker::queued_with_clock(self.sink.clone(), record, self.clock);
         tracker.running();
         tracker
     }
