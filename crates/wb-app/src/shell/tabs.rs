@@ -3,7 +3,7 @@
 
 use rune::{Cx, El, Phase, PointerButton, col, el, row, text};
 use rune_kit::{
-    Button, ButtonVariant, ControlSize, Dialog, IconButton, IconButtonVariant, Keybind, Spinner,
+    Button, ButtonVariant, ControlSize, Dialog, IconButton, IconButtonVariant, Spinner,
 };
 
 use super::state::{CloseConfirm, Tab, TabId};
@@ -42,7 +42,11 @@ pub fn main(s: &AppState, cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) -> El {
     let k = vcx.th.kit;
     let tabs = &s.shell.tabs;
     let Some(active) = tabs.active().and_then(|id| tabs.get(id)).copied() else {
-        return col().key("shell/main").w_full().h_full().child(empty(vcx));
+        return col()
+            .key("shell/main")
+            .w_full()
+            .h_full()
+            .child(empty(s, cx, vcx));
     };
     let page = match tab_spec(active.kind) {
         Some(spec) => (spec.view)(s, active.id, cx, vcx),
@@ -69,28 +73,16 @@ pub fn main(s: &AppState, cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) -> El {
         )
 }
 
-fn empty(vcx: &ViewCtx<'_>) -> El {
-    let k = vcx.th.kit;
-    let hint = row()
-        .gap(6.0)
-        .center_y()
-        .child(
-            text("Open something from the sidebar or press")
-                .font(k.ty.ui)
-                .color(k.c.text_muted),
-        )
-        .child(Keybind::new(&["⌘", "K"]).build(k));
-    // The strip's band stays empty, so the state centres below it as the side panes' do.
+/// The main pane with no tab open shows the home view: WB-023's Fleet.
+const HOME: fn(&AppState, &mut Cx<AppState>, &mut ViewCtx<'_>) -> El = crate::features::fleet::home;
+
+fn empty(s: &AppState, cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) -> El {
     col()
+        .key("shell/main/empty")
         .w_full()
         .h_full()
-        .pt(super::PANE_HEADER_H)
-        .child(super::empty_state(
-            k,
-            "shell/main/empty",
-            "Nothing open",
-            hint,
-        ))
+        .min_h(0.0)
+        .child(HOME(s, cx, vcx))
 }
 
 /// The tab strip: a sideways-scrolling row of tabs (`shell/tabs`).

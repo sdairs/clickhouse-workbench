@@ -37,7 +37,7 @@ shell ([06-swarm-playbook.md](../design/06-swarm-playbook.md#ownership-rules)).
   `shell/tab/<id>`, each with title, dirty dot, optional env badge (`theme::tag_badge`), busy spinner, and a close
   button `shell/tab/<id>/close` shown on hover and on the active tab. Click activates; middle-click closes;
   drag reorders (`rune_kit::shell::Reorder` if it fits, else own drag). No tabs → `shell/main/empty`
-  ("Open something from the sidebar or press ⌘K").
+  holding the home view (WB-023's Fleet; it was "Open something from the sidebar or press ⌘K" until then).
 - **Tab model**: tabs are `(TabId, kind)`; the tab's content state belongs to the feature that owns the kind,
   keyed by `TabId`. Singleton kinds (Fleet, Activity, Settings) re-activate instead of opening twice. Closing a
   tab asks its `TabSpec::close`; `CloseVerdict::Confirm(msg)` shows a `rune_kit::Dialog` (`shell/close-confirm`).

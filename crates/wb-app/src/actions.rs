@@ -48,6 +48,7 @@ pub static ACTIONS: &[&Action] = &[
     &crate::features::explain::RERUN,
     &crate::features::export::EXPORT_RESULTS,
     &crate::features::export::REVEAL,
+    &crate::features::fleet::OPEN,
     &crate::features::history::SAVE_TO_CLOUD,
     &crate::features::history::TOGGLE,
     &crate::features::jobs::CANCEL_SELECTED,
