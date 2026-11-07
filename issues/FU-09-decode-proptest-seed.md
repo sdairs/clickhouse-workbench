@@ -26,3 +26,11 @@ with no failure.
 
 - [ ] The saved case passes and is committed as a regression.
 - [ ] `scripts/check.sh` green.
+
+## Log
+
+
+- 2026-11-07 — merged. The saved seed passes, so not a decoder bug. Likely cause (not proven): each proptest case
+  re-read `fixtures/http/` while a cassette was being rewritten, so `load()` panicked for every input and shrank to
+  `cuts = []`. Fix: fixtures read once per test binary (OnceLock), `capture_http` writes temp-then-rename,
+  `PROPTEST_CASES` sets the case count (default 64); seed file committed. Orchestrator ran the 5 000-case run green.
