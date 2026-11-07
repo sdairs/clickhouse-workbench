@@ -1,0 +1,24 @@
+{
+  "server_version": "handwritten",
+  "case": "export-midstream-tagged",
+  "note": "WB-032: a CSV export whose server fails after the body started (26.9 tagged exception block, shape from 26.9/midstream-tagged.json).",
+  "request": {
+    "sql_regex": "throwIf\\(number = 300",
+    "params": { "default_format": "CSVWithNames" }
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      ["Content-Type", "text/csv; charset=UTF-8; header=present"],
+      ["X-ClickHouse-Query-Id", "00000000-0000-4000-8000-000000000000"],
+      ["X-ClickHouse-Format", "CSVWithNames"],
+      ["X-ClickHouse-Timezone", "UTC"],
+      ["X-ClickHouse-Exception-Tag", "wbfixturetagabcd"]
+    ],
+    "chunks": [
+      { "delay_ms": 0, "body": "\"number\",\"x\"\n0,0\n1,0\n2,0\n" },
+      { "delay_ms": 5, "body": "3,0\n4,0\n" },
+      { "delay_ms": 5, "body": "\r\n__exception__\r\nwbfixturetagabcd\r\nCode: 395. DB::Exception: boom: while executing 'FUNCTION throwIf(equals(__table1.number, 300_UInt16) :: 5, 'boom'_String :: 2) -> throwIf(equals(__table1.number, 300_UInt16), 'boom'_String) UInt8 : 3'. (FUNCTION_THROW_IF_VALUE_IS_NON_ZERO) (version 26.9.1.1312 (official build))\n280 wbfixturetagabcd\r\n__exception__\r\n" }
+    ]
+  }
+}

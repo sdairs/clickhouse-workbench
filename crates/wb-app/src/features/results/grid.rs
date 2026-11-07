@@ -444,7 +444,7 @@ pub fn notices(e: &ResultEntry, vcx: &mut ViewCtx<'_>) -> Vec<El> {
             .child(
                 Button::new("Export…")
                     .control_size(ControlSize::Small)
-                    .on_press(toast("Export"))
+                    .on_press(crate::features::export::menu::open_from_notice)
                     .build(k)
                     .key("results/export"),
             )

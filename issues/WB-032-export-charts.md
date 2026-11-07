@@ -44,7 +44,8 @@ the row cap, so exporting from it would silently drop data; and a glance at a ti
 
 - **Flow**: choosing a format opens `tx.save_file(FileDialogOptions { title: "Export results", directory: the
   project dir, file_name: Some("<tab-title>-<YYYYMMDD-HHMMSS>.<ext>"), .. }.filter(<name>, &[<ext>]), cb)`.
-  Cancelled dialog → nothing. Then a WB-010 `Job` "Export <file name>" starts: a fresh `QueryRequest` with
+  Cancelled dialog → nothing. Then a job "Export <file name>" starts (app-side, in the dock's **Exports** tab with
+  WB-010's status glyphs and toasts: WB-010's `JobRunner` only runs chctl steps): a fresh `QueryRequest` with
   `format: Format::Raw(<wire>)`, `max_rows: 0` (no cap), sessionless (the tab's session may be busy; `SET`s
   recorded in the session are replayed as `settings` where they are plain `SET k = v`), new `query_id`.
   Bytes go to `<path>.part` through a 1 MiB buffered writer on a worker; on success fsync and rename to `<path>`;
@@ -56,7 +57,7 @@ the row cap, so exporting from it would silently drop data; and a glance at a ti
   Either way the job fails with the server error and the partial file is deleted. (Data that legitimately ends with
   such a line is the accepted false positive; the job says "server reported an error at the end of the stream".)
 - **Progress and cancel**: the job shows bytes written, elapsed, and rows read when in-band progress or polling
-  is available (WB-027's `RunStats`), else bytes only. Cancel in the Jobs dock → WB-027's cancel path
+  is available (WB-027's `RunStats`), else bytes only. Cancel in the Exports tab → WB-027's cancel path
   (`KILL QUERY` on HTTP; kill the child on the Query API, with its "may still complete" note, which for a
   read-only SELECT is harmless). Finished: toast "Exported 40 123 456 rows (2.1 GiB) to orders.parquet" with
   "Reveal in Finder". The Query API route also warns before starting: "The Query API stops after about 30 s;
@@ -160,7 +161,7 @@ Scenes: `chart-time-line` (hourly counts), `chart-category-bar`, `chart-area-mul
 - [ ] Integration (`FakeClickHouse`): export of a generated 1 M-row cassette writes exactly the served bytes to
       the chosen path, the request has `default_format=Parquet` and no `max_result_rows`, and no `.part` remains;
       a mid-stream exception cassette leaves no file.
-- [ ] `rune::Runtime` test: Export ▾ → CSV → scripted save dialog path → a job appears in the Jobs dock; cancel
+- [ ] `rune::Runtime` test: Export ▾ → CSV → scripted save dialog path → a job appears in the dock's Exports tab; cancel
       sends `KILL QUERY` and removes the `.part` file.
 - [ ] `rune::Runtime` test: on a Query API target the Parquet item is disabled with its tooltip.
 - [ ] `rune::Runtime` test: moving the pointer within one X bucket commits no view (`live_only_events` count rises,
@@ -174,12 +175,14 @@ stacked bars, saving charts as images, dashboards.
 
 ## Files
 
-- Owns `wb-query/src/export.rs`, `wb-query/tests/export.rs`, `wb-app/src/features/export/{mod,menu,job}.rs`,
-  `wb-app/src/features/chart/{mod,detect,prepare,downsample,ticks,draw,hover,palette}.rs`,
+- Owns `wb-query/src/export.rs`, `wb-query/tests/export.rs`, `wb-app/src/features/export/{mod,menu,job,scenes,tests}.rs`,
+  `wb-app/src/features/chart/{mod,detect,prepare,downsample,ticks,draw,hover,palette,scenes,tests}.rs`,
   `wb-app/tests/{export,chart}.rs`, `fixtures/http/*/export-*.json` (new).
 - Registration points: `features/mod.rs` (two features), `features/results/panes.rs` (one line: `chart`; owned by
   WB-026), `state.rs` (one field per feature, only if it keeps state outside the query tab), `scenes.rs`,
-  `actions.rs` (`export.results`, `chart.kind_line`, `chart.kind_bar`, `chart.kind_area`).
+  `actions.rs` (`export.results`, `export.reveal` (the done toast's button), `chart.kind_line`, `chart.kind_bar`,
+  `chart.kind_area`). Two one-line seams in WB-026's files: the "Export ▾" button in `results/panes.rs`'s bar and the
+  cap notice's Export in `results/grid.rs` (WB-026's Log left both waiting for this issue).
 
 ## Notes
 
@@ -189,3 +192,19 @@ stacked bars, saving charts as images, dashboards.
   can map data coordinates directly if that is simpler.
 - Long exports through the Query API are limited by its ~30 s gateway timeout
   ([query-api.md](../../docs/reference/query-api.md#timeouts-and-long-running-queries)).
+
+## Log
+
+
+- 2026-11-07 — merged. Landed: `wb-query` export (`RawSink` strips a tagged or trailing `Code: N.` error block;
+  bytes go to `<path>.part`, fsynced and renamed, deleted on failure or cancel; sessionless, no row cap; 1M-row
+  Parquet test on FakeClickHouse) and `features/export/` (Export ▾, cap-notice Export, `export.results`, Save
+  dialog, Query API timeout warning with Parquet disabled, cancel via KILL QUERY or child kill, "Reveal in Finder").
+  `features/chart/` in results::PANES: detect, prepare (gaps, 200-category cap), LTTB downsampling, nice/time ticks,
+  a theme palette with no status colours, hover crosshair as live-only events, Line/Bar/Area. Drift: WB-010's
+  JobRunner only runs chctl steps, so exports are app-side jobs in a new **Exports** dock tab (same glyphs and
+  toasts); merging them into Jobs is a candidate follow-up. Two one-line seams in WB-026's files (Export ▾ in
+  `results/panes.rs`, cap notice in `results/grid.rs`) that WB-026's Log left for this issue. Contract row for
+  Query API export added. Verifier passed round 1.
+  Merge-time fix (orchestrator): rebased over WB-031 — `results::PANES` keeps WB-031's stats, explain order with
+  the chart pane after them; other registration lines unioned.

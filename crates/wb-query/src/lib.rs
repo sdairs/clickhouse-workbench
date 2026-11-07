@@ -17,6 +17,7 @@ pub mod conn;
 pub mod decode;
 pub mod error;
 pub mod explain;
+pub mod export;
 #[cfg(feature = "fake")]
 pub mod fake;
 pub mod http;

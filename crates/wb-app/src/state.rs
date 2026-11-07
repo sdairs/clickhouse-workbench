@@ -8,6 +8,7 @@
 #[derive(Default)]
 pub struct AppState {
     pub bridge: crate::features::bridge::State,
+    pub chart: crate::features::chart::State,
     pub cloud_auth: crate::features::cloud_auth::CloudAuthState,
     pub cloud_create: crate::features::cloud_create::State,
     pub cloud_lifecycle: crate::features::cloud_lifecycle::State,
@@ -19,6 +20,7 @@ pub struct AppState {
     pub demo: crate::features::demo::State,
     pub env_tags: crate::features::env_tags::State,
     pub explain: crate::features::explain::ExplainState,
+    pub export: crate::features::export::State,
     pub history: crate::features::history::HistoryState,
     pub inventory: wb_core::Inventory,
     pub jobs: crate::features::jobs::State,

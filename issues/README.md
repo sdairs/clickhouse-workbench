@@ -54,7 +54,7 @@ Size: **S** ≤ half a day of agent work, **M** ≤ a day, **L** more (split it 
 | [WB-029](WB-029-schema-browser.md) | Schema browser tree with sizes and DDL | wb-query, wb-app | M | 024-b | done |
 | [WB-030](WB-030-autocomplete.md) | Completion from keywords, functions and live schema | wb-query, wb-app | M | 025, 029 | done |
 | [WB-031](WB-031-explain-analysis.md) | EXPLAIN views and finished-query stats | wb-query, wb-app | M | 024-b, 026 | done |
-| [WB-032](WB-032-export-charts.md) | Export results and quick charts | wb-query, wb-app | M | 024-b, 026 | todo |
+| [WB-032](WB-032-export-charts.md) | Export results and quick charts | wb-query, wb-app | M | 024-b, 026 | done |
 | [WB-033](WB-033-table-viewer.md) | Table page: data, columns, parts, DDL | wb-app | M | 026, 029 | todo |
 
 ## M3 — Graphs and insight

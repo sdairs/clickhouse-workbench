@@ -12,6 +12,7 @@
 use crate::feature::Feature;
 
 pub mod bridge;
+pub mod chart;
 pub mod cloud_auth;
 pub mod cloud_create;
 pub mod cloud_lifecycle;
@@ -23,6 +24,7 @@ pub mod connections;
 pub mod demo;
 pub mod env_tags;
 pub mod explain;
+pub mod export;
 pub mod history;
 pub mod jobs;
 pub mod lineage;
@@ -41,6 +43,7 @@ pub mod versions;
 #[rustfmt::skip]
 pub static FEATURES: &[&Feature] = &[
     &bridge::FEATURE,
+    &chart::FEATURE,
     &cloud_auth::FEATURE,
     &cloud_create::FEATURE,
     &cloud_lifecycle::FEATURE,
@@ -52,6 +55,7 @@ pub static FEATURES: &[&Feature] = &[
     &demo::FEATURE,
     &env_tags::FEATURE,
     &explain::FEATURE,
+    &export::FEATURE,
     &history::FEATURE,
     &jobs::FEATURE,
     &lineage::FEATURE,
