@@ -63,6 +63,7 @@ pub static FEATURES: &[&Feature] = &[
     &history::FEATURE,
     &jobs::FEATURE,
     &lineage::FEATURE,
+    &lineage::metrics::FEATURE,
     &local_lifecycle::FEATURE,
     &local_postgres::FEATURE,
     &local_servers::FEATURE,

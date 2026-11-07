@@ -1,0 +1,18 @@
+{
+  "captured_with": "hand-written: a server with neither part_log nor query_views_log configured (the probe finds only the always-present system tables); no Kafka or queue tables, and no view_refreshes rows (older servers have no such table).",
+  "window_secs": 900,
+  "sampled_at_ms": 1794043096692,
+  "available": {
+    "part_log": false,
+    "query_views_log": false,
+    "kafka_consumers": false,
+    "s3queue": false,
+    "azure_queue": false
+  },
+  "parts": [],
+  "views": [],
+  "kafka": [],
+  "queues": [],
+  "refreshes": [],
+  "dictionaries": []
+}

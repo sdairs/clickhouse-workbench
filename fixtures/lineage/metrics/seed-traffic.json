@@ -1,0 +1,163 @@
+{
+  "captured_with": "clickhousectl local server (26.9.1.1312, scratch project, part_log and query_views_log enabled) with fixtures/lineage/seed.sql; INSERT INTO raw.events_in SELECT ... FROM numbers(100000) three times with materialized_views_ignore_errors = 1 (mv_orphan's target is dropped), SYSTEM REFRESH VIEW mart.rmv_daily, SYSTEM FLUSH LOGS, then the WB-038 metric queries over a 15 min window as FORMAT JSONEachRow. UUIDs rewritten to seed-26.9.json's; stack traces cut.",
+  "window_secs": 900,
+  "sampled_at_ms": 1794043096692,
+  "available": {
+    "part_log": true,
+    "query_views_log": true,
+    "kafka_consumers": true,
+    "s3queue": true,
+    "azure_queue": true
+  },
+  "parts": [
+    {
+      "database": "mart",
+      "table": "events_geo",
+      "rows": 300000,
+      "bytes": 1245495,
+      "parts": 3,
+      "failed_parts": 0,
+      "last_insert": "2026-11-07 09:17:34"
+    },
+    {
+      "database": "system",
+      "table": "part_log",
+      "rows": 96,
+      "bytes": 279837,
+      "parts": 48,
+      "failed_parts": 0,
+      "last_insert": "2026-11-07 09:18:15"
+    },
+    {
+      "database": "mart",
+      "table": ".inner_id.00000000-0000-4000-8000-000000000001",
+      "rows": 87,
+      "bytes": 3234,
+      "parts": 3,
+      "failed_parts": 0,
+      "last_insert": "2026-11-07 09:17:34"
+    },
+    {
+      "database": "system",
+      "table": "query_log",
+      "rows": 51,
+      "bytes": 130020,
+      "parts": 9,
+      "failed_parts": 0,
+      "last_insert": "2026-11-07 09:18:11"
+    },
+    {
+      "database": "raw",
+      "table": "events",
+      "rows": 300000,
+      "bytes": 1399266,
+      "parts": 3,
+      "failed_parts": 0,
+      "last_insert": "2026-11-07 09:17:34"
+    },
+    {
+      "database": "system",
+      "table": "query_views_log",
+      "rows": 12,
+      "bytes": 22697,
+      "parts": 3,
+      "failed_parts": 0,
+      "last_insert": "2026-11-07 09:17:35"
+    },
+    {
+      "database": "mart",
+      "table": ".tmp.inner_id.00000000-0000-4000-8000-0000000000a6",
+      "rows": 4,
+      "bytes": 1448,
+      "parts": 2,
+      "failed_parts": 0,
+      "last_insert": "2026-11-07 09:17:35"
+    }
+  ],
+  "views": [
+    {
+      "view_name": "mart.mv_orphan",
+      "view_type": "Materialized",
+      "view_target": "mart.orphan",
+      "runs": 3,
+      "read_rows": 0,
+      "written_rows": 0,
+      "written_bytes": 0,
+      "p95_ms": 0,
+      "errors": 3,
+      "last_exception": "Code: 60. DB::Exception: Target table 'mart.orphan' of view 'raw.events_in' doesn't exists: while pushing to view mart.mv_orphan. (UNKNOWN_TABLE) (version 26.9.1.1312 (official build))",
+      "last_run": "2026-11-07 09:17:34"
+    },
+    {
+      "view_name": "raw.mv_geo",
+      "view_type": "Materialized",
+      "view_target": "mart.events_geo",
+      "runs": 3,
+      "read_rows": 300003,
+      "written_rows": 300000,
+      "written_bytes": 7200000,
+      "p95_ms": 10.399999999999999,
+      "errors": 0,
+      "last_exception": "",
+      "last_run": "2026-11-07 09:17:34"
+    },
+    {
+      "view_name": "mart.mv_hourly",
+      "view_type": "Materialized",
+      "view_target": "mart.`.inner_id.00000000-0000-4000-8000-000000000001`",
+      "runs": 3,
+      "read_rows": 300000,
+      "written_rows": 87,
+      "written_bytes": 1044,
+      "p95_ms": 2.9,
+      "errors": 0,
+      "last_exception": "",
+      "last_run": "2026-11-07 09:17:34"
+    },
+    {
+      "view_name": "raw.mv_land",
+      "view_type": "Materialized",
+      "view_target": "raw.events",
+      "runs": 3,
+      "read_rows": 300000,
+      "written_rows": 300000,
+      "written_bytes": 9000000,
+      "p95_ms": 3.9,
+      "errors": 0,
+      "last_exception": "",
+      "last_run": "2026-11-07 09:17:34"
+    }
+  ],
+  "kafka": [],
+  "queues": [],
+  "refreshes": [
+    {
+      "database": "mart",
+      "view": "rmv_daily",
+      "status": "Scheduled",
+      "last_success_duration_ms": 37,
+      "written_rows": 2,
+      "next_refresh_time": "2026-11-07 10:00:00",
+      "exception": ""
+    },
+    {
+      "database": "raw",
+      "view": "rmv_s3",
+      "status": "Scheduled",
+      "last_success_duration_ms": null,
+      "written_rows": 0,
+      "next_refresh_time": "2026-11-08 00:00:00",
+      "exception": "Code: 499. DB::Exception: Could not list objects in bucket 'logs' with prefix '', S3 exception: ``, message: 'Code: 198. DB::NetException: Not found address of host: wb-fixtures.invalid. (DNS_ERROR)"
+    }
+  ],
+  "dictionaries": [
+    {
+      "database": "raw",
+      "name": "dict_geo",
+      "status": "LOADED",
+      "last_update": "2026-11-07 09:17:32",
+      "loading_duration": 0.005,
+      "last_exception": ""
+    }
+  ]
+}

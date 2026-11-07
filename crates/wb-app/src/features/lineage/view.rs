@@ -13,7 +13,7 @@ use rune_kit::{
 use wb_lineage::{Diagnostic, Graph, LayoutOptions, NodeId, NodeKind, NodeState, layout};
 
 use super::canvas::{self, HEADER, PAD};
-use super::{Cached, Data, LineageTab, Search, Shown, cards, relight};
+use super::{Cached, Data, LineageTab, Search, Shown, cards, metrics_view as mv, relight};
 use crate::feature::ViewCtx;
 use crate::shell::{self as shell_mod, TabId};
 use crate::state::AppState;
@@ -789,7 +789,8 @@ pub fn view(s: &AppState, id: TabId, _cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'
         .w_full()
         .h_full()
         .min_h(0.0)
-        .child(toolbar(s, id, tab, cache, th))
+        .child(mv::toolbar(s, id, toolbar(s, id, tab, cache, th), vcx))
         .child(el().w_full().h(1.0).fill(k.c.border_muted).a11y_hidden())
+        .children(mv::legend(s, id, th))
         .child(body)
 }

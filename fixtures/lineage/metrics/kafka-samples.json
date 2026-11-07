@@ -1,0 +1,242 @@
+{
+  "captured_with": "hand-written in the shape of 26.9's system.kafka_consumers (columns checked with DESCRIBE): two consumers of raw.kafka_events sampled 5 s apart (60 000 messages: 12k/s), then a third sample after a restart reset the counters (no rate).",
+  "samples": [
+    {
+      "window_secs": 300,
+      "sampled_at_ms": 1794043096000,
+      "available": {
+        "part_log": true,
+        "query_views_log": true,
+        "kafka_consumers": true,
+        "s3queue": true,
+        "azure_queue": true
+      },
+      "parts": [
+        {
+          "database": "raw",
+          "table": "events",
+          "rows": 3600000,
+          "bytes": 108000000,
+          "parts": 60,
+          "failed_parts": 0,
+          "last_insert": "2026-11-07 09:18:15"
+        }
+      ],
+      "views": [
+        {
+          "view_name": "raw.mv_kafka",
+          "view_type": "Materialized",
+          "view_target": "raw.events_in",
+          "runs": 60,
+          "read_rows": 3600000,
+          "written_rows": 3600000,
+          "written_bytes": 108000000,
+          "p95_ms": 4.1,
+          "errors": 0,
+          "last_exception": "",
+          "last_run": "2026-11-07 09:18:15"
+        },
+        {
+          "view_name": "raw.mv_land",
+          "view_type": "Materialized",
+          "view_target": "raw.events",
+          "runs": 60,
+          "read_rows": 3600000,
+          "written_rows": 3600000,
+          "written_bytes": 108000000,
+          "p95_ms": 3.2,
+          "errors": 0,
+          "last_exception": "",
+          "last_run": "2026-11-07 09:18:15"
+        }
+      ],
+      "kafka": [
+        {
+          "database": "raw",
+          "table": "kafka_events",
+          "consumer_id": "ClickHouse-wb-raw-kafka_events-0",
+          "num_messages_read": 1000,
+          "num_commits": 1,
+          "last_poll_time": "2026-11-07 09:18:16",
+          "last_commit_time": "2026-11-07 09:18:15",
+          "is_currently_used": 1,
+          "exception_count": 0,
+          "last_exception": ""
+        },
+        {
+          "database": "raw",
+          "table": "kafka_events",
+          "consumer_id": "ClickHouse-wb-raw-kafka_events-1",
+          "num_messages_read": 500,
+          "num_commits": 0,
+          "last_poll_time": "2026-11-07 09:18:16",
+          "last_commit_time": "2026-11-07 09:18:15",
+          "is_currently_used": 1,
+          "exception_count": 1,
+          "last_exception": "Local: Broker transport failure: kafka.invalid:9092/bootstrap: Failed to resolve 'kafka.invalid:9092'"
+        }
+      ],
+      "queues": [],
+      "refreshes": [],
+      "dictionaries": []
+    },
+    {
+      "window_secs": 300,
+      "sampled_at_ms": 1794043101000,
+      "available": {
+        "part_log": true,
+        "query_views_log": true,
+        "kafka_consumers": true,
+        "s3queue": true,
+        "azure_queue": true
+      },
+      "parts": [
+        {
+          "database": "raw",
+          "table": "events",
+          "rows": 3600000,
+          "bytes": 108000000,
+          "parts": 60,
+          "failed_parts": 0,
+          "last_insert": "2026-11-07 09:18:15"
+        }
+      ],
+      "views": [
+        {
+          "view_name": "raw.mv_kafka",
+          "view_type": "Materialized",
+          "view_target": "raw.events_in",
+          "runs": 60,
+          "read_rows": 3600000,
+          "written_rows": 3600000,
+          "written_bytes": 108000000,
+          "p95_ms": 4.1,
+          "errors": 0,
+          "last_exception": "",
+          "last_run": "2026-11-07 09:18:15"
+        },
+        {
+          "view_name": "raw.mv_land",
+          "view_type": "Materialized",
+          "view_target": "raw.events",
+          "runs": 60,
+          "read_rows": 3600000,
+          "written_rows": 3600000,
+          "written_bytes": 108000000,
+          "p95_ms": 3.2,
+          "errors": 0,
+          "last_exception": "",
+          "last_run": "2026-11-07 09:18:15"
+        }
+      ],
+      "kafka": [
+        {
+          "database": "raw",
+          "table": "kafka_events",
+          "consumer_id": "ClickHouse-wb-raw-kafka_events-0",
+          "num_messages_read": 31000,
+          "num_commits": 31,
+          "last_poll_time": "2026-11-07 09:18:16",
+          "last_commit_time": "2026-11-07 09:18:15",
+          "is_currently_used": 1,
+          "exception_count": 0,
+          "last_exception": ""
+        },
+        {
+          "database": "raw",
+          "table": "kafka_events",
+          "consumer_id": "ClickHouse-wb-raw-kafka_events-1",
+          "num_messages_read": 30500,
+          "num_commits": 30,
+          "last_poll_time": "2026-11-07 09:18:16",
+          "last_commit_time": "2026-11-07 09:18:15",
+          "is_currently_used": 1,
+          "exception_count": 1,
+          "last_exception": "Local: Broker transport failure: kafka.invalid:9092/bootstrap: Failed to resolve 'kafka.invalid:9092'"
+        }
+      ],
+      "queues": [],
+      "refreshes": [],
+      "dictionaries": []
+    },
+    {
+      "window_secs": 300,
+      "sampled_at_ms": 1794043106000,
+      "available": {
+        "part_log": true,
+        "query_views_log": true,
+        "kafka_consumers": true,
+        "s3queue": true,
+        "azure_queue": true
+      },
+      "parts": [
+        {
+          "database": "raw",
+          "table": "events",
+          "rows": 3600000,
+          "bytes": 108000000,
+          "parts": 60,
+          "failed_parts": 0,
+          "last_insert": "2026-11-07 09:18:15"
+        }
+      ],
+      "views": [
+        {
+          "view_name": "raw.mv_kafka",
+          "view_type": "Materialized",
+          "view_target": "raw.events_in",
+          "runs": 60,
+          "read_rows": 3600000,
+          "written_rows": 3600000,
+          "written_bytes": 108000000,
+          "p95_ms": 4.1,
+          "errors": 0,
+          "last_exception": "",
+          "last_run": "2026-11-07 09:18:15"
+        },
+        {
+          "view_name": "raw.mv_land",
+          "view_type": "Materialized",
+          "view_target": "raw.events",
+          "runs": 60,
+          "read_rows": 3600000,
+          "written_rows": 3600000,
+          "written_bytes": 108000000,
+          "p95_ms": 3.2,
+          "errors": 0,
+          "last_exception": "",
+          "last_run": "2026-11-07 09:18:15"
+        }
+      ],
+      "kafka": [
+        {
+          "database": "raw",
+          "table": "kafka_events",
+          "consumer_id": "ClickHouse-wb-raw-kafka_events-0",
+          "num_messages_read": 100,
+          "num_commits": 0,
+          "last_poll_time": "2026-11-07 09:18:16",
+          "last_commit_time": "2026-11-07 09:18:15",
+          "is_currently_used": 1,
+          "exception_count": 0,
+          "last_exception": ""
+        },
+        {
+          "database": "raw",
+          "table": "kafka_events",
+          "consumer_id": "ClickHouse-wb-raw-kafka_events-1",
+          "num_messages_read": 200,
+          "num_commits": 0,
+          "last_poll_time": "2026-11-07 09:18:16",
+          "last_commit_time": "2026-11-07 09:18:15",
+          "is_currently_used": 1,
+          "exception_count": 1,
+          "last_exception": "Local: Broker transport failure: kafka.invalid:9092/bootstrap: Failed to resolve 'kafka.invalid:9092'"
+        }
+      ],
+      "queues": [],
+      "refreshes": [],
+      "dictionaries": []
+    }
+  ]
+}

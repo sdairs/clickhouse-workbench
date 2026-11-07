@@ -1,0 +1,24 @@
+t:mart.mv_orphan->t:mart.orphan:WritesTo 0/s ViewsLog errors=3
+t:mart.rmv_daily->t:mart.daily:WritesTo 2/refresh Refresh
+t:raw.events->t:mart.mv_hourly:Triggers 333/s ViewsLog
+t:raw.events_buf->t:raw.events:Flushes 333/s PartLog
+t:raw.events_dist->t:raw.events:Routes 333/s PartLog
+t:raw.events_in->t:mart.mv_orphan:Triggers 0/s ViewsLog
+t:raw.events_in->t:raw.mv_geo:Triggers 333/s ViewsLog
+t:raw.events_in->t:raw.mv_land:Triggers 333/s ViewsLog
+t:raw.mv_geo->t:mart.events_geo:WritesTo 333/s ViewsLog
+t:raw.mv_land->t:raw.events:WritesTo 333/s ViewsLog
+t:raw.rmv_s3->t:raw.logs:WritesTo 0/refresh Refresh errors=1
+x:pg:pg.invalid:5432/app.public.users->t:raw.pg_users:Consumes — Unavailable
+t:mart.daily inserted=0/s errors=0
+t:mart.events_geo inserted=333/s errors=0
+t:mart.mv_hourly inserted=<1/s errors=0
+t:mart.mv_orphan inserted=— errors=3
+t:mart.rmv_daily inserted=— errors=0 refresh="every 1h · last 37 ms · next 10:00"
+t:raw.dict_geo inserted=— errors=0 dictionary="updated 09:17 · 5 ms"
+t:raw.events inserted=333/s errors=0
+t:raw.geo inserted=0/s errors=0
+t:raw.logs inserted=0/s errors=0
+t:raw.mv_geo inserted=— errors=0
+t:raw.mv_land inserted=— errors=0
+t:raw.rmv_s3 inserted=— errors=1 refresh="every 1d · next 00:00"

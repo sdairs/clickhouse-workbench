@@ -160,7 +160,7 @@ pub fn badge(n: &Node) -> Option<(&'static str, bool)> {
 }
 
 pub fn card(
-    _s: &AppState,
+    s: &AppState,
     id: TabId,
     tab: &LineageTab,
     sh: &Shown,
@@ -197,11 +197,13 @@ pub fn card(
             .shrink()
             .min_w(0.0),
     );
+    name_row = name_row.children(super::metrics_view::card_name_chip(s, id, n, th));
     if let Some(b) = n.stats.bytes.filter(|b| *b > 0) {
         name_row = name_row.child(text(bytes(b)).font(k.ty.text_xsmall).color(k.c.text_faint));
     }
+    let sub = super::metrics_view::card_subtitle(s, id, n).unwrap_or_else(|| subtitle(n));
     let mut sub_row = row().w_full().gap(6.0).center_y().child(
-        text(subtitle(n))
+        text(sub)
             .font(k.ty.text_xsmall)
             .color(k.c.text_muted)
             .truncate_middle()
@@ -209,6 +211,7 @@ pub fn card(
             .shrink()
             .min_w(0.0),
     );
+    sub_row = sub_row.children(super::metrics_view::card_chip(s, id, n, th));
     if let Some((label, danger)) = badge(n) {
         let (fg, bg) = if danger {
             (k.c.danger.fg, k.c.danger.bg)

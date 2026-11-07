@@ -49,6 +49,8 @@ pub struct Camera {
     pub zoom: f32,
     pub live_pan: Live<[f32; 2]>,
     pub live_zoom: Live<f32>,
+    /// WB-038's edge labels: 1 at zoom 0.5 and above, else 0 (they fade; edges stay).
+    pub labels: Live<f32>,
     /// `pan` when the current drag pressed.
     pub at_press: [f32; 2],
 }
@@ -60,6 +62,7 @@ impl Default for Camera {
             zoom: 1.0,
             live_pan: Live::new([0.0, 0.0]),
             live_zoom: Live::new(1.0),
+            labels: Live::new(1.0),
             at_press: [0.0, 0.0],
         }
     }
@@ -71,6 +74,8 @@ impl Camera {
         self.pan = pan;
         self.live_pan.set(self.pan);
         self.live_zoom.set(self.zoom);
+        self.labels
+            .set(super::metrics_view::label_opacity(self.zoom));
     }
 
     /// Zoom by `k` about viewport point `q`, keeping the world point under it in place.
@@ -363,21 +368,21 @@ fn dashes(line: &[[f32; 2]]) -> Vec<Vec<[f32; 2]>> {
 }
 
 /// One edge into `shape`: the curve (or its dashes) and the arrowhead at the target.
-fn edge_into(shape: Shape, pts: &[[f32; 2]], kind: EdgeKind, c: Color) -> Shape {
+fn edge_into(shape: Shape, pts: &[[f32; 2]], kind: EdgeKind, c: Color, w: f32) -> Shape {
     if pts.len() < 2 {
         return shape;
     }
     let mut shape = if dashed(kind) {
-        dashes(&flatten(pts)).into_iter().fold(shape, |s, d| {
-            s.stroke_with(d, false, EDGE_W, LineCap::Butt, c)
-        })
+        dashes(&flatten(pts))
+            .into_iter()
+            .fold(shape, |s, d| s.stroke_with(d, false, w, LineCap::Butt, c))
     } else {
         let mut path = Path::new().move_to(pts[0]);
         for w in pts.windows(2) {
             let (c1, c2) = controls(w[0], w[1]);
             path = path.cubic_to(c1, c2, w[1]);
         }
-        shape.stroke_path(&path, EDGE_W, LineCap::Round, c)
+        shape.stroke_path(&path, w, LineCap::Round, c)
     };
     let tip = pts[pts.len() - 1];
     let prev = pts[pts.len() - 2];
@@ -394,7 +399,13 @@ fn edge_into(shape: Shape, pts: &[[f32; 2]], kind: EdgeKind, c: Color) -> Shape 
 }
 
 /// The two edge layers: everything not lit (dimmed while something is lit), then the lit edges.
-pub fn edge_shapes(sh: &Shown, lit: Option<&Lit>, th: &Theme) -> (Shape, Shape) {
+/// With WB-038's metrics on, widths follow the rate and edges with errors draw in danger.
+pub fn edge_shapes(
+    sh: &Shown,
+    lit: Option<&Lit>,
+    ov: Option<&wb_lineage::Overlay>,
+    th: &Theme,
+) -> (Shape, Shape) {
     let mut base = Shape::new();
     let mut top = Shape::new();
     let off = sh.offset;
@@ -404,12 +415,18 @@ pub fn edge_shapes(sh: &Shown, lit: Option<&Lit>, th: &Theme) -> (Shape, Shape) 
             .iter()
             .map(|p| [p[0] + off[0], p[1] + off[1]])
             .collect();
-        match lit {
-            Some(l) if l.edges.contains(&e.id) => {
-                top = edge_into(top, &pts, e.kind, color(th, e.kind, false));
+        let (w, bad) = super::metrics_view::edge_style(ov, &e.id).unwrap_or((EDGE_W, false));
+        let c = |dim: bool| {
+            if bad && !dim {
+                th.kit.c.danger.fg
+            } else {
+                color(th, e.kind, dim)
             }
-            Some(_) => base = edge_into(base, &pts, e.kind, color(th, e.kind, true)),
-            None => base = edge_into(base, &pts, e.kind, color(th, e.kind, false)),
+        };
+        match lit {
+            Some(l) if l.edges.contains(&e.id) => top = edge_into(top, &pts, e.kind, c(false), w),
+            Some(_) => base = edge_into(base, &pts, e.kind, c(true), w),
+            None => base = edge_into(base, &pts, e.kind, c(false), w),
         }
     }
     (base, top)
@@ -485,7 +502,8 @@ fn headers(sh: &Shown, th: &Theme) -> El {
 pub fn view(s: &AppState, id: TabId, tab: &LineageTab, sh: &Shown, th: &Theme) -> El {
     let k = th.kit;
     let area = culls(tab).then(|| tab.cull.unwrap_or_else(|| cull_rect(tab)));
-    let (base, top) = edge_shapes(sh, tab.lit.as_deref(), th);
+    let ov = super::metrics::shown_overlay(s, id);
+    let (base, top) = edge_shapes(sh, tab.lit.as_deref(), ov.as_deref(), th);
     let [w, h] = sh.size;
     let layer = |shape: Shape, key: &'static str| {
         rune::canvas(shape)
@@ -514,6 +532,7 @@ pub fn view(s: &AppState, id: TabId, tab: &LineageTab, sh: &Shown, th: &Theme) -
         }
         world = world.child(cards::card(s, id, tab, sh, node, r, th));
     }
+    world = world.children(super::metrics_view::labels(s, id, tab, sh, th));
     el().key("lineage/canvas")
         .w_full()
         .grow(1.0)

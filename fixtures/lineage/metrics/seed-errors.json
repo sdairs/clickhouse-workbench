@@ -1,0 +1,132 @@
+{
+  "captured_with": "clickhousectl local server (26.9.1.1312, scratch project, part_log and query_views_log enabled) with fixtures/lineage/seed.sql; then raw.mv_geo re-created as SELECT ts, country, toString(intDiv(1, user_id - user_id)) AS region FROM raw.events_in (fails on every insert), the three inserts again with materialized_views_ignore_errors = 1, SYSTEM FLUSH LOGS, and the part_log and query_views_log queries over the last 50 s so only those inserts count (window_secs stands at 300). Refreshes and dictionaries from the traffic capture.",
+  "window_secs": 300,
+  "sampled_at_ms": 1794043170000,
+  "available": {
+    "part_log": true,
+    "query_views_log": true,
+    "kafka_consumers": true,
+    "s3queue": true,
+    "azure_queue": true
+  },
+  "parts": [
+    {
+      "database": "system",
+      "table": "part_log",
+      "rows": 83,
+      "bytes": 281714,
+      "parts": 49,
+      "failed_parts": 0,
+      "last_insert": "2026-11-07 09:19:28"
+    },
+    {
+      "database": "mart",
+      "table": ".inner_id.00000000-0000-4000-8000-000000000001",
+      "rows": 87,
+      "bytes": 3234,
+      "parts": 3,
+      "failed_parts": 0,
+      "last_insert": "2026-11-07 09:19:25"
+    },
+    {
+      "database": "system",
+      "table": "query_log",
+      "rows": 6,
+      "bytes": 36831,
+      "parts": 3,
+      "failed_parts": 0,
+      "last_insert": "2026-11-07 09:19:26"
+    },
+    {
+      "database": "raw",
+      "table": "events",
+      "rows": 300000,
+      "bytes": 1399260,
+      "parts": 3,
+      "failed_parts": 0,
+      "last_insert": "2026-11-07 09:19:25"
+    },
+    {
+      "database": "system",
+      "table": "query_views_log",
+      "rows": 9,
+      "bytes": 22663,
+      "parts": 3,
+      "failed_parts": 0,
+      "last_insert": "2026-11-07 09:19:26"
+    }
+  ],
+  "views": [
+    {
+      "view_name": "mart.mv_hourly",
+      "view_type": "Materialized",
+      "view_target": "mart.`.inner_id.00000000-0000-4000-8000-000000000001`",
+      "runs": 3,
+      "read_rows": 300000,
+      "written_rows": 87,
+      "written_bytes": 1044,
+      "p95_ms": 3.6999999999999997,
+      "errors": 0,
+      "last_exception": "",
+      "last_run": "2026-11-07 09:19:25"
+    },
+    {
+      "view_name": "raw.mv_land",
+      "view_type": "Materialized",
+      "view_target": "raw.events",
+      "runs": 3,
+      "read_rows": 300000,
+      "written_rows": 300000,
+      "written_bytes": 9000000,
+      "p95_ms": 6.699999999999999,
+      "errors": 0,
+      "last_exception": "",
+      "last_run": "2026-11-07 09:19:25"
+    },
+    {
+      "view_name": "raw.mv_geo",
+      "view_type": "Materialized",
+      "view_target": "mart.events_geo",
+      "runs": 3,
+      "read_rows": 300000,
+      "written_rows": 0,
+      "written_bytes": 0,
+      "p95_ms": 4.5,
+      "errors": 3,
+      "last_exception": "Code: 153. DB::Exception: Division by zero: while executing 'FUNCTION intDiv(1_UInt8 :: 3, minus(__table1.user_id, __table1.user_id) :: 0) -> intDiv(1_UInt8, minus(__table1.user_id, __table1.user_id)) Int8 : 1': while pushing to view raw.mv_geo. (ILLEGAL_DIVISION) (version 26.9.1.1312 (official build))",
+      "last_run": "2026-11-07 09:19:25"
+    }
+  ],
+  "kafka": [],
+  "queues": [],
+  "refreshes": [
+    {
+      "database": "mart",
+      "view": "rmv_daily",
+      "status": "Scheduled",
+      "last_success_duration_ms": 37,
+      "written_rows": 2,
+      "next_refresh_time": "2026-11-07 10:00:00",
+      "exception": ""
+    },
+    {
+      "database": "raw",
+      "view": "rmv_s3",
+      "status": "Scheduled",
+      "last_success_duration_ms": null,
+      "written_rows": 0,
+      "next_refresh_time": "2026-11-08 00:00:00",
+      "exception": "Code: 499. DB::Exception: Could not list objects in bucket 'logs' with prefix '', S3 exception: ``, message: 'Code: 198. DB::NetException: Not found address of host: wb-fixtures.invalid. (DNS_ERROR)"
+    }
+  ],
+  "dictionaries": [
+    {
+      "database": "raw",
+      "name": "dict_geo",
+      "status": "LOADED",
+      "last_update": "2026-11-07 09:17:32",
+      "loading_duration": 0.005,
+      "last_exception": ""
+    }
+  ]
+}

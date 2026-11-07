@@ -115,6 +115,11 @@ static ACCESS_KEY: LazyLock<Option<Regex>> =
 /// Free text from the server (exceptions) with URL userinfo, URL query strings, AWS key ids and `[HIDDEN]`
 /// markers removed, and long text cut.
 pub fn sanitize_text(text: &str) -> String {
+    sanitize_text_to(text, 600)
+}
+
+/// [`sanitize_text`], cut at `limit` characters (WB-038's inspector keeps 2 000).
+pub fn sanitize_text_to(text: &str, limit: usize) -> String {
     let mut out = text.replace("'[HIDDEN]'", "''").replace("[HIDDEN]", "");
     if let Some(re) = URL_USERINFO.as_ref() {
         out = re.replace_all(&out, "$1").into_owned();
@@ -125,9 +130,8 @@ pub fn sanitize_text(text: &str) -> String {
     if let Some(re) = ACCESS_KEY.as_ref() {
         out = re.replace_all(&out, "<key id>").into_owned();
     }
-    const LIMIT: usize = 600;
-    if out.chars().count() > LIMIT {
-        out = out.chars().take(LIMIT).collect::<String>() + "…";
+    if out.chars().count() > limit {
+        out = out.chars().take(limit).collect::<String>() + "…";
     }
     out
 }

@@ -56,6 +56,7 @@ pub static ACTIONS: &[&Action] = &[
     &crate::features::jobs::RECHECK,
     &crate::features::jobs::SHOW,
     &crate::features::lineage::FIT,
+    &crate::features::lineage::metrics::TOGGLE,
     &crate::features::lineage::OPEN,
     &crate::features::lineage::REFRESH,
     &crate::features::local_servers::COPY_COMMAND,

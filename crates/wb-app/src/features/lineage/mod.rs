@@ -19,6 +19,9 @@
 pub mod canvas;
 pub mod cards;
 pub mod inspector;
+pub mod metrics;
+pub mod metrics_scenes;
+pub mod metrics_view;
 pub mod scenes;
 pub mod source;
 #[cfg(test)]
@@ -655,7 +658,8 @@ pub fn target_name(s: &AppState, t: &TargetId) -> String {
 
 fn save(s: &AppState, id: TabId) -> Option<Value> {
     let t = s.lineage.tabs.get(&id)?;
-    Some(json!({ "target": t.target.key(), "database": t.database }))
+    let m = metrics::saved(s, id);
+    Some(json!({ "target": t.target.key(), "database": t.database, "metrics": m }))
 }
 
 fn restore(s: &mut AppState, id: TabId, v: &Value) -> bool {
@@ -668,6 +672,7 @@ fn restore(s: &mut AppState, id: TabId, v: &Value) -> bool {
     };
     let mut t = LineageTab::new(target);
     t.database = v.get("database").and_then(Value::as_str).map(str::to_owned);
+    metrics::restore(s, id, v);
     s.lineage.tabs.insert(id, t);
     true
 }
