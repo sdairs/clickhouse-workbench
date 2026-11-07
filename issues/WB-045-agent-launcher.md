@@ -84,12 +84,14 @@ while any agent session runs:
 - **waiting for input** — any of, strongest first: (1) an OSC 9 / OSC 777 notification or BEL since the last
   keystroke (Claude Code's `terminal_bell` / `iterm2` notification channels emit these when it needs input); (2)
   the profile's `waiting_hint` regex matches the cursor row's text (Claude Code: the input box line
-  `^\s*│?\s*>\s`; configurable, may be empty); (3) quiet heuristic: no PTY output for ≥ 3 s (setting) **and** the
-  harness has no child processes other than MCP shims (checked with `sysinfo` on the harness pid) **and** the cursor
+  `^\s*│?\s*>\s`, once nothing changed for 1 s, since the box shows while it works too; configurable, may be empty); (3) quiet heuristic: no PTY output for ≥ 3 s (setting) **and** the
+  harness has no child processes other than MCP servers (the shim, and children started within 10 s of the harness;
+  checked with `sysinfo` on the harness pid) **and** the cursor
   is visible. TUIs animate a spinner while working, so silence is a good signal. Cleared on the next keystroke
   into the session or new non-cursor output.
 - **running** — otherwise.
-Waiting turns the dot amber with a "needs input" badge and, when the window isn't focused, a dock badge.
+Waiting turns the dot amber with a "needs input" badge and, when the window isn't focused, a dock badge (Rune has no
+app-icon badge API at the pinned rev, so until it does the in-app signals are the dot and WB-042's tab bell).
 
 **Sidebar.** AGENTS section rows: `<profile> · <project basename>`, status dot, elapsed time; click focuses the
 tab (opening the dock); context menu: Focus, Stop (WB-042 close flow), Copy MCP config path, Install skills.
@@ -109,8 +111,8 @@ directory. Types (`wb-app/src/features/agents/`):
 pub struct AgentProfile { pub id: &'static str, pub name: &'static str, pub binary: String, pub skills_agent: Option<&'static str>,
     pub actor: &'static str, pub mcp: McpWiring, pub waiting_hint: Option<Regex>, pub extra_args: Vec<String> }
 pub enum McpWiring { ClaudeConfigFile, CodexOverrides, OpenCodeEnvConfig, Generic }
-pub fn launch_spec(p: &AgentProfile, s: &SessionId, token: &Token, cwd: &Path, shim: &Path, dir: &Path)
-    -> io::Result<wb_term::SpawnSpec>;                // writes config files, builds argv + env
+pub fn launch_spec(p: &AgentProfile, w: &Wiring /* session, token, socket, shim, context file */,
+    at: &Place /* login shell, cwd */, dir: &Path) -> io::Result<wb_term::SpawnSpec>; // writes config files, builds argv + env
 pub enum AgentStatus { Running, Waiting { reason: WaitReason }, Exited { code: Option<i32> } }
 pub fn status(inputs: &StatusInputs) -> AgentStatus;  // pure: last output, last key, bell/notify, row text, children
 pub struct AgentSessionInfo { pub session: SessionId, pub profile: String, pub actor: String, pub project: PathBuf,
@@ -120,7 +122,7 @@ pub struct AgentSessionInfo { pub session: SessionId, pub profile: String, pub a
 ## UI
 
 Element keys: `agents/new` (dock and toolbar button), `agents/menu`, `agents/profile/<id>` (with version or
-"not installed"), `agents/section`, `agents/row/<session-id>`, `agents/row/<session-id>/status`,
+"not installed"), `agents/section`, `agents/row/<session-id>`, `agents/row/<session-id>/avatar/status` (the dot sits in rune-kit's avatar slot),
 `agents/skills-offer`, `agents/skills-offer/install`, `agents/skills-offer/global`, `agents/missing/<id>`,
 `agents/bridge-unavailable`. Scenes: `agents-menu-detected` (two installed, two missing), `agents-sidebar-states`
 (running, waiting, exited 0, exited 1), `agents-skills-offer`, `agents-missing-binary`.
@@ -149,10 +151,13 @@ harness; agent-to-app chat UI; starting agents outside the dock; remote/SSH sess
 ## Files
 
 - `workbench/crates/wb-app/src/features/agents/` — `mod.rs`, `profiles.rs`, `detect.rs`, `mcp_config.rs`,
-  `env.rs`, `status.rs`, `sidebar.rs`, `skills.rs`.
+  `env.rs`, `status.rs`, `sidebar.rs`, `skills.rs`, `banners.rs`, `scenes.rs`, `tests.rs`;
+  `workbench/crates/wb-app/tests/agents_tree.rs`.
 - `workbench/crates/wb-core/src/agents.rs` — `AgentSessionInfo` registry (small, read by WB-046).
 - `workbench/fixtures/chctl/skills-agent-claude.json`.
-- Registration points: `features/mod.rs`, `actions.rs` (one per profile + install skills), `scenes.rs`, the
+- Hooks in WB-042's terminal (one statement each): `dock::start` hands real starts to `agents::start`, `dock::view`
+  adds `agents::banners` and `agents::session_body`, `input::on_key` counts keystrokes, and `TermView::pid`.
+- Registration points: `features/mod.rs`, `state.rs`, `wb-app/Cargo.toml` (`regex`, `sysinfo`), `actions.rs` (one per profile + install skills), `scenes.rs`, the
   sidebar AGENTS section through WB-003's Feature API, `wb-chctl/src/models/mod.rs` (skills model).
 
 ## Notes

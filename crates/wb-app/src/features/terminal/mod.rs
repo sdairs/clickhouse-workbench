@@ -398,6 +398,14 @@ impl TermView {
         matches!(self.out, Output::Pty(_)) && self.exit.is_none()
     }
 
+    /// The child's pid (WB-045's status and session registry); `None` for a replay.
+    pub fn pid(&self) -> Option<u32> {
+        match &self.out {
+            Output::Pty(p) => p.pid(),
+            Output::Capture(_) => None,
+        }
+    }
+
     /// Whether the PTY reader wakes the UI (no 16 ms poll needed).
     pub fn woken(&self) -> bool {
         self.woken

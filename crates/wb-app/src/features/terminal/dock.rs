@@ -44,9 +44,13 @@ pub fn view(s: &AppState, _id: &str, cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_
     let Some(t) = s.terminal.active_session() else {
         return root.child(empty(vcx));
     };
+    if let Some(b) = crate::features::agents::session_body(s, t.id, vcx) {
+        return root.child(b);
+    }
     let body = match (&t.view, t.profile(&s.terminal.profiles)) {
         (Some(v), _) => {
             let mut c = col().key("terminal/body").w_full().grow(1.0).min_h(0.0);
+            c = c.children(crate::features::agents::banners(s, t.id, vcx));
             if s.terminal.find.open {
                 c = c.child(find::bar(s, vcx));
             }
@@ -213,6 +217,9 @@ fn backend_config(s: &AppState) -> BackendConfig {
 
 /// Starts session `id`'s process in its cwd (or, with `dry_spawn`, an empty replay).
 pub fn start(s: &mut AppState, id: SessionId) {
+    if crate::features::agents::start(s, id) {
+        return;
+    }
     let Some(t) = s.terminal.session(id) else {
         return;
     };

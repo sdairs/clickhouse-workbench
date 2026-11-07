@@ -14,6 +14,13 @@ use crate::shell::actions as shell;
 
 #[rustfmt::skip]
 pub static ACTIONS: &[&Action] = &[
+    &crate::features::agents::DETECT,
+    &crate::features::agents::INSTALL_SKILLS,
+    &crate::features::agents::NEW_CLAUDE_CODE,
+    &crate::features::agents::NEW_CLICKCODE,
+    &crate::features::agents::NEW_CODEX,
+    &crate::features::agents::NEW_OPENCODE,
+    &crate::features::agents::NEW_SHELL,
     &crate::features::bridge::CONTEXT_FILE,
     &crate::features::bridge::SETTINGS,
     &crate::features::bridge::UNDO,

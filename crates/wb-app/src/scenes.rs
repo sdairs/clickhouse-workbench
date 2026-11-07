@@ -17,6 +17,10 @@ pub type Scene = (&'static str, fn(&mut AppState));
 #[rustfmt::skip]
 pub static SCENES: &[Scene] = &[
     ("empty", |_| {}),
+    ("agents-menu-detected", crate::features::agents::scenes::menu_detected),
+    ("agents-missing-binary", crate::features::agents::scenes::missing_binary),
+    ("agents-sidebar-states", crate::features::agents::scenes::sidebar_states),
+    ("agents-skills-offer", crate::features::agents::scenes::skills_offer),
     ("bridge-action-toast", crate::features::bridge::scenes::action_toast),
     ("bridge-diff", crate::features::bridge::scenes::diff),
     ("bridge-settings-conflict", crate::features::bridge::scenes::conflict),

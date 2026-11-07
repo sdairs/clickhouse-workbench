@@ -1,0 +1,32 @@
+{
+  "scope": "project",
+  "skills": [
+    "chdb-datastore",
+    "chdb-sql",
+    "clickhouse-architecture-advisor",
+    "clickhouse-best-practices",
+    "clickhouse-js-node-coding",
+    "clickhouse-js-node-rowbinary",
+    "clickhouse-js-node-troubleshooting",
+    "clickhouse-managed-postgres-rca",
+    "clickstack-otel-collector",
+    "infra-clickhouse",
+    "infra-postgres"
+  ],
+  "agents": [
+    {
+      "agent": "agents",
+      "path": "/fixture/acme/.agents/skills",
+      "created_files": 309,
+      "updated_files": 0,
+      "unchanged_files": 0
+    },
+    {
+      "agent": "claude",
+      "path": "/fixture/acme/.claude/skills",
+      "created_files": 309,
+      "updated_files": 0,
+      "unchanged_files": 0
+    }
+  ]
+}
