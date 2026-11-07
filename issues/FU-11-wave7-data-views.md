@@ -60,6 +60,11 @@ reviews raised.
     `features/jobs`.
 15. Nits: static "⠿" on provisioning rows reads as a drag handle (use the shared transition glyph); "30 rows" and
     "HTTP" repeated in the results/status lines; dock bottom-right keycap icons read as broken buttons.
+    Done as: Cloud ClickHouse, Cloud Postgres and local Postgres rows drop the trailing spinner, their status dot
+    being the pulsing transition glyph while busy; the route leaves the editor status line (the header chip keeps
+    it; WB-025 updated); the dock bar's ⌃\` hint is faint text instead of filled caps. Not done here: local
+    ClickHouse server rows (`local_servers`) and remote rows (`remotes`) still show the kit's busy spinner while a
+    job runs — outside FU-11's files; same one-line change when their owners next touch them.
 
 ## Part B — behaviour bugs
 

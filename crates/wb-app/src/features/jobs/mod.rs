@@ -17,7 +17,7 @@
 //! change.
 
 mod dock;
-mod indicator;
+pub mod indicator;
 mod inspector;
 mod toasts;
 
@@ -334,12 +334,6 @@ static CANCELLED: Icon = Icon {
     view: 12.0,
     body: r#"<circle cx="6" cy="6" r="4.3" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M3 9L9 3" stroke="currentColor" stroke-width="1.4"/>"#,
 };
-/// ⟳ for the toolbar indicator (Inter has no U+27F3).
-static CYCLE: Icon = Icon {
-    name: "wb-job-cycle",
-    view: 12.0,
-    body: r#"<path d="M9.6 6A3.6 3.6 0 1 1 8.5 3.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none"/><path d="M7.4 1.6L9.6 3L8.2 5.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
-};
 
 /// A job state's dot hue in the 02-ux vocabulary: running amber, succeeded green, failed red,
 /// unknown faint, cancelled grey.
@@ -416,11 +410,6 @@ pub fn status_line(j: &wb_core::Job) -> String {
         JobState::Unknown { reason } => reason.clone(),
         JobState::Cancelled => j.note.clone().unwrap_or_else(|| "Cancelled".to_owned()),
     }
-}
-
-/// The CYCLE glyph, for the indicator.
-fn cycle_icon(th: &Theme) -> El {
-    icon(&CYCLE, 12.0).color(th.t.status(StatusHue::Transition))
 }
 
 #[cfg(test)]

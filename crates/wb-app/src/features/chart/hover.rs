@@ -103,16 +103,70 @@ pub fn x_text(d: &Drawn, b: usize) -> String {
     }
 }
 
+/// Where each shown series' value sits at bucket `b` (plot points), for the hover markers. Bars
+/// get none: the bar itself is the mark.
+pub fn markers(d: &Drawn, hidden: &BTreeSet<usize>, b: usize) -> Vec<(f32, f32)> {
+    if d.key.spec.kind == super::ChartKind::Bar {
+        return Vec::new();
+    }
+    let (Some(&x), Some(&px)) = (d.buckets.get(b), d.bucket_px.get(b)) else {
+        return Vec::new();
+    };
+    d.series
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !hidden.contains(i))
+        .filter_map(|(_, s)| value_at(&s.points, x))
+        .map(|v| (px, d.scale.sy(v)))
+        .collect()
+}
+
+/// The card's height for `rows` series (its padding, the X line and a line per series).
+fn card_h(rows: usize) -> f32 {
+    16.0 + 18.0 + 22.0 * rows as f32
+}
+
+/// The card's top: the plot's top, or its bottom when a shown line passes under the card's
+/// box at the top (and not at the bottom), so the card avoids the line (FU-11 item 11).
+pub fn card_top(d: &Drawn, hidden: &BTreeSet<usize>, left: f32, rows: usize) -> f32 {
+    let h = card_h(rows);
+    let top = d.rect[1] + 4.0;
+    let bottom = (d.rect[1] + d.rect[3] - h - 4.0).max(top);
+    let hits = |y0: f32| {
+        d.series
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !hidden.contains(i))
+            .flat_map(|(_, s)| s.points.iter())
+            .filter(|p| p[1].is_finite())
+            .map(|p| (d.scale.sx(p[0]), d.scale.sy(p[1])))
+            .filter(|(x, y)| {
+                *x >= left - 6.0
+                    && *x <= left + CARD_W + 6.0
+                    && *y >= y0 - 6.0
+                    && *y <= y0 + h + 6.0
+            })
+            .count()
+    };
+    if hits(top) > hits(bottom) {
+        bottom
+    } else {
+        top
+    }
+}
+
 /// The value card at bucket `b`: the X label, then one row per shown series.
 pub fn card(d: &Drawn, hidden: &BTreeSet<usize>, b: usize, vcx: &ViewCtx<'_>) -> El {
     let k = vcx.th.kit;
     let px = d.bucket_px.get(b).copied().unwrap_or(d.rect[0]);
+    let shown = d.series.len() - hidden.iter().filter(|i| **i < d.series.len()).count();
     let right = d.rect[0] + d.rect[2];
     let left = if px + 12.0 + CARD_W > right {
         (px - 12.0 - CARD_W).max(0.0)
     } else {
         px + 12.0
     };
+    let top = card_top(d, hidden, left, shown);
     let x = d.buckets.get(b).copied().unwrap_or(f64::NAN);
     let mut c = col()
         .key("chart/card")
@@ -123,7 +177,7 @@ pub fn card(d: &Drawn, hidden: &BTreeSet<usize>, b: usize, vcx: &ViewCtx<'_>) ->
         .radius(k.radius.md)
         .fill(k.c.surface_raised)
         .border(1.0, k.c.border_weak)
-        .absolute(left, d.rect[1] + 4.0)
+        .absolute(left, top)
         .inert()
         .child(
             text(x_text(d, b))

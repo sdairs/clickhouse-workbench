@@ -329,3 +329,113 @@ fn a_page_saves_and_restores_its_view() {
     assert_eq!(a.data.query, b.data.query);
     assert_eq!((b.target.clone(), b.subtab), (t, SubTab::Parts));
 }
+
+/// A scene's state in a runtime, a few frames in (no transport: nothing reads).
+fn scene_rt(scene: fn(&mut AppState)) -> Runtime<AppState> {
+    let mut s = AppState::default();
+    scene(&mut s);
+    let env = Env {
+        system_dark: true,
+        scale: 2.0,
+    };
+    let mut rt = Runtime::new(s, crate::view::view, (1280.0, 800.0), env);
+    rt.poll = Some(crate::shell::poll);
+    rt.frame(0.0);
+    for i in 1..6 {
+        rt.frame(f64::from(i) * DT);
+    }
+    rt
+}
+
+/// FU-11 item 18: a failed page read shows the error envelope and no pager ("no rows" is not
+/// what happened).
+#[test]
+fn a_failed_page_hides_the_pager() {
+    let rt = scene_rt(super::scenes::error);
+    assert!(rt.find("table/error").is_some());
+    assert!(rt.find("table/retry").is_some());
+    assert!(
+        rt.find("table/data/page").is_none(),
+        "the pager says no rows"
+    );
+    assert!(
+        rt.find("table/data/page-size").is_some(),
+        "page size stays put"
+    );
+    let rt = scene_rt(super::scenes::data);
+    assert!(rt.find("table/data/page").is_some());
+}
+
+/// FU-11 item 19: a view's header reads no parts, merges or mutations, its Parts tab says why,
+/// and its Data tab has no sorting-key note.
+#[test]
+fn a_view_reads_no_parts() {
+    let info = super::scenes::rows(
+        include_str!("../../../../../fixtures/http/26.9/table-info-view.json"),
+        "table-info-view",
+    );
+    let t = wb_query::catalog::decode::tables("analytics", &info)
+        .into_iter()
+        .next()
+        .unwrap();
+    assert!(!super::load::reads_parts(&t));
+    assert!(super::parts::has_parts(&t).is_err());
+    let events = super::scenes::rows(
+        include_str!("../../../../../fixtures/http/26.9/table-info-events.json"),
+        "table-info-events",
+    );
+    let e = wb_query::catalog::decode::tables("analytics", &events)
+        .into_iter()
+        .next()
+        .unwrap();
+    assert!(super::load::reads_parts(&e));
+    let rt = scene_rt(super::scenes::view);
+    assert!(rt.find("table/data/no-order").is_none());
+}
+
+/// FU-11 items 9–10: an empty filtered page offers Clear filters, which drops the chips and
+/// reloads from page 1; page sizes group thousands with a thin space.
+#[test]
+fn an_empty_filtered_page_clears_its_filters() {
+    let mut rt = scene_rt(super::scenes::empty);
+    assert!(rt.find("table/data/empty").is_some());
+    let (x, y) = rt
+        .find("table/data/clear-filters")
+        .unwrap_or_else(|| panic!("no Clear filters"));
+    rt.pointer_move(x, y);
+    rt.frame(1.0);
+    rt.pointer_down(x, y);
+    rt.frame(1.1);
+    rt.pointer_up(x, y);
+    rt.frame(1.2);
+    let p = rt.state.table.pages.values().next().unwrap();
+    assert!(p.data.query.filters.is_empty());
+    assert!(p.data.stale);
+    assert_eq!(super::data::page_size_label(1000), "1\u{2009}000");
+    assert_eq!(super::data::page_size_label(200), "200");
+}
+
+/// FU-11 item 9: the toolbar's layout does not depend on what loaded — Export ▾ and the page size
+/// sit at the same x on a page of rows, an empty page and a failed read (where the pager is
+/// hidden).
+#[test]
+fn the_toolbar_keeps_export_and_page_size_in_place() {
+    let at = |scene: fn(&mut AppState), key: &str| {
+        let rt = scene_rt(scene);
+        rt.presented(key).unwrap_or_else(|| panic!("no {key}")).0
+    };
+    for key in ["table/data/page-size", "table/data/paging"] {
+        let data = at(super::scenes::data, key);
+        for (name, scene) in [
+            ("empty", super::scenes::empty as fn(&mut AppState)),
+            ("filtered", super::scenes::data_filtered),
+            ("error", super::scenes::error),
+        ] {
+            let r = at(scene, key);
+            assert!(
+                (r[0] - data[0]).abs() < 0.5 && (r[2] - data[2]).abs() < 0.5,
+                "{key} moved in {name}: {r:?} vs {data:?}"
+            );
+        }
+    }
+}

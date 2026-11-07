@@ -162,8 +162,6 @@ const ROW_FIXED: f32 = 8.0 * 2.0 + 8.0 * 2.0 + 16.0 + 6.0;
 const ROW_INDENT: f32 = 16.0;
 /// The gap between a row's children.
 const ROW_GAP: f32 = 6.0;
-/// The busy spinner's slot.
-pub const BUSY_W: f32 = 20.0 + ROW_GAP;
 
 /// The width of a tag chip (`prod`, `staging?`, `PG`): its text plus 6 pt each side, and the
 /// row gap before it.

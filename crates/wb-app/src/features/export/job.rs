@@ -51,11 +51,25 @@ pub struct ExportJob {
     pub error: Option<String>,
     /// Asks the worker to cancel.
     pub cancel: Option<oneshot::Sender<()>>,
+    /// What it exported, for Retry.
+    pub source: Option<Source>,
 }
 
 impl ExportJob {
+    /// "Export <file>": the one wording for an export, in toasts and rows.
     pub fn title(&self) -> String {
         format!("Export {}", self.file)
+    }
+
+    /// The row's title: "Export" and the file's stem cut in the middle, so its start and its
+    /// timestamp both show (the full path is the tooltip).
+    pub fn row_title(&self) -> String {
+        let stem = self
+            .path
+            .file_stem()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| self.file.clone());
+        format!("Export {}", middle_cut(&stem, ROW_STEM))
     }
 
     pub fn elapsed(&self, now: f64) -> f64 {
@@ -92,7 +106,7 @@ impl ExportJob {
                 }
                 s
             }
-            ExportState::Done => done_text(self),
+            ExportState::Done => done_summary(self),
             ExportState::Failed => self.error.clone().unwrap_or_else(|| "Failed".into()),
             ExportState::Cancelled => match self.route {
                 Some(Route::QueryApi) => "Cancelled; the server may still complete it".into(),
@@ -118,18 +132,34 @@ pub fn bytes_text(n: u64) -> String {
     }
 }
 
-/// "Exported 40 123 456 rows (2.1 GiB) to orders.parquet", or without rows when unknown.
-pub fn done_text(j: &ExportJob) -> String {
+/// Characters of the stem a row shows.
+const ROW_STEM: usize = 24;
+
+/// `s` cut to `n` characters with "…" in the middle.
+pub fn middle_cut(s: &str, n: usize) -> String {
+    let c: Vec<char> = s.chars().collect();
+    if c.len() <= n || n < 5 {
+        return s.to_owned();
+    }
+    let head = (n - 1) / 2;
+    let tail = n - 1 - head;
+    let mut out: String = c[..head].iter().collect();
+    out.push('…');
+    out.extend(&c[c.len() - tail..]);
+    out
+}
+
+/// "Exported 40 123 456 rows (2.1 GiB)" (the row's title and the toast's carry the file).
+pub fn done_summary(j: &ExportJob) -> String {
     let bytes = j.done.as_ref().map_or(j.progress.bytes, |d| d.bytes);
     match j.done.as_ref().and_then(|d| d.rows) {
         Some(r) => format!(
-            "Exported {} {} ({}) to {}",
+            "Exported {} {} ({})",
             spaced(r),
             if r == 1 { "row" } else { "rows" },
-            bytes_text(bytes),
-            j.file
+            bytes_text(bytes)
         ),
-        None => format!("Exported {} to {}", bytes_text(bytes), j.file),
+        None => format!("Exported {}", bytes_text(bytes)),
     }
 }
 
@@ -179,6 +209,7 @@ pub fn start(s: &mut AppState, src: Source, f: ExportFormat, path: PathBuf) -> u
         done: None,
         error: None,
         cancel: None,
+        source: Some(src.clone()),
     };
     let (Some(target), Some(handle)) = (target, s.services.runtime_handle()) else {
         job.state = ExportState::Failed;
@@ -269,6 +300,20 @@ pub fn reveal(s: &mut AppState, id: u64) {
         .spawn();
 }
 
+/// The one "Reveal in Finder" label (rows and the toast).
+pub const REVEAL: &str = "Reveal in Finder";
+
+/// Retry: the failed export again, to the same file.
+pub fn retry(s: &mut AppState, id: u64) {
+    let Some(j) = s.export.job(id) else {
+        return;
+    };
+    let (Some(src), f, path) = (j.source.clone(), j.format, j.path.clone()) else {
+        return;
+    };
+    start(s, src, f, path);
+}
+
 /// The message a failed export shows.
 fn failure(e: &ExportError, bytes: u64) -> String {
     match e {
@@ -330,19 +375,23 @@ fn finish(s: &mut AppState, id: u64, result: Result<ExportDone, ExportError>, no
             j.state = ExportState::Done;
             ToastSpec {
                 key: format!("export-{id}"),
-                title: done_text(j),
-                body: None,
+                title: j.title(),
+                body: Some(done_summary(j)),
                 kind: ToastKind::Success,
-                action: Some(("Reveal in Finder", "export.reveal")),
+                action: Some((REVEAL, "export.reveal")),
             }
         }
         Err(e) if e.is_cancelled() => {
             j.state = ExportState::Cancelled;
             ToastSpec {
                 key: format!("export-{id}"),
-                title: format!("Export of {} cancelled", j.file),
-                body: (j.route == Some(Route::QueryApi))
-                    .then(|| "The server may still complete the statement.".to_owned()),
+                title: j.title(),
+                body: Some(match j.route {
+                    Some(Route::QueryApi) => {
+                        "Cancelled; the server may still complete the statement.".to_owned()
+                    }
+                    _ => "Cancelled.".to_owned(),
+                }),
                 kind: ToastKind::Info,
                 action: None,
             }
@@ -353,8 +402,8 @@ fn finish(s: &mut AppState, id: u64, result: Result<ExportDone, ExportError>, no
             j.state = ExportState::Failed;
             ToastSpec {
                 key: format!("export-{id}"),
-                title: format!("Export of {} failed", j.file),
-                body: Some(format!("{msg} No file was written.")),
+                title: j.title(),
+                body: Some(format!("Failed: {msg} No file was written.")),
                 kind: ToastKind::Failure,
                 action: None,
             }
@@ -409,7 +458,7 @@ fn job_row(s: &AppState, j: &ExportJob, vcx: &ViewCtx<'_>) -> El {
     let id = j.id;
     let state = j.job_state();
     let line = j.status_line();
-    let mut actions = row().gap(4.0).center_y().w(150.0).justify_end();
+    let mut actions = row().gap(4.0).center_y().w(170.0).justify_end();
     if j.state == ExportState::Running {
         actions = actions.child(
             IconButton::new(k.glyph.close)
@@ -422,12 +471,34 @@ fn job_row(s: &AppState, j: &ExportJob, vcx: &ViewCtx<'_>) -> El {
                 .key(format!("export/job/{id}/cancel")),
         );
     }
+    if j.state == ExportState::Failed {
+        let err = line.clone();
+        actions = actions
+            .child(
+                Button::new("Retry")
+                    .variant(ButtonVariant::Outline)
+                    .control_size(ControlSize::Small)
+                    .disabled(j.source.is_none())
+                    .on_press(move |s: &mut AppState| retry(s, id))
+                    .build(k)
+                    .key(format!("export/job/{id}/retry")),
+            )
+            .child(
+                IconButton::new(k.glyph.copy)
+                    .variant(IconButtonVariant::GhostMuted)
+                    .control_size(ControlSize::Small)
+                    .label("Copy error")
+                    .help("Copy error")
+                    .on_press_tx(move |_: &mut AppState, tx: &mut Tx| tx.copy(err.clone()))
+                    .build(k)
+                    .key(format!("export/job/{id}/copy-error")),
+            );
+    }
     if j.state == ExportState::Done {
         actions = actions.child(
-            Button::new("Reveal")
+            Button::new(REVEAL)
                 .variant(ButtonVariant::Outline)
                 .control_size(ControlSize::Small)
-                .help("Reveal in Finder")
                 .on_press(move |s: &mut AppState| reveal(s, id))
                 .build(k)
                 .key(format!("export/job/{id}/reveal")),
@@ -449,7 +520,7 @@ fn job_row(s: &AppState, j: &ExportJob, vcx: &ViewCtx<'_>) -> El {
             .radius(k.radius.md)
             .child(status_icon(th, &state))
             .child(
-                text(j.title())
+                text(j.row_title())
                     .font(k.ty.ui_medium)
                     .color(k.c.text_strong)
                     .truncate()
@@ -459,13 +530,15 @@ fn job_row(s: &AppState, j: &ExportJob, vcx: &ViewCtx<'_>) -> El {
             )
             .child(cell(j.target_name.clone(), 140.0, k.c.text_muted))
             .child(
-                text(line)
+                text(line.clone())
                     .key(format!("export/job/{id}/status"))
                     .font(k.ty.ui)
                     .color(k.c.text_base)
                     .truncate()
+                    .help_when_truncated(line)
                     .grow(1.0)
-                    .shrink(),
+                    .shrink()
+                    .min_w(0.0),
             )
             .child(
                 el().w(64.0).child(
@@ -488,5 +561,14 @@ mod tests {
         assert_eq!(bytes_text(512), "512 B");
         assert_eq!(bytes_text(12_900_000), "12.3 MiB");
         assert_eq!(bytes_text(2_254_857_830), "2.1 GiB");
+    }
+
+    /// FU-11 item 14: rows cut the stem in the middle, keeping its start and its timestamp.
+    #[test]
+    fn middle_cut_keeps_both_ends() {
+        assert_eq!(middle_cut("orders", 24), "orders");
+        let c = middle_cut("orders_by_country_and_day-20261106-091544", 24);
+        assert_eq!(c.chars().count(), 24);
+        assert!(c.starts_with("orders_by") && c.ends_with("091544") && c.contains('…'));
     }
 }

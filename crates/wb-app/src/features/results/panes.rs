@@ -35,13 +35,15 @@ pub static PANES: &[&PaneSpec] = &[
 /// Raw output shown at most (then "truncated; export to see all").
 pub const RAW_LIMIT: usize = 2 << 20;
 
-/// The sub-tabs for `e`: `(id, title)`.
+/// The sub-tabs for `e`: `(id, title)`. A pane the entry is on keeps its sub-tab even when it has
+/// nothing for the entry (it shows its empty state), so the control never loses its selection
+/// (FU-11 item 16).
 pub fn tabs(e: &ResultEntry) -> Vec<(&'static str, &'static str)> {
     let mut v = vec![("results", "Results"), ("messages", "Messages")];
     v.extend(
         PANES
             .iter()
-            .filter(|p| (p.available)(e))
+            .filter(|p| (p.available)(e) || e.pane == Some(p.id))
             .map(|p| (p.id, p.title)),
     );
     v
@@ -68,16 +70,18 @@ pub fn switcher(s: &AppState, id: TabId, e: &ResultEntry, vcx: &mut ViewCtx<'_>)
         })
         .build(k)
         .key("results/panes");
+    // No row gap: beside the side pane four sub-tabs and Export ▾ fit in the query column only
+    // with every point the spacer would otherwise spend on two gaps.
     let mut bar = row()
         .w_full()
-        .gap(10.0)
         .center_y()
         .child(control)
-        .child(rune::el().grow(1.0));
+        .child(rune::el().grow(1.0).min_w(2.0));
     if e.sorting() {
         bar = bar.child(
             row()
                 .key("results/sort-spinner")
+                .pr(10.0)
                 .gap(6.0)
                 .center_y()
                 .child(
@@ -89,11 +93,9 @@ pub fn switcher(s: &AppState, id: TabId, e: &ResultEntry, vcx: &mut ViewCtx<'_>)
                 .child(text("Sorting…").font(k.ty.small).color(k.c.text_muted)),
         );
     }
-    if e.has_rows() {
-        let n = e.rows.len() as u64;
-        let label = format!("{} {}", spaced(n), if n == 1 { "row" } else { "rows" });
-        bar = bar.child(text(label).font(k.ty.small).color(k.c.text_faint));
-    }
+    // Export stays pinned right and never clipped, and the sub-tabs keep their natural width
+    // (no tab label is ellipsized); the row count is the status line's, not repeated here
+    // (FU-11 item 6).
     bar = bar.child(crate::features::export::menu::button(id, e, vcx)); // WB-032
     let _ = s;
     bar

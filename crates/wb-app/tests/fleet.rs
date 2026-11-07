@@ -116,9 +116,8 @@ fn first_run_shows_three_entry_points_with_the_sign_in_command() {
         .filter_map(|e| e["text"].as_str())
         .collect();
     assert!(
-        texts
-            .iter()
-            .any(|x| x.replace('\u{2060}', "") == "clickhousectl cloud auth login"),
+        // The shell's one-line command card (FU-11).
+        texts.contains(&"$ clickhousectl cloud auth login"),
         "{texts:?}"
     );
 }

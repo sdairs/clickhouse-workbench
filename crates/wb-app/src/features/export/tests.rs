@@ -251,3 +251,50 @@ fn a_statement_with_its_own_format_cannot_be_exported() {
     e2.kind = wb_query::split::StatementKind::Insert;
     assert_eq!(menu::statement_reason(&e2), Some(menu::NO_ROWS));
 }
+
+/// FU-11 item 14: a failed row's Retry runs the same export again; a Table page's Export uses
+/// the generated SELECT without paging.
+#[test]
+fn a_failed_export_retries_and_the_table_exports_unpaged() {
+    let mut s = AppState::default();
+    crate::features::table::scenes::data(&mut s);
+    let p = s
+        .table
+        .pages
+        .values()
+        .next()
+        .unwrap_or_else(|| panic!("no page"));
+    let src =
+        crate::features::table::data::export_source(&s, p).unwrap_or_else(|| panic!("no source"));
+    assert!(
+        !src.sql.contains("LIMIT") && !src.sql.contains("OFFSET"),
+        "{}",
+        src.sql
+    );
+    // No runtime here: the export fails at once ("The target isn't available"); Retry starts
+    // another from the same source.
+    let id = super::job::start(
+        &mut s,
+        src,
+        wb_query::export::ExportFormat::Csv,
+        PathBuf::from("/fixture/acme/events.csv"),
+    );
+    assert_eq!(s.export.job(id).map(|j| j.state), Some(ExportState::Failed));
+    super::job::retry(&mut s, id);
+    assert_eq!(s.export.jobs.len(), 2);
+    assert!(s.export.jobs[1].source.is_some());
+}
+
+/// FU-11 item 14: the export-failed scene's job carries its source, so its Retry is live.
+#[test]
+fn the_failed_scene_can_retry() {
+    let mut s = AppState::default();
+    super::scenes::failed(&mut s);
+    let j = s
+        .export
+        .jobs
+        .iter()
+        .find(|j| j.state == ExportState::Failed)
+        .unwrap_or_else(|| panic!("no failed job"));
+    assert!(j.source.is_some(), "Retry is disabled with no source");
+}

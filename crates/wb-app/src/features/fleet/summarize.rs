@@ -3,8 +3,9 @@
 //! is the command itself (`clickhousectl …`, value-redacted as the command log shows it).
 //!
 //! Flags and their values are skipped when looking for the command's object, so `local clickhouse
-//! start test --version latest --json` is "started test". Cloud ids are shortened to their first
-//! eight characters ("deleted 4b1e0c2d…"): the argv has no name for them.
+//! start test --version latest --json` is "started test". A Cloud id is the service's name when
+//! the caller's lookup knows it (the inventory, [`summarize_named`]), else its first eight
+//! characters ("deleted 4b1e0c2d…"): the argv has no name for them.
 
 use wb_chctl::CommandRecord;
 use wb_core::command_log::command_text;
@@ -96,13 +97,24 @@ fn with(verb: &str, object: Option<&str>, fallback: &str) -> String {
     }
 }
 
-/// The phrase for `r` (see the module docs).
+/// The phrase for `r` (see the module docs), Cloud ids shortened.
+#[cfg(test)]
 pub fn summarize(r: &CommandRecord) -> String {
-    known(&r.args).unwrap_or_else(|| command_text(r))
+    summarize_named(r, &|_| None)
+}
+
+/// The phrase for `r`, Cloud ids named by `name` (the short id when it returns `None`).
+pub fn summarize_named(r: &CommandRecord, name: &dyn Fn(&str) -> Option<String>) -> String {
+    known_named(&r.args, name).unwrap_or_else(|| command_text(r))
 }
 
 /// The phrase for a known command's argv, `None` for anything else.
 pub fn known(args: &[String]) -> Option<String> {
+    known_named(args, &|_| None)
+}
+
+/// [`known`], Cloud ids named by `name`.
+pub fn known_named(args: &[String], name: &dyn Fn(&str) -> Option<String>) -> Option<String> {
     let words = positional(args);
     match words.as_slice() {
         // `local clickhouse …` (and its hidden `local server` alias), `local postgres …`.
@@ -142,7 +154,9 @@ pub fn known(args: &[String]) -> Option<String> {
         ["cloud", "auth", "login", ..] => Some("signed in to Cloud".to_owned()),
         ["cloud", "auth", "logout", ..] => Some("signed out of Cloud".to_owned()),
         ["cloud", group, verb, rest @ ..] if matches!(*group, "service" | "postgres") => {
-            let id = rest.first().map(|id| short_id(id));
+            let id = rest
+                .first()
+                .map(|id| name(id).unwrap_or_else(|| short_id(id)));
             let id = id.as_deref();
             let kind = if *group == "postgres" {
                 "a Postgres service"

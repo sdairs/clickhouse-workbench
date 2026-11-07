@@ -167,22 +167,43 @@ fn in_flight(p: &TablePage, k: &rune_kit::Kit) -> Option<El> {
         .gap(4.0)
         .padding(8.0)
         .radius(k.radius.sm)
-        .fill(k.c.warning.bg);
+        .fill(k.c.layer_01)
+        .border(1.0, k.c.border_muted);
+    // Neutral, with amber only on a running merge's progress (transitions only, 02-ux).
+    let amber = crate::theme::theme()
+        .t
+        .status(crate::theme::StatusHue::Transition);
     for (i, m) in h.merges.iter().enumerate() {
         c = c.child(
-            text(format!(
-                "Merging {} parts into {} · {:.0}% · {:.1} s · {}",
-                m.num_parts,
-                m.result_part_name,
-                m.progress * 100.0,
-                m.elapsed,
-                fmt_bytes(m.total_size_bytes_compressed)
-            ))
-            .key(format!("merge/{i}"))
-            .font(k.ty.small)
-            .color(k.c.warning.fg)
-            .wrap()
-            .w_full(),
+            row()
+                .key(format!("merge/{i}"))
+                .w_full()
+                .gap(6.0)
+                .center_y()
+                .flex_wrap()
+                .child(
+                    text(format!(
+                        "Merging {} parts into {}",
+                        m.num_parts, m.result_part_name
+                    ))
+                    .font(k.ty.small)
+                    .color(k.c.text_base),
+                )
+                .child(
+                    text(format!("{:.0}%", m.progress * 100.0))
+                        .key("progress")
+                        .font(k.ty.small_medium)
+                        .color(amber),
+                )
+                .child(
+                    text(format!(
+                        "{:.1} s · {}",
+                        m.elapsed,
+                        fmt_bytes(m.total_size_bytes_compressed)
+                    ))
+                    .font(k.ty.small)
+                    .color(k.c.text_muted),
+                ),
         );
     }
     for (i, m) in h.mutations.iter().enumerate() {
@@ -197,7 +218,7 @@ fn in_flight(p: &TablePage, k: &rune_kit::Kit) -> Option<El> {
             text(line)
                 .key(format!("mutation/{i}"))
                 .font(k.ty.small)
-                .color(k.c.warning.fg)
+                .color(k.c.text_base)
                 .wrap()
                 .w_full(),
         );
@@ -295,23 +316,27 @@ pub fn view(s: &AppState, id: TabId, p: &TablePage, vcx: &ViewCtx<'_>) -> El {
         None => built.w_full(),
     };
     let h = (n as f32 * 28.0 + 34.0).clamp(80.0, 520.0);
-    c.child(
-        col()
-            .key("table/parts/grid")
-            .w_full()
-            .h(h)
-            .radius(k.radius.md)
-            .fill(k.c.bg_base)
-            .clip_rounded(k.radius.md)
-            .child(
-                row()
-                    .key("scroll")
-                    .w_full()
-                    .h_full()
-                    .scroll_x()
-                    .child(built),
-            ),
-    )
+    let mut grid = col()
+        .key("table/parts/grid")
+        .w_full()
+        .h(h)
+        .radius(k.radius.md)
+        .fill(k.c.bg_base)
+        .clip_rounded(k.radius.md)
+        .child(
+            row()
+                .key("scroll")
+                .w_full()
+                .h_full()
+                .scroll_x()
+                .child(built),
+        );
+    // The per-part grid is wider than the pane: the fade says it scrolls sideways, as the
+    // results grid and Columns do (FU-11 item 7).
+    if width.is_some() {
+        grid = grid.child(crate::features::results::grid::scroll_fade(k));
+    }
+    c.child(grid)
 }
 
 fn len_of(p: &TablePage) -> usize {
@@ -372,11 +397,8 @@ fn parts_table() -> Table<AppState> {
                 "active" => if r.active != 0 { "yes" } else { "no" }.into(),
                 _ => String::new(),
             };
-            if num(col) || col == "name" || col == "partition" {
-                Cell::text(t).mono()
-            } else {
-                Cell::text(t)
-            }
+            // Data cells in one font, as the results grid (FU-11 item 7).
+            Cell::text(t).mono()
         })
 }
 
@@ -414,7 +436,7 @@ fn grouped_table() -> Table<AppState> {
                 "parts" => Cell::text(r.parts.to_string()).mono(),
                 "rows" => Cell::text(crate::features::results::entries::spaced(r.rows)).mono(),
                 "bytes" => Cell::text(fmt_bytes(r.bytes)).mono(),
-                "modified" => Cell::text(r.modified.clone()),
+                "modified" => Cell::text(r.modified.clone()).mono(),
                 _ => Cell::text(""),
             }
         })

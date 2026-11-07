@@ -1,9 +1,10 @@
-//! The toolbar's jobs indicator (trailing, `jobs/indicator`): "⟳ N jobs" while any job runs,
-//! hidden otherwise; a click opens the dock on Jobs.
+//! The toolbar's jobs indicator (trailing, `jobs/indicator`): the shared transition glyph (◐)
+//! and "N jobs in progress" while any job runs, hidden otherwise (the Fleet's attention row says
+//! the same, FU-11); a click opens the dock on Jobs.
 
 use rune::{El, row, text};
 
-use super::{cycle_icon, open_dock};
+use super::open_dock;
 use crate::feature::ViewCtx;
 use crate::state::AppState;
 
@@ -19,7 +20,7 @@ pub fn build(s: &AppState, vcx: &mut ViewCtx<'_>) -> Option<El> {
     }
     let th = vcx.th;
     let k = th.kit;
-    let label = label(n);
+    let label = format!("{} in progress", label(n));
     let e = row()
         .key("jobs/indicator")
         .role("button")
@@ -33,11 +34,14 @@ pub fn build(s: &AppState, vcx: &mut ViewCtx<'_>) -> Option<El> {
         .focusable(true)
         .focus_ring(2.0, 0.0, k.c.border_focus)
         .on_press(|s: &mut AppState| open_dock(s))
-        .child(cycle_icon(th).a11y_hidden())
+        .child(
+            crate::theme::status_dot(th.t, crate::theme::StatusHue::Transition, false)
+                .a11y_hidden(),
+        )
         .child(
             text(label)
                 .font(k.ty.small_medium)
-                .color(k.c.text_base)
+                .color(k.c.text_muted)
                 .a11y_hidden(),
         );
     Some(k.interactive(e))

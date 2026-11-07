@@ -325,28 +325,127 @@ fn card_headers_show_their_status_counts_in_full() {
     for (label, shown) in &counts {
         let shown = shown.clone().unwrap_or_default();
         assert!(!shown.contains('…'), "{label}: {shown}");
-        assert_eq!(shown.replace('\u{a0}', " "), *label);
+        assert_eq!(shown.replace('\n', " · "), *label);
+        assert!(!shown.lines().any(|l| l.ends_with('·')), "{shown}");
     }
 }
 
+/// One Postgres marker (FU-11): a running local Postgres row says `pg18 · :5432` as the
+/// sidebar does, so it has no PG chip; a row without a `pg` detail keeps the chip.
 #[test]
-fn the_local_postgres_row_carries_the_pg_badge() {
+fn the_local_postgres_row_has_one_postgres_marker() {
     let rt = runtime(scenes::populated);
     let els = rt.elements();
     let prefix = format!("fleet/card/{}/row/", local_card());
-    let badged: Vec<String> = els
+    let under = |key: &str| -> Vec<(String, Option<String>)> {
+        els.iter()
+            .filter(|e| e.key.as_deref() == Some(key))
+            .filter_map(|e| Some((els[e.parent?].key.clone()?, e.text.clone())))
+            .filter(|(k, _)| k.starts_with(&prefix))
+            .collect()
+    };
+    let details = under("detail");
+    let pg: Vec<_> = details
         .iter()
-        .filter(|e| e.key.as_deref() == Some("pg"))
-        .filter_map(|e| els[e.parent?].key.clone())
-        .filter(|k| k.starts_with(&prefix))
+        .filter(|(k, _)| k.contains("local-postgres"))
         .collect();
-    assert_eq!(badged.len(), 1, "{badged:?}");
-    let ch = rows::row_key(
-        &local_card(),
-        &TargetId::LocalClickHouse {
-            project: acme(),
-            name: "default".into(),
+    assert_eq!(pg.len(), 1, "{details:?}");
+    let d = pg[0].1.clone().unwrap_or_default();
+    assert!(d.starts_with("pg") && d.contains(":"), "{d}");
+    assert!(under("pg").is_empty(), "a PG chip beside the pg detail");
+}
+
+/// FU-11 item 21: while the first org list is in flight, the sidebar keeps its Cloud section
+/// ("Checking…") as the Fleet shows its loading card.
+#[test]
+fn loading_keeps_the_sidebars_cloud_section() {
+    let rt = runtime(scenes::loading);
+    assert!(rt.find("fleet/card/cloud/loading").is_some());
+    assert!(
+        rt.find("cloud_services/checking").is_some(),
+        "the sidebar dropped its Cloud section"
+    );
+}
+
+/// FU-11 item 4: Docker down makes the Fleet's local Postgres rows unknown with the sidebar's
+/// detail, and counts them so; the strip's glyph is the row's ✕.
+#[test]
+fn docker_down_rows_match_the_sidebar() {
+    let rt = runtime(crate::features::local_postgres::scenes::docker_down);
+    let card = local_card();
+    let els = rt.elements();
+    let counts: Vec<String> = els
+        .iter()
+        .filter(|e| e.key.as_deref() == Some("counts"))
+        .filter_map(|e| e.label.clone())
+        .collect();
+    assert!(counts.iter().any(|c| c.contains("2 unknown")), "{counts:?}");
+    let prefix = format!("fleet/card/{card}/row/");
+    let pg: Vec<String> = els
+        .iter()
+        .filter(|e| e.key.as_deref() == Some("detail"))
+        .filter(|e| {
+            e.parent
+                .and_then(|p| els[p].key.as_deref())
+                .is_some_and(|k| k.starts_with(&prefix) && k.contains("local-postgres"))
+        })
+        .filter_map(|e| e.text.clone())
+        .collect();
+    assert!(
+        !pg.is_empty() && pg.iter().all(|d| d == "Docker?"),
+        "{pg:?}"
+    );
+    let (items, _) = super::attention::current(&rt.state);
+    let docker = items
+        .iter()
+        .find(|i| i.key.starts_with("docker-"))
+        .expect("the Docker item");
+    assert_eq!(docker.severity, super::attention::Severity::Critical);
+}
+
+/// The shell-empty scene with the Cloud check failed, as `--snap` renders it without credentials.
+fn shell_empty_cloud_failed(s: &mut AppState) {
+    crate::scenes::shell::empty(s);
+    s.cloud_auth.check = crate::features::cloud_auth::state::Check::Failed(
+        crate::features::cloud_auth::state::Failure {
+            title: "Couldn't check Cloud credentials".into(),
+            details: "no rule".into(),
         },
     );
-    assert_ne!(badged[0], ch, "the ClickHouse row has no PG badge");
+}
+
+/// FU-11 item 4: shell-empty (no project, the Cloud check failed) shows the Local "No project
+/// open" card and the Cloud card titled with the failure, not the first-run screen, and no
+/// filters or "Refresh all" (there is nothing to list).
+#[test]
+fn shell_empty_shows_the_no_project_and_cloud_failure_cards() {
+    let rt = runtime(shell_empty_cloud_failed);
+    assert!(rt.find("fleet/empty").is_none(), "first-run screen shown");
+    assert!(rt.find("fleet/card/local").is_some());
+    assert!(rt.find("fleet/card/local/empty/open-project").is_some());
+    let cloud = rt
+        .elements()
+        .iter()
+        .find(|e| e.key.as_deref() == Some("fleet/card/cloud/empty"))
+        .map(|e| e.rect)
+        .expect("the Cloud card's empty state");
+    let titled = rt.elements().iter().any(|e| {
+        e.text.as_deref() == Some("Couldn't check Cloud credentials")
+            && e.rect[0] >= cloud[0]
+            && e.rect[1] >= cloud[1]
+            && e.rect[0] + e.rect[2] <= cloud[0] + cloud[2] + 0.5
+            && e.rect[1] + e.rect[3] <= cloud[1] + cloud[3] + 0.5
+    });
+    assert!(titled, "the Cloud card carries the failure title");
+    assert!(rt.find("fleet/refresh-all").is_none());
+    assert!(rt.find("fleet/filter/location").is_none());
+}
+
+/// Signed out with nothing else set up is first run: the three ways in.
+#[test]
+fn signed_out_with_nothing_set_up_is_first_run() {
+    let rt = runtime(scenes::first_run);
+    assert!(rt.find("fleet/empty/open-project").is_some());
+    assert!(rt.find("fleet/refresh-all").is_none());
+    assert!(rt.find("fleet/filter/location").is_none());
 }

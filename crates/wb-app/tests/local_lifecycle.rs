@@ -72,7 +72,7 @@ fn starting_dev_on_latest_walks_from_the_dialog_to_a_green_row() {
     let running = tree("local-start-ok", Some((script, "running")));
     assert!(find(&running, "local_lifecycle/start/running").is_some());
     let indicator = find(&running, "jobs/indicator").expect("jobs indicator");
-    assert_eq!(shown(indicator), "1 job");
+    assert_eq!(shown(indicator), "1 job in progress");
 
     let end = tree("local-start-ok", Some((script, "end")));
     assert!(

@@ -378,10 +378,10 @@ fn row_10_jobs_running() {
         )],
         ..In::default()
     };
-    assert_eq!(i.texts(), ["1 job running"]);
+    assert_eq!(i.texts(), ["1 job in progress"]);
     i.jobs.push(job(2, "b", JobState::Queued, None));
-    assert_eq!(i.texts(), ["2 jobs running"]);
-    assert_eq!(i.run()[0].severity, Severity::Info);
+    assert_eq!(i.texts(), ["2 jobs in progress"]);
+    assert_eq!(i.run()[0].severity, Severity::Progress);
 }
 
 #[test]
@@ -446,7 +446,7 @@ fn severity_then_oldest_first() {
             "ch-shard-b unreachable for 3 min",
             "Start dev failed",
             "prod-eu (prod) is stopped",
-            "1 job running",
+            "1 job in progress",
             "1 target looks like prod but is untagged",
         ]
     );
@@ -504,7 +504,7 @@ fn summarize_covers_every_lifecycle_command() {
 #[test]
 fn activity_is_mutating_records_newest_first() {
     let records = scenes::activity_records();
-    let lines = super::activity::provider(&records).recent(8);
+    let lines = super::activity::provider(&records, Default::default()).recent(8);
     assert_eq!(lines.len(), 8);
     let ids: Vec<u64> = lines.iter().filter_map(|l| l.record).collect();
     assert_eq!(
@@ -518,7 +518,7 @@ fn activity_is_mutating_records_newest_first() {
     );
     assert_eq!(lines[1].failed, Some(4));
     assert_eq!(lines[1].actor, "Agent · claude");
-    let all = super::activity::provider(&records).recent(100);
+    let all = super::activity::provider(&records, Default::default()).recent(100);
     let first = all.last().unwrap();
     assert_eq!(
         first.text(),
@@ -591,4 +591,48 @@ fn card_width_fills_the_row_with_columns_of_at_least_300() {
     assert_eq!(super::card_width(1060.0), 345.0);
     assert_eq!(super::card_width(1500.0), 366.0);
     assert_eq!(super::card_width(200.0), 300.0);
+}
+
+/// FU-11 item 2: activity names a Cloud service from the inventory, the short id only when the
+/// lookup fails.
+#[test]
+fn activity_names_cloud_services_from_the_inventory() {
+    let mut s = AppState::default();
+    scenes::filtered_none(&mut s);
+    super::activity::land(&mut s);
+    let texts: Vec<String> = s.fleet.activity.iter().map(|l| l.summary.clone()).collect();
+    assert!(texts.iter().any(|t| t == "stopped prod-eu"), "{texts:?}");
+    let names = super::activity::cloud_names(&s);
+    assert_eq!(
+        names.get(scenes::PROD_EU).map(String::as_str),
+        Some("prod-eu")
+    );
+    let records = scenes::activity_records();
+    let unknown = super::activity::provider(&records, Default::default()).recent(8);
+    assert!(unknown.iter().any(|l| l.summary == "stopped 00000000…"));
+}
+
+/// FU-11 item 3: counts break between items, never leaving a "·" at a line's end.
+#[test]
+fn count_lines_break_between_counts() {
+    let parts: Vec<String> = [
+        "3 running",
+        "1 idle",
+        "2 provisioning",
+        "1 stopped",
+        "1 failed",
+        "2 unknown",
+    ]
+    .iter()
+    .map(|s| (*s).to_owned())
+    .collect();
+    let lines = super::cards::count_lines(&parts, 330.0);
+    assert!(lines.len() > 1, "{lines:?}");
+    assert!(
+        lines
+            .iter()
+            .all(|l| !l.ends_with('·') && !l.starts_with('·'))
+    );
+    assert_eq!(lines.join(" · "), parts.join(" · "));
+    assert_eq!(super::cards::count_lines(&parts, 2000.0).len(), 1);
 }

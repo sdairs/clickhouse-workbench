@@ -120,7 +120,8 @@ fn postgres_rows_follow_clickhouse_and_the_replica_is_apart() {
     let r = shown(&els, &row(REPLICA)).unwrap_or_default();
     assert!(r.contains("pg-prod-replica") && r.contains("PG"), "{r}");
     let p = shown(&els, &row(PROD)).unwrap_or_default();
-    assert!(p.contains("pg17") && p.contains("PG"), "{p}");
+    // One Postgres marker (FU-11 item 4): the whole `pg17` detail, so no PG chip beside it.
+    assert!(p.contains("pg17") && !p.contains("PG"), "{p}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

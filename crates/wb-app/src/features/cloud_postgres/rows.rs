@@ -10,7 +10,6 @@
 use std::time::Duration;
 
 use rune::{El, Tx, col, row, text};
-use rune_kit::shell::RowStatus;
 use rune_kit::{
     Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, SidebarHeader, SidebarRow,
 };
@@ -20,6 +19,7 @@ use super::{FEATURE_ID, actions, can_write, page, source, status};
 use crate::feature::{Inspector, Selection, ViewCtx};
 use crate::features::cloud_services::{overview, rows as ch_rows};
 use crate::features::env_tags::{badge, suggest_ui};
+use crate::features::local_postgres;
 use crate::shell;
 use crate::state::AppState;
 use crate::theme;
@@ -152,41 +152,56 @@ fn row_el(s: &AppState, place: Place, t: &Target, stale: bool, vcx: &mut ViewCtx
     };
     // The "Read replicas" header groups the unlinked ones; a linked one sits under its primary.
     let depth = if place == Place::Linked { 1 } else { 0 };
+    let busy = status::transitional(t) || actions::job_running(s, &t.id);
+    // Busy shows as the shared transition dot, pulsing, not a trailing spinner (FU-11 item 15).
+    let (hue, pulse) = if busy {
+        (theme::StatusHue::Transition, true)
+    } else {
+        (hue, pulse)
+    };
     let mut r = SidebarRow::new(t.display_name.clone())
         .avatar(theme::status_dot(th.t, hue, pulse))
         .depth(depth)
         .selected(is_sel);
     let env = badge::row_badge(&key, t.env.as_ref(), th)
         .or_else(|| suggest_ui::row_suggestion(s, vcx, &key, t));
-    let busy = status::transitional(t) || actions::job_running(s, &t.id);
     // Names win (FU-08): the detail gives way first, and goes when not a word of it fits.
     let env_w = match (&t.env, suggest_ui::suggestion(s, t)) {
         (Some(e), _) => ch_rows::chip_w(k, e.label()),
         (None, Some(sg)) => ch_rows::chip_w(k, &format!("{}?", sg.tag.label())),
         (None, None) => 0.0,
     };
-    let extras = ch_rows::chip_w(k, "PG") + env_w + if busy { ch_rows::BUSY_W } else { 0.0 };
-    let fit = ch_rows::fit_detail(
-        k,
-        s.shell.sidebar.width(),
-        depth,
-        &t.display_name,
-        &detail,
-        extras,
-    );
+    let extras = env_w;
+    let fit_with = |extras: f32| {
+        ch_rows::fit_detail(
+            k,
+            s.shell.sidebar.width(),
+            depth,
+            &t.display_name,
+            &detail,
+            extras,
+        )
+    };
+    // One Postgres marker (FU-11 item 4): a whole `pg17` detail is the marker; otherwise (another
+    // state, or the detail cut or gone) the PG chip is.
+    let mut fit = fit_with(extras);
+    let chip = fit != ch_rows::DetailFit::Full || local_postgres::rows::needs_pg_chip(&detail);
+    if chip {
+        fit = fit_with(extras + ch_rows::chip_w(k, "PG"));
+    }
     let shrink_detail = fit != ch_rows::DetailFit::Full;
     match fit {
         ch_rows::DetailFit::Full => {
-            r = r.detail(detail.clone()).badge("PG");
+            r = r.detail(detail.clone());
+            if chip {
+                r = r.badge("PG");
+            }
             if let Some(e) = env {
                 r = r.trailing(e);
             }
         }
         ch_rows::DetailFit::Cut(w) => r = r.trailing(trailing_detail(k, Some((&detail, w)), env)),
         ch_rows::DetailFit::Drop => r = r.trailing(trailing_detail(k, None, env)),
-    }
-    if busy {
-        r = r.status(RowStatus::Busy);
     }
     let (on_sel, on_dbl) = (t.id.clone(), t.id.clone());
     r = r
@@ -206,9 +221,9 @@ fn row_el(s: &AppState, place: Place, t: &Target, stale: bool, vcx: &mut ViewCtx
     let mut built = r.build(k);
     if shrink_detail && !detail.is_empty() {
         // What the kit row says when it draws the detail and badge itself.
-        let mut said = vec![detail.as_str(), "PG"];
-        if busy {
-            said.push("Working");
+        let mut said = vec![detail.as_str()];
+        if chip {
+            said.push("PG");
         }
         built = built.description(said.join(", "));
     }

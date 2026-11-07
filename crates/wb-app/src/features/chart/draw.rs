@@ -27,7 +27,10 @@ pub const BOTTOM: f32 = 24.0;
 /// Points per X label at least (sets how many ticks fit).
 pub const X_LABEL_W: f32 = 84.0;
 pub const LINE_W: f32 = 1.5;
-pub const AREA_ALPHA: f32 = 0.25;
+/// Area fill: low enough that overlapping areas (`chart-area-multi`) stay readable (FU-11).
+pub const AREA_ALPHA: f32 = 0.14;
+/// The hover marker's diameter.
+pub const MARKER: f32 = 8.0;
 
 /// What a drawing was built from.
 #[derive(Clone, Debug, PartialEq)]
@@ -55,6 +58,8 @@ pub struct Drawn {
     /// Hover buckets: each distinct X (data), sorted, and where it is drawn.
     pub buckets: Vec<f64>,
     pub bucket_px: Vec<f32>,
+    /// Data to plot points, for the hover markers.
+    pub scale: Scale,
 }
 
 /// Maps data to plot points.
@@ -225,8 +230,10 @@ pub fn drawn(e: &ResultEntry, key: Key, th: Theme) -> Drawn {
     buckets.sort_by(f64::total_cmp);
     buckets.dedup();
     let bucket_px = buckets.iter().map(|v| sc.sx(*v)).collect();
+    // Every time axis names its zone the same way: the column's, else the server's.
     let x_title = match &axis.x {
         XKind::Time { tz: Some(tz) } => format!("{} ({tz})", axis.x_title),
+        XKind::Time { tz: None } => format!("{} (server time zone)", axis.x_title),
         _ => axis.x_title.clone(),
     };
     Drawn {
@@ -240,6 +247,7 @@ pub fn drawn(e: &ResultEntry, key: Key, th: Theme) -> Drawn {
         x_title,
         buckets,
         bucket_px,
+        scale: sc,
     }
 }
 
@@ -366,6 +374,21 @@ pub fn plot(key: (TabId, usize), c: Option<&EntryChart>, vcx: &mut ViewCtx<'_>) 
                 .inert()
                 .a11y_hidden(),
         );
+        for (i, (x, y)) in super::hover::markers(d, &c.hidden, b)
+            .into_iter()
+            .enumerate()
+        {
+            p = p.child(
+                el().key(format!("chart/marker/{i}"))
+                    .absolute(x - MARKER / 2.0, y - MARKER / 2.0)
+                    .size(MARKER, MARKER)
+                    .radius(MARKER / 2.0)
+                    .fill(super::palette::series(i))
+                    .border(1.5, k.c.bg_base)
+                    .inert()
+                    .a11y_hidden(),
+            );
+        }
         p = p.child(super::hover::card(d, &c.hidden, b, vcx));
     }
     p

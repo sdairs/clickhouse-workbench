@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use wb_query::export::{ExportDone, ExportFormat, ExportProgress};
 use wb_query::transport::Route;
 
-use super::job::{ExportJob, ExportState, done_text};
+use super::job::{ExportJob, ExportState, REVEAL, done_summary};
 use super::{DOCK_ID, menu};
 use crate::features::chart::scenes::{HOURLY_SQL, hourly};
 use crate::features::jobs::{ToastKind, ToastSpec};
@@ -90,6 +90,9 @@ fn job(s: &mut AppState, file: &str, f: ExportFormat, state: ExportState, bytes:
         done: None,
         error: None,
         cancel: None,
+        // The active result's source, as the menu would have built it, so a scene's Retry is
+        // live (FU-11 item 14).
+        source: menu::active_source(s).ok(),
     });
     s.shell.dock.open = true;
     s.shell.dock.active = Some(DOCK_ID.to_owned());
@@ -131,13 +134,12 @@ pub fn done_toast(s: &mut AppState) {
             rows: Some(40_123_456),
             elapsed: std::time::Duration::from_secs(14),
         });
-        let title = done_text(j);
         s.toasts.push(ToastSpec {
             key: format!("export-{id}"),
-            title,
-            body: None,
+            title: j.title(),
+            body: Some(done_summary(j)),
             kind: ToastKind::Success,
-            action: Some(("Reveal in Finder", "export.reveal")),
+            action: Some((REVEAL, "export.reveal")),
         });
     }
 }
@@ -156,8 +158,8 @@ pub fn failed(s: &mut AppState) {
         j.error = Some(msg.into());
         s.toasts.push(ToastSpec {
             key: format!("export-{id}"),
-            title: format!("Export of {} failed", j.file),
-            body: Some(format!("{msg} No file was written.")),
+            title: j.title(),
+            body: Some(format!("Failed: {msg} No file was written.")),
             kind: ToastKind::Failure,
             action: None,
         });

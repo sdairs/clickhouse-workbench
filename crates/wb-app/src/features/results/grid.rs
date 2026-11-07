@@ -51,6 +51,29 @@ impl Default for GridOptions {
     }
 }
 
+/// The right-edge fade of a grid that scrolls sideways.
+const FADE_W: f32 = 28.0;
+/// The grid's width before its first layout (the query pane beside the schema pane).
+const GUESS_W: f32 = 660.0;
+
+/// A fade over the right edge of a sideways-scrolling table, laid over its container (no
+/// measuring: the row is the container's width), so the last column reads as cut by the edge.
+pub fn scroll_fade(k: &Kit) -> El {
+    let bg = k.c.bg_base;
+    row()
+        .key("results/grid-more")
+        .role("none")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .justify_end()
+        .inert()
+        .child(el().w(FADE_W).h_full().linear_gradient(
+            std::f32::consts::FRAC_PI_2,
+            [(0.0, bg.alpha(0.0)), (1.0, bg.alpha(0.95))],
+        ))
+}
+
 /// Rows sampled for column widths.
 pub const SAMPLE_ROWS: usize = 200;
 /// Sampled widths are clamped to this range (points).
@@ -62,6 +85,23 @@ fn glyph_w(k: &Kit) -> f32 {
 
 fn header_title(name: &str, ty: &str) -> String {
     format!("{name}  {ty}")
+}
+
+/// The header for a column `w` points wide: the name and type, the type ellipsized (never the
+/// name, never mid-word in the name) when both don't fit (FU-11 item 7). `hg` is the header
+/// font's average advance.
+pub fn header_fit(name: &str, ty: &str, w: f32, hg: f32) -> String {
+    let full = header_title(name, ty);
+    let room = ((w - 24.0) / hg).floor().max(0.0) as usize;
+    if full.chars().count() <= room {
+        return full;
+    }
+    let keep = room.saturating_sub(name.chars().count() + 3);
+    if keep < 3 {
+        return name.to_owned();
+    }
+    let cut: String = ty.chars().take(keep).collect();
+    format!("{name}  {cut}…")
 }
 
 /// Each schema column's width from its header and the first [`SAMPLE_ROWS`] rows' text.
@@ -138,11 +178,12 @@ fn cell_el<E: EntrySource>(
     j: usize,
 ) -> El {
     let st = TableStyle::from_kit(k);
-    let (font, ink) = match ct.style {
-        CellStyle::Mono => (st.mono, k.c.text_base),
-        CellStyle::Plain => (st.font, k.c.text_base),
-        CellStyle::Muted => (st.font, k.c.text_muted),
-        CellStyle::Null => (st.font, k.c.text_faint),
+    // Data cells use one font, the grid's mono (FU-11 item 7); style only sets the ink.
+    let font = st.mono;
+    let ink = match ct.style {
+        CellStyle::Mono | CellStyle::Plain => k.c.text_base,
+        CellStyle::Muted => k.c.text_muted,
+        CellStyle::Null => k.c.text_faint,
     };
     let label = ct.text.clone();
     let t = match ct.style {
@@ -234,8 +275,9 @@ pub fn grid<E: EntrySource>(opts: GridOptions, s: &AppState, vcx: &mut ViewCtx<'
         } else {
             Align::Start
         };
+        let hg = TableStyle::from_kit(k).header_font.size * 0.52;
         table = table.column(
-            TableColumn::new(id, header_title(&c.name, &c.type_text))
+            TableColumn::new(id, header_fit(&c.name, &c.type_text, w, hg))
                 .width(widths.get(j).copied().unwrap_or(120.0))
                 .min(40.0)
                 .max(1200.0)
@@ -330,6 +372,13 @@ pub fn grid<E: EntrySource>(opts: GridOptions, s: &AppState, vcx: &mut ViewCtx<'
         .clip_rounded(k.radius.md)
         .on_key(|s: &mut AppState, ev: &KeyEvent, tx: &mut Tx| on_key::<E>(s, ev, tx))
         .child(scroller);
+    // Wider than the pane: a fade at the right edge says the grid scrolls sideways.
+    // Before the first layout (a one-frame snapshot) the pane's width is guessed.
+    let overflows = rune::memo::layout_with("results/grid-scroll", move |r| r[2] + 1.0 < total)
+        .unwrap_or(total > GUESS_W);
+    if overflows {
+        root = root.child(scroll_fade(k));
+    }
     root = root.child(menu::<E>(s, vcx));
     super::expand::popover::<E>(s, vcx);
     copy_ask::<E>(s, vcx);

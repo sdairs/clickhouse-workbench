@@ -104,6 +104,12 @@ pub fn page(s: &AppState, id: TabId, p: &TablePage, vcx: &mut ViewCtx<'_>) -> El
     let k = vcx.th.kit;
     let body = col().w_full().min_h(0.0).padding(16.0).gap(12.0);
     let target_name = crate::features::lineage::target_name(s, &p.target);
+    // The kind names the target, as the sidebar's sections do: "ClickHouse default".
+    let target_name = match s.inventory.store.get(&p.target).map(|t| t.kind) {
+        Some(wb_core::Engine::ClickHouse) => format!("ClickHouse {target_name}"),
+        Some(wb_core::Engine::Postgres) => format!("Postgres {target_name}"),
+        None => target_name,
+    };
     if p.gone {
         let close = Button::new("Close")
             .control_size(ControlSize::Small)
@@ -195,17 +201,43 @@ fn not_ready(s: &AppState, p: &TablePage) -> Option<El> {
     ))
 }
 
-/// A faint "loading" line.
+/// The shared loading row: the transition spinner and the words, as every loading state shows it.
 pub fn loading(k: &rune_kit::Kit, words: &str) -> El {
-    text(words.to_owned())
+    row()
         .key("table/loading")
-        .font(k.ty.small)
-        .color(k.c.text_faint)
-        .padding(4.0)
+        .role("progressbar")
+        .label(words.to_owned())
+        .w_full()
+        .h(48.0)
+        .gap(10.0)
+        .center()
+        .child(
+            rune_kit::Spinner::new()
+                .size(16.0)
+                .color(
+                    crate::theme::theme()
+                        .t
+                        .status(crate::theme::StatusHue::Transition),
+                )
+                .build(k)
+                .a11y_hidden(),
+        )
+        .child(
+            text(words.to_owned())
+                .font(k.ty.ui)
+                .color(k.c.text_muted)
+                .a11y_hidden(),
+        )
 }
 
-/// A failed read: its code and message, the details, and Retry (reads everything again).
+/// A failed read: the shared error envelope (FU-11): the message, the details, Retry (reads
+/// everything again) and "Copy SQL" when there is a statement behind it.
 pub fn error_box(e: &ErrorView, id: TabId, vcx: &ViewCtx<'_>) -> El {
+    error_envelope(e, id, None, vcx)
+}
+
+/// [`error_box`] with the statement that failed, for "Copy SQL".
+pub fn error_envelope(e: &ErrorView, id: TabId, sql: Option<String>, vcx: &ViewCtx<'_>) -> El {
     let k = vcx.th.kit;
     let mut c = col()
         .key("table/error")
@@ -235,15 +267,25 @@ pub fn error_box(e: &ErrorView, id: TabId, vcx: &ViewCtx<'_>) -> El {
                 .w_full(),
         );
     }
-    c.child(
-        row().child(
-            Button::new("Retry")
+    let mut actions = row().gap(6.0).center_y().flex_wrap().child(
+        Button::new("Retry")
+            .control_size(ControlSize::Small)
+            .on_press(move |s: &mut AppState| refresh(s, id))
+            .build(k)
+            .key("table/retry"),
+    );
+    if let Some(q) = sql.filter(|q| !q.is_empty()) {
+        actions = actions.child(
+            Button::new("Copy SQL")
                 .control_size(ControlSize::Small)
-                .on_press(move |s: &mut AppState| refresh(s, id))
+                .variant(ButtonVariant::Ghost)
+                .icon(k.glyph.copy)
+                .on_press_tx(move |_: &mut AppState, tx: &mut Tx| tx.copy(q.clone()))
                 .build(k)
-                .key("table/retry"),
-        ),
-    )
+                .key("table/copy-sql"),
+        );
+    }
+    c.child(actions)
 }
 
 /// One `label value` fact.
@@ -285,7 +327,11 @@ fn header(id: TabId, p: &TablePage, vcx: &ViewCtx<'_>) -> El {
     let mut keys = row().w_full().gaps(6.0, 14.0).center_y().flex_wrap();
     if let Some(h) = p.info.ready() {
         let t = &h.table;
-        top = top.child(Badge::new(t.badge).build(k).key("table/header/badge"));
+        // Badges are the catalog's abbreviations ("MT", "V"); an engine without one ("Kafka")
+        // shows no badge, its full name being the first fact, so badges stay all abbreviated.
+        if t.badge.chars().count() <= 3 {
+            top = top.child(Badge::new(t.badge).build(k).key("table/header/badge"));
+        }
         facts = facts.child(fact(
             k,
             "engine",
@@ -372,7 +418,7 @@ fn header(id: TabId, p: &TablePage, vcx: &ViewCtx<'_>) -> El {
 fn parts_link(k: &rune_kit::Kit, id: TabId, key: &str, label: String) -> El {
     Button::new(label)
         .control_size(ControlSize::Small)
-        .variant(ButtonVariant::Warning)
+        .variant(ButtonVariant::Outline)
         .on_press(move |s: &mut AppState| set_subtab(s, id, SubTab::Parts))
         .build(k)
         .key(format!("table/header/{key}"))

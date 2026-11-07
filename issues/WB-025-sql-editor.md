@@ -43,7 +43,7 @@ their time. Running exactly the statement under the cursor, and seeing where it 
   `.on_edit(..)`, `.on_key(..)`, `.on_change(..)`, `.decorations(spans)`. Spans = highlight + error mark +
   current-statement tint. Tab inserts two spaces (⇧Tab outdents the selected lines); ⌘/ toggles `-- ` on
   selected lines; Return keeps the line's indent. Status bar under the editor: `Ln 12, Col 5`, statement
-  `2/3`, UTF-8, target route (`HTTP` / `Query API`).
+  `2/3`, UTF-8 (the target route, `HTTP` / `Query API`, is the header's chip, not repeated here: FU-11).
 - **Highlighting.** `rune_kit::syntax`'s built-in `sql` scanner is generic SQL (it lacks ClickHouse keywords,
   `#` comments, nested comments, heredocs and `{p:Type}`). Use WB-024's `lex::tokens` instead, mapped to
   `rune_kit::syntax::Syntax` kinds (Keyword, String, Number, Comment, Type for `Nullable(…)`-style type names

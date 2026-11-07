@@ -271,3 +271,90 @@ fn a_query_api_run_offers_find_by_text() {
     assert!(t.sent(|q| q.sql.contains("FLUSH")).is_empty());
     assert!(rt.find("explain/stats/matched").is_some());
 }
+
+/// FU-11 item 17: the message's "position N" counts from the EXPLAIN-prefixed text; the card
+/// shows positions in the statement the user wrote.
+#[test]
+fn explain_error_positions_map_back_onto_the_statement() {
+    let mut s = AppState::default();
+    scenes::error(&mut s);
+    let e = s
+        .explain
+        .entries
+        .values()
+        .find_map(|x| match &x.plan {
+            Load::Failed(QueryError::Server(se)) => Some(se.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no failed plan"));
+    let sql = "SELECT count( FROM default.t";
+    let p = e.position.unwrap_or_else(|| panic!("no position"));
+    assert_eq!(&sql[p.byte..p.byte + 7], "default");
+    let msg = super::error::unshift_message(&e);
+    // `default` is 1-based position 20, the `(` position 13.
+    assert!(msg.contains("position 20 "), "{msg}");
+    assert!(msg.contains("position 13 "), "{msg}");
+    assert!(!msg.contains("position 104"), "{msg}");
+    // A position the parser dropped (inside the clause) leaves the message alone.
+    let dropped = wb_query::error::ServerError {
+        position: None,
+        ..e.clone()
+    };
+    assert_eq!(super::error::unshift_message(&dropped), dropped.message);
+}
+
+/// FU-11 item 20: "Waiting for the server's query log" is the poll-only path. The local,
+/// untagged `default` flushes first (it never waits), so the waiting scene runs on a target that
+/// polls.
+#[test]
+fn the_waiting_scene_is_on_a_target_that_polls() {
+    use wb_query::query_log::{FlushPolicy, flush_policy};
+    let mut s = AppState::default();
+    scenes::stats_waiting(&mut s);
+    let t = s
+        .query
+        .tabs
+        .values()
+        .next()
+        .unwrap_or_else(|| panic!("no tab"));
+    let id = t.target.clone().unwrap_or_else(|| panic!("no target"));
+    assert_eq!(
+        flush_policy(&id, s.env_tags.tags.get(&id)),
+        FlushPolicy::PollOnly
+    );
+    let local = s
+        .inventory
+        .store
+        .iter()
+        .find(|t| t.display_name == "default" && t.kind == wb_core::Engine::ClickHouse)
+        .map(|t| t.id.clone())
+        .unwrap_or_else(|| panic!("no default"));
+    assert_eq!(
+        flush_policy(&local, s.env_tags.tags.get(&local)),
+        FlushPolicy::FlushFirst
+    );
+}
+
+/// FU-11 item 13: Stats' empty states are the shared one, Ready has Re-run, and a long events
+/// table cuts its last row in half.
+#[test]
+fn stats_states_use_the_shared_empty_state() {
+    for scene in [
+        scenes::stats_not_found as fn(&mut AppState),
+        scenes::stats_not_logged,
+        scenes::stats_no_query_log,
+    ] {
+        let mut s = AppState::default();
+        scene(&mut s);
+        let env = Env {
+            system_dark: true,
+            scale: 2.0,
+        };
+        let mut rt = Runtime::new(s, crate::view::view, (1280.0, 800.0), env);
+        rt.frame(0.0);
+        rt.frame(DT);
+        assert!(rt.find("explain/stats/empty/state").is_some());
+    }
+    assert!(super::stats::events_height(40) < super::stats::events_height(12) + 1.0);
+    assert!(super::stats::events_height(40) > super::stats::events_height(11));
+}

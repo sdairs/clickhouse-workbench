@@ -16,8 +16,27 @@ use crate::feature::ViewCtx;
 use crate::features::query::status::fmt_bytes;
 use crate::state::AppState;
 
-/// The table's width: wider than the pane, it scrolls sideways.
-const WIDTH: f32 = 1380.0;
+/// Every column at its width; wider than the pane, the table scrolls sideways under a fade.
+const WIDTHS: [(&str, f32); 11] = [
+    ("name", 120.0),
+    ("type", 170.0),
+    ("keys", 110.0),
+    ("compressed", 116.0),
+    ("uncompressed", 134.0),
+    ("ratio", 60.0),
+    ("share", 104.0),
+    ("marks", 72.0),
+    ("default", 120.0),
+    ("codec", 110.0),
+    ("comment", 160.0),
+];
+
+fn w(id: &str) -> f32 {
+    WIDTHS
+        .iter()
+        .find(|(c, _)| *c == id)
+        .map_or(100.0, |(_, w)| *w)
+}
 
 /// One column and its marks' bytes.
 #[derive(Clone, Debug, PartialEq)]
@@ -133,6 +152,11 @@ fn row_id(s: &AppState, i: usize) -> Cow<'_, str> {
     Cow::Owned(crate::features::connections::key_part(&name))
 }
 
+/// The table's width: its columns' sum.
+pub fn total_width() -> f32 {
+    WIDTHS.iter().map(|(_, w)| w).sum()
+}
+
 fn size(n: u64, sized: bool) -> String {
     if sized { fmt_bytes(n) } else { "—".into() }
 }
@@ -152,52 +176,45 @@ pub fn view(s: &AppState, id: crate::shell::TabId, p: &TablePage, vcx: &ViewCtx<
     let table = Table::new(state, state_mut, len, row_id)
         .name("Columns")
         .zebra(true)
-        .column(
-            TableColumn::new("name", "Name")
-                .flex(1.0)
-                .min(120.0)
-                .sortable(),
-        )
-        .column(
-            TableColumn::new("type", "Type")
-                .flex(1.0)
-                .min(150.0)
-                .sortable(),
-        )
-        .column(TableColumn::new("keys", "Keys").width(120.0))
+        .column(TableColumn::new("name", "Name").width(w("name")).sortable())
+        .column(TableColumn::new("type", "Type").width(w("type")).sortable())
+        .column(TableColumn::new("keys", "Keys").width(w("keys")))
         .column(
             TableColumn::new("compressed", "Compressed")
-                .width(100.0)
+                .width(w("compressed"))
                 .align(Align::End)
                 .sortable(),
         )
         .column(
             TableColumn::new("uncompressed", "Uncompressed")
-                .width(116.0)
+                .width(w("uncompressed"))
                 .align(Align::End)
                 .sortable(),
         )
         .column(
             TableColumn::new("ratio", "Ratio")
-                .width(64.0)
+                .width(w("ratio"))
                 .align(Align::End)
                 .sortable(),
         )
-        .column(TableColumn::new("share", "Share").width(120.0).sortable())
+        .column(
+            TableColumn::new("share", "Share")
+                .width(w("share"))
+                .sortable(),
+        )
         .column(
             TableColumn::new("marks", "Marks")
-                .width(80.0)
+                .width(w("marks"))
                 .align(Align::End)
                 .sortable(),
         )
-        .column(TableColumn::new("default", "Default").flex(0.8).min(100.0))
+        .column(TableColumn::new("default", "Default").width(w("default")))
         .column(
             TableColumn::new("codec", "Codec")
-                .flex(0.8)
-                .min(120.0)
+                .width(w("codec"))
                 .sortable(),
         )
-        .column(TableColumn::new("comment", "Comment").flex(1.0).min(120.0))
+        .column(TableColumn::new("comment", "Comment").width(w("comment")))
         .cell(move |s: &AppState, i: usize, c: &str| {
             let Some(p) = active_page(s) else {
                 return Cell::text("");
@@ -241,11 +258,11 @@ pub fn view(s: &AppState, id: crate::shell::TabId, p: &TablePage, vcx: &ViewCtx<
                             .center_y()
                             .w_full()
                             .child(
-                                el().w(60.0)
+                                el().w(44.0)
                                     .h(6.0)
                                     .radius(3.0)
                                     .fill(track)
-                                    .child(el().w(60.0 * f).h(6.0).radius(3.0).fill(bar_fill)),
+                                    .child(el().w(44.0 * f).h(6.0).radius(3.0).fill(bar_fill)),
                             )
                             .child(
                                 text(format!("{:.0}%", f * 100.0))
@@ -273,12 +290,15 @@ pub fn view(s: &AppState, id: crate::shell::TabId, p: &TablePage, vcx: &ViewCtx<
         .radius(k.radius.md)
         .fill(k.c.bg_base)
         .clip_rounded(k.radius.md)
+        // Exactly as wide as its columns (no empty trailing column); wider than the pane it
+        // scrolls sideways, and the fade says so (FU-11 item 8).
         .child(
             row()
                 .key("scroll")
                 .w_full()
                 .h_full()
                 .scroll_x()
-                .child(table.w(WIDTH).h_full()),
+                .child(table.w(total_width()).h_full()),
         )
+        .child(crate::features::results::grid::scroll_fade(k))
 }

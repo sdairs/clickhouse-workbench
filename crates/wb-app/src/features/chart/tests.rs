@@ -187,6 +187,22 @@ fn the_long_format_scene_pivots_and_none_shows_the_empty_state() {
     let rt = runtime(scenes::none);
     assert!(rt.find("chart/none").is_some());
     assert!(rt.find("chart/plot").is_none());
+    // FU-11 item 16: the Chart sub-tab stays while its pane is active, so the switcher keeps
+    // its selection.
+    let t = rt
+        .state
+        .query
+        .tabs
+        .values()
+        .next()
+        .unwrap_or_else(|| panic!("no tab"));
+    let e = t
+        .results
+        .active_entry()
+        .unwrap_or_else(|| panic!("no entry"));
+    let tabs = crate::features::results::panes::tabs(e);
+    assert!(tabs.iter().any(|t| t.0 == super::PANE.id), "{tabs:?}");
+    assert_eq!(e.pane_id(), super::PANE.id);
 }
 
 #[test]
@@ -195,5 +211,29 @@ fn the_hover_scene_opens_the_card_at_six() {
     assert_eq!(
         text_of(&rt, "chart/card/x").as_deref(),
         Some("2026-11-06 06:00:00")
+    );
+}
+
+/// FU-11 item 11: the hover scene marks the point and its card stays off the line.
+#[test]
+fn the_hover_card_marks_the_point_and_avoids_the_line() {
+    let rt = runtime(scenes::hover);
+    assert!(rt.find("chart/marker/0").is_some(), "no point marker");
+    let d = drawn(&rt);
+    let c = chart(&rt);
+    let b = c.hover.unwrap_or_else(|| panic!("no hover"));
+    let (_, my) = super::hover::markers(d, &c.hidden, b)[0];
+    let card = rt
+        .presented("chart/card")
+        .unwrap_or_else(|| panic!("no card"))
+        .0;
+    let plot = rt
+        .presented("chart/plot")
+        .unwrap_or_else(|| panic!("no plot"))
+        .0;
+    let (top, bottom) = (card[1] - plot[1], card[1] - plot[1] + card[3]);
+    assert!(
+        my < top || my > bottom,
+        "card {top}..{bottom} covers the point at {my}"
     );
 }
