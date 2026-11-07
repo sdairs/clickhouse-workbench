@@ -33,8 +33,36 @@ pub enum Check {
     #[default]
     Unchecked,
     Known(AuthState),
-    /// `cloud auth status` itself failed (no chctl, a crash): the message.
-    Failed(String),
+    /// `cloud auth status` itself failed (couldn't start chctl, a crash, unreadable output).
+    Failed(Failure),
+}
+
+/// Why `cloud auth status` itself failed, in the shared error envelope's shape: a headline
+/// and the reason under "details".
+#[derive(Clone, Debug, PartialEq)]
+pub struct Failure {
+    /// "Couldn't run clickhousectl" (it never started) or "Couldn't check Cloud credentials".
+    pub title: String,
+    /// The error itself, e.g. the spawn's OS error.
+    pub details: String,
+}
+
+/// Headline of a [`Failure`] where chctl never started (missing binary, bad cwd, permission).
+pub const COULDNT_RUN: &str = "Couldn't run clickhousectl";
+/// Headline of any other [`Failure`].
+pub const COULDNT_CHECK: &str = "Couldn't check Cloud credentials";
+
+impl Failure {
+    pub fn of(e: &wb_chctl::ChctlError) -> Failure {
+        let title = match e {
+            wb_chctl::ChctlError::Spawn(_) => COULDNT_RUN,
+            _ => COULDNT_CHECK,
+        };
+        Failure {
+            title: title.to_owned(),
+            details: e.to_string(),
+        }
+    }
 }
 
 /// Why a status check runs. Only a check after an exit 4 keeps Cloud paused when it comes back
@@ -48,6 +76,9 @@ pub enum Reason {
     AfterExit4,
     Focus,
     User,
+    /// `~/.clickhouse/tokens.json` or the Cloud cwd's `.clickhouse/credentials.json` changed
+    /// (a login or logout outside the app).
+    Credentials,
 }
 
 /// The sign-out choice (`cloud auth logout [--oauth | --api-keys]`).
@@ -110,6 +141,12 @@ pub struct CloudAuthState {
     pub(super) now: f64,
     /// Bumped when anything the views show changes.
     pub(super) generation: u64,
+    /// Where the workbench root and the OAuth token file are; `None` reads the environment
+    /// (`$WB_HOME`, `$HOME`). Tests point it at a temp dir.
+    pub dirs: Option<super::watch::Dirs>,
+    /// The credential files' modification times when the last check was issued, and when to
+    /// look again (FU-13).
+    pub(super) watch: super::watch::Watch,
 }
 
 impl CloudAuthState {
@@ -147,6 +184,19 @@ impl CloudAuthState {
         )
     }
 
+    /// Whether the last check said usable credentials are active.
+    pub fn signed_in(&self) -> bool {
+        self.state().is_some_and(usable)
+    }
+
+    /// The failed check, if the last one failed.
+    pub fn failure(&self) -> Option<&Failure> {
+        match &self.check {
+            Check::Failed(f) => Some(f),
+            _ => None,
+        }
+    }
+
     /// Whether a status check is running.
     pub fn checking(&self) -> bool {
         self.status_call.is_some()
@@ -166,6 +216,7 @@ pub fn usable(st: &AuthState) -> bool {
 pub fn chip_label(c: &Check) -> String {
     match c {
         Check::Unchecked => "checking…".to_owned(),
+        Check::Failed(f) if f.title == COULDNT_RUN => "couldn't run".to_owned(),
         Check::Failed(_) => "unknown".to_owned(),
         Check::Known(AuthState::SignedOut) | Check::Known(AuthState::LoginRequired { .. }) => {
             "signed out".to_owned()

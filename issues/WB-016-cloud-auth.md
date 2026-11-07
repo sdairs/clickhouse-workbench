@@ -47,8 +47,9 @@ chctl's. The Operator needs to know before clicking "Stop" that their session is
   ~/acme" / "OAuth, all projects" / "Env vars from ~/acme/.env"), verification, and buttons: Sign in, Use API key,
   Sign out, Refresh, plus the `cloud auth status --json` command with copy.
 - **Signed out**: this feature's own `SidebarSpec { order: 200, .. }` returns a "Cloud" section only when signed
-  out, login-required or needing sign-in (so it works before WB-017 lands): two rows, "Sign in (read-only)" and
-  "Use API key (read and write)", each with one line of explanation, or the banner row below. No modal, ever, on start.
+  out, login-required, needing sign-in or when the check itself failed (so it works before WB-017 lands): a panel
+  with the reason (`oauth_warning` when login is required), **Sign in to Cloud** and **Use API key…** (FU-13
+  replaced the two rows), or the banner row below. No modal, ever, on start.
 - **OAuth device login**: a `Dialog` "Sign in to ClickHouse Cloud" runs `cloud auth login --json` through
   `ChctlRunner::stream_lines` (it needs no TTY). chctl prints, before its JSON, the lines `  Code: <code>` and
   `  URL:  <url>` and opens the browser itself. The dialog parses those two lines (`parse_device_prompt`), shows

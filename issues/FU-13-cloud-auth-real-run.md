@@ -52,3 +52,15 @@ Separate, environmental (no code change, but the UI must handle it well): a logi
 the inventory refresh hook if it owns the cwd, `wb-chctl` only if the spawn error needs a clearer variant.
 
 ## Log
+
+## Log
+
+
+- 2026-11-07 — merged. Found by the user running the real app: every Cloud invocation was `spawn_failed` because
+  `$WB_HOME/home` didn't exist, and the UI stayed silent. Landed: `status::app_cloud_cwd` creates the Cloud cwd before
+  handing it out in a real run (old conditional creation in `follow_project` removed); spawn failures show "Couldn't
+  run clickhousectl" with details and Retry in the chip, popover and sidebar; new `section.rs` panel with Sign in to
+  Cloud / Use API key… and chctl's `oauth_warning` whenever Cloud isn't usable; re-check on focus when not signed in
+  and when `tokens.json`/`credentials.json` mtimes change, resuming Cloud on a usable answer. Five runtime tests,
+  three scenes. Manual check: chwb + main clickhousectl + fresh WB_HOME → `cloud auth status` ok, no spawn_failed.
+  Passed round 1.

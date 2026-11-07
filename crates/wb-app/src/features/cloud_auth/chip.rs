@@ -1,18 +1,15 @@
-//! The toolbar chip (`cloud_auth/chip`) and its popover (`cloud_auth/popover`), the signed-out
-//! "Cloud" sidebar section (`cloud_auth/signin`, `cloud_auth/use-key`) and the "sign in again"
-//! banner row (`cloud_auth/banner`).
+//! The toolbar chip (`cloud_auth/chip`) and its popover (`cloud_auth/popover`). The sidebar's
+//! "Cloud" section is [`super::section`].
 
 use std::time::Duration;
 
 use rune::{El, Tx, col, row, text};
-use rune_kit::{
-    Button, ButtonVariant, ControlSize, Kit, Placement, Popover, SidebarRow, SidebarSection,
-};
+use rune_kit::{Button, ButtonVariant, ControlSize, Kit, Placement, Popover};
 use wb_chctl::models::cloud_auth::{AuthScope, AuthSource, AuthState, Verification, Whoami};
 use wb_core::Confirmation;
 
 use super::key_dialog::{self, display_path};
-use super::state::{Check, Logout, Reason, chip_label};
+use super::state::{COULDNT_RUN, Check, Logout, Reason, chip_label};
 use super::{oauth, status};
 use crate::feature::ViewCtx;
 use crate::features::env_tags::confirm::{self, ConfirmRequest};
@@ -43,12 +40,12 @@ pub fn sign_in(s: &mut AppState, tx: &mut Tx) {
     tx.wake_after(Duration::ZERO);
 }
 
-fn use_key(s: &mut AppState, tx: &mut Tx) {
+pub(super) fn use_key(s: &mut AppState, tx: &mut Tx) {
     key_dialog::open(s);
     tx.wake_after(Duration::ZERO);
 }
 
-fn refresh(s: &mut AppState, tx: &mut Tx) {
+pub(super) fn refresh(s: &mut AppState, tx: &mut Tx) {
     status::request(s, Reason::User);
     tx.wake_after(Duration::ZERO);
 }
@@ -93,6 +90,7 @@ pub fn chip(s: &AppState, vcx: &mut ViewCtx<'_>) -> Option<El> {
 fn chip_status(c: &Check) -> (StatusHue, bool) {
     match c {
         Check::Unchecked => (StatusHue::Transition, true),
+        Check::Failed(f) if f.title == COULDNT_RUN => (StatusHue::Failed, false),
         Check::Failed(_) => (StatusHue::Unknown, false),
         Check::Known(AuthState::SignedOut) | Check::Known(AuthState::LoginRequired { .. }) => {
             (StatusHue::Stopped, false)
@@ -182,8 +180,27 @@ fn popover_body(s: &AppState, k: &Kit) -> El {
     let mut body = col().key("cloud_auth/popover").w(296.0).gap(12.0);
     match &ca.check {
         Check::Unchecked => body = body.child(line(k, "Checking credentials…")),
-        Check::Failed(m) => {
-            body = body.child(field(k, "Status", line(k, format!("Couldn't check: {m}"))));
+        Check::Failed(f) => {
+            body = body.child(
+                field(
+                    k,
+                    "Status",
+                    text(f.title.clone())
+                        .font(k.ty.ui)
+                        .color(c.danger.fg)
+                        .wrap(),
+                )
+                .key("cloud_auth/popover/error"),
+            );
+            body = body.child(field(
+                k,
+                "Details",
+                text(f.details.clone())
+                    .key("cloud_auth/popover/details")
+                    .font(k.ty.small)
+                    .color(c.text_muted)
+                    .wrap(),
+            ));
         }
         Check::Known(AuthState::SignedOut) => {
             body = body.child(line(k, "Not signed in to ClickHouse Cloud."));
@@ -231,9 +248,10 @@ fn popover_body(s: &AppState, k: &Kit) -> El {
             body = body.child(field(k, "Verification", line(k, verified)));
         }
     }
-    let mut actions = row().gap(6.0).wrap();
+    let mut actions = row().gap(6.0).flex_wrap();
     let signed_in = matches!(ca.state(), Some(AuthState::Active(_)));
-    let known = ca.state().is_some();
+    // A failed check can't say who is signed in: offer the sign-ins too.
+    let known = ca.state().is_some() || ca.failure().is_some();
     if known && (!signed_in || ca.write_ability() == super::WriteAbility::NeedsApiKey) {
         if !signed_in {
             actions = actions.child(
@@ -257,6 +275,8 @@ fn popover_body(s: &AppState, k: &Kit) -> El {
     actions = actions.child(
         Button::new(if ca.checking() {
             "Checking…"
+        } else if ca.failure().is_some() {
+            "Retry"
         } else {
             "Refresh"
         })
@@ -384,82 +404,4 @@ fn ask_logout(s: &mut AppState, which: Logout) {
             })
         },
     );
-}
-
-/// The "Cloud" sidebar section: only while signed out, login-required or needing sign-in.
-pub fn sections(s: &AppState, vcx: &mut ViewCtx<'_>) -> Vec<SidebarSection> {
-    let ca = &s.cloud_auth;
-    if !ca.needs_sign_in() {
-        return Vec::new();
-    }
-    let th = vcx.th;
-    let k = th.kit;
-    let section = SidebarSection::new("Cloud").key("cloud_auth/section");
-    if let Some(AuthState::NeedsSignIn { message, .. }) = ca.state() {
-        return vec![section.row(banner(k, message))];
-    }
-    let signin_note = match ca.state() {
-        Some(AuthState::LoginRequired { .. }) => "Saved sign-in expired.",
-        _ => "In the browser; view only.",
-    };
-    let signin = SidebarRow::new("Sign in (read-only)")
-        .subtitle(signin_note)
-        .on_select(sign_in)
-        .build(k);
-    let key = SidebarRow::new("Use API key (read and write)")
-        .subtitle("Start, stop and create services.")
-        .on_select(use_key)
-        .build(k);
-    vec![section.rows([
-        shell::sidebar_row(th, signin, false).key("cloud_auth/signin"),
-        shell::sidebar_row(th, key, false).key("cloud_auth/use-key"),
-    ])]
-}
-
-fn banner(k: &Kit, message: &str) -> El {
-    let c = &k.c;
-    col()
-        .key("cloud_auth/banner")
-        .role("alert")
-        .label("Cloud credentials were refused")
-        .description(message.to_owned())
-        .mx(8.0)
-        .padding(10.0)
-        .gap(8.0)
-        .radius(8.0)
-        .fill(c.danger.bg)
-        .border(1.0, c.danger.border)
-        .child(
-            text("Cloud needs you to sign in again")
-                .font(k.ty.ui_medium)
-                .color(c.danger.fg)
-                .wrap(),
-        )
-        .child(
-            text(message.to_owned())
-                .font(k.ty.small)
-                .color(c.text_muted)
-                .wrap(),
-        )
-        .child(
-            row()
-                .gap(6.0)
-                .wrap()
-                .child(
-                    Button::new("Sign in")
-                        .variant(ButtonVariant::Submit)
-                        .control_size(ControlSize::Small)
-                        .on_press_tx(sign_in)
-                        .build(k)
-                        .key("cloud_auth/banner/signin"),
-                )
-                .child(
-                    Button::new("Use API key")
-                        .variant(ButtonVariant::Neutral)
-                        .control_size(ControlSize::Small)
-                        .on_press_tx(use_key)
-                        .build(k)
-                        .key("cloud_auth/banner/use-key"),
-                ),
-        )
 }

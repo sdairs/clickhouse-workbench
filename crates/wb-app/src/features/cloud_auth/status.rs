@@ -10,7 +10,7 @@ use wb_chctl::models::cloud_auth::{AuthState, AuthStatus, parse_auth_status};
 use wb_chctl::{Chctl, ChctlError, CommandSink, FakeChctl, Invocation, Output};
 use wb_core::Wake;
 
-use super::state::{Check, Reason, usable};
+use super::state::{Check, Failure, Reason, usable};
 use crate::state::AppState;
 
 /// `cloud auth status` timeout (it checks whoami with a 5 s timeout of its own).
@@ -33,10 +33,19 @@ pub fn cloud_cwd(project: Option<&Path>, wb_root: Option<&Path>) -> Option<PathB
 
 /// [`cloud_cwd`] for the app as it is now: the active project is WB-011's
 /// (`AppState::projects.active_path()`); the root is `$WB_HOME`, else
-/// `~/.clickhouse/workbench`.
+/// `~/.clickhouse/workbench`. In a real run the workbench home is created before it is handed
+/// out (FU-13: a missing cwd made every Cloud invocation fail to spawn).
 pub fn app_cloud_cwd(s: &AppState) -> Option<PathBuf> {
-    let root = wb_core::persist::Paths::from_env().map(|p| p.root);
-    cloud_cwd(s.projects.active_path(), root.as_deref())
+    let root = super::watch::dirs(s).wb_root;
+    let project = s.projects.active_path();
+    let cwd = cloud_cwd(project, root.as_deref());
+    if project.is_none()
+        && super::watch::real_run(s)
+        && let Some(d) = &cwd
+    {
+        super::watch::ensure_dir(d);
+    }
+    cwd
 }
 
 /// How this feature runs chctl: answered at once from the fake (headless, scenes, tests), or on
@@ -141,6 +150,7 @@ pub fn issue(s: &mut AppState, now: f64) -> bool {
         return false;
     };
     let call = b.run(status_invocation(cwd.as_deref()));
+    super::watch::note_check(s);
     let st = &mut s.cloud_auth;
     st.queued = None;
     st.last_check = Some(now);
@@ -162,7 +172,10 @@ pub fn land(s: &mut AppState) -> bool {
     match result.and_then(|out| wb_chctl::decode::<AuthStatus>(&out.stdout)) {
         Ok(st) => apply(s, parse_auth_status(&st), reason),
         Err(e) => {
-            s.cloud_auth.check = Check::Failed(e.to_string());
+            if !matches!(e, wb_chctl::ChctlError::Spawn(_)) {
+                log::warn!("cloud_auth: status check failed: {e}");
+            }
+            s.cloud_auth.check = Check::Failed(Failure::of(&e));
         }
     }
     s.cloud_auth.changed();
@@ -170,17 +183,24 @@ pub fn land(s: &mut AppState) -> bool {
 }
 
 /// Applies a mapped status. After an exit 4 a usable answer keeps the "sign in again" state (the
-/// command was refused whatever whoami says); any other usable answer ends the Cloud pause.
+/// command was refused whatever whoami says); any other usable answer ends the Cloud pause, and
+/// one that follows a check that wasn't usable (signed out, a login made in a terminal, a
+/// failed check) refreshes every Cloud list now.
 pub fn apply(s: &mut AppState, st: AuthState, reason: Reason) {
     let ca = &mut s.cloud_auth;
     if reason == Reason::AfterExit4 && ca.hold && usable(&st) {
         return;
     }
     let ok = usable(&st);
+    let was_unusable = match &ca.check {
+        Check::Unchecked => false,
+        Check::Known(prev) => !usable(prev),
+        Check::Failed(_) => true,
+    };
     ca.check = Check::Known(st);
     if ok {
         ca.hold = false;
-        if s.inventory.scheduler.cloud_paused() {
+        if s.inventory.scheduler.cloud_paused() || was_unusable {
             s.inventory.scheduler.resume_cloud();
             ca.seen_paused = false;
         }

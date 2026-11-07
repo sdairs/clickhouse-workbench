@@ -2,12 +2,14 @@
 //! (`signed-out`, `oauth`, `api-key`, `env`, `rejected`, `login-required`, `offline`), the check
 //! in flight (`checking`), the popover, the OAuth dialog showing its code, and the API-key dialog
 //! empty and after the API rejected the key. The status check lands in the first frame's `poll`.
+//! FU-13: the check couldn't run (`spawn-failed`, and its popover) and the first org list failed
+//! (`orgs-failed`).
 
 use std::sync::mpsc;
 
 use rune::TextEdit;
 
-use super::state::Reason;
+use super::state::{COULDNT_RUN, Check, Failure, Reason};
 use super::status::{self, Call};
 use super::{key_dialog, oauth};
 use crate::state::AppState;
@@ -100,4 +102,31 @@ pub fn key_dialog_error(s: &mut AppState) {
     for t in [0.0, 0.2, 0.4] {
         key_dialog::poll(s, t);
     }
+}
+
+/// The spawn's error as chctl's runner reports it (no path: the fixture shape only).
+pub const SPAWN_ERROR: &str =
+    "could not start clickhousectl: No such file or directory (os error 2)";
+
+/// `cloud auth status` couldn't start: "Couldn't run clickhousectl", the reason and Retry in
+/// the sidebar's Cloud section.
+pub fn spawn_failed(s: &mut AppState) {
+    // A scenario whose Cloud lists don't exit 4 (an exit 4 would re-check and replace the
+    // failure); the scene's check is replaced with the spawn failure.
+    checked(s, "cloud-auth-orgs-failed");
+    s.cloud_auth.check = Check::Failed(Failure {
+        title: COULDNT_RUN.to_owned(),
+        details: SPAWN_ERROR.to_owned(),
+    });
+}
+
+/// [`spawn_failed`] with the chip's popover open.
+pub fn spawn_failed_popover(s: &mut AppState) {
+    spawn_failed(s);
+    s.cloud_auth.popover_open = true;
+}
+
+/// Signed in, but the first `cloud org list` failed: "Couldn't load organizations" with Retry.
+pub fn orgs_failed(s: &mut AppState) {
+    checked(s, "cloud-auth-orgs-failed");
 }
