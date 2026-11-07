@@ -1,0 +1,1004 @@
+{
+  "note": "WB-040 drift pair, RIGHT: captured from clickhouse local 26.9 (rows of WB-039's queries; Distributed over a localhost 'default' cluster). The schema the left should match: new sessions tables and wrappers, a dictionary, an MV, two refreshable MVs with DEPENDS ON, a view, column changes on orders and a new ORDER BY on events.",
+  "database": [
+    {
+      "name": "shop",
+      "engine": "Atomic"
+    }
+  ],
+  "tables": [
+    {
+      "database": "shop",
+      "name": "countries",
+      "engine": "MergeTree",
+      "ddl": "CREATE TABLE shop.countries\n(\n    `code` String,\n    `name` String\n)\nENGINE = MergeTree\nORDER BY code\nSETTINGS index_granularity = 8192",
+      "create_table_query": "CREATE TABLE shop.countries (`code` String, `name` String) ENGINE = MergeTree ORDER BY code SETTINGS index_granularity = 8192",
+      "total_rows": 0,
+      "total_bytes": 0,
+      "modified": "2026-11-07 10:00:00"
+    },
+    {
+      "database": "shop",
+      "name": "dict_country",
+      "engine": "Dictionary",
+      "ddl": "CREATE DICTIONARY shop.dict_country\n(\n    `code` String,\n    `name` String\n)\nPRIMARY KEY code\nSOURCE(CLICKHOUSE(TABLE 'countries' DB 'shop'))\nLIFETIME(MIN 0 MAX 300)\nLAYOUT(COMPLEX_KEY_HASHED())",
+      "create_table_query": "CREATE DICTIONARY shop.dict_country (`code` String, `name` String) PRIMARY KEY code SOURCE(CLICKHOUSE(TABLE 'countries' DB 'shop')) LIFETIME(MIN 0 MAX 300) LAYOUT(COMPLEX_KEY_HASHED())",
+      "total_rows": null,
+      "total_bytes": null,
+      "modified": "2026-11-07 10:00:00"
+    },
+    {
+      "database": "shop",
+      "name": "events",
+      "engine": "MergeTree",
+      "ddl": "CREATE TABLE shop.events\n(\n    `ts` DateTime,\n    `user_id` UInt64,\n    `kind` String\n)\nENGINE = MergeTree\nORDER BY (user_id, ts)\nSETTINGS index_granularity = 8192",
+      "create_table_query": "CREATE TABLE shop.events (`ts` DateTime, `user_id` UInt64, `kind` String) ENGINE = MergeTree ORDER BY (user_id, ts) SETTINGS index_granularity = 8192",
+      "total_rows": 0,
+      "total_bytes": 0,
+      "modified": "2026-11-07 10:00:00"
+    },
+    {
+      "database": "shop",
+      "name": "events_in",
+      "engine": "Null",
+      "ddl": "CREATE TABLE shop.events_in\n(\n    `ts` DateTime,\n    `user_id` UInt64,\n    `kind` String\n)\nENGINE = `Null`",
+      "create_table_query": "CREATE TABLE shop.events_in (`ts` DateTime, `user_id` UInt64, `kind` String) ENGINE = `Null`",
+      "total_rows": 0,
+      "total_bytes": 0,
+      "modified": "2026-11-07 10:00:00"
+    },
+    {
+      "database": "shop",
+      "name": "geo",
+      "engine": "MergeTree",
+      "ddl": "CREATE TABLE shop.geo\n(\n    `country` String,\n    `region` String\n)\nENGINE = MergeTree\nORDER BY country\nSETTINGS index_granularity = 8192",
+      "create_table_query": "CREATE TABLE shop.geo (`country` String, `region` String) ENGINE = MergeTree ORDER BY country SETTINGS index_granularity = 8192",
+      "total_rows": 0,
+      "total_bytes": 0,
+      "modified": "2026-11-07 10:00:00"
+    },
+    {
+      "database": "shop",
+      "name": "mv_land",
+      "engine": "MaterializedView",
+      "ddl": "CREATE MATERIALIZED VIEW shop.mv_land TO shop.events\n(\n    `ts` DateTime,\n    `user_id` UInt64,\n    `kind` String\n)\nAS SELECT\n    ts,\n    user_id,\n    kind\nFROM shop.events_in\nWHERE kind != ''",
+      "create_table_query": "CREATE MATERIALIZED VIEW shop.mv_land TO shop.events (`ts` DateTime, `user_id` UInt64, `kind` String) AS SELECT ts, user_id, kind FROM shop.events_in WHERE kind != ''",
+      "total_rows": null,
+      "total_bytes": null,
+      "modified": "2026-11-07 10:00:00"
+    },
+    {
+      "database": "shop",
+      "name": "mv_orders_daily",
+      "engine": "MaterializedView",
+      "ddl": "CREATE MATERIALIZED VIEW shop.mv_orders_daily TO shop.orders_daily\n(\n    `day` Date,\n    `country` LowCardinality(String),\n    `country_name` String,\n    `orders` UInt64\n)\nAS SELECT\n    toDate(ts) AS day,\n    country,\n    dictGet('shop.dict_country', 'name', tuple(country)) AS country_name,\n    count() AS orders\nFROM shop.orders\nGROUP BY\n    day,\n    country,\n    country_name",
+      "create_table_query": "CREATE MATERIALIZED VIEW shop.mv_orders_daily TO shop.orders_daily (`day` Date, `country` LowCardinality(String), `country_name` String, `orders` UInt64) AS SELECT toDate(ts) AS day, country, dictGet('shop.dict_country', 'name', tuple(country)) AS country_name, count() AS orders FROM shop.orders GROUP BY day, country, country_name",
+      "total_rows": null,
+      "total_bytes": null,
+      "modified": "2026-11-07 10:00:00"
+    },
+    {
+      "database": "shop",
+      "name": "orders",
+      "engine": "MergeTree",
+      "ddl": "CREATE TABLE shop.orders\n(\n    `id` UInt64,\n    `ts` DateTime,\n    `user_id` UInt32,\n    `status` Enum8('new' = 1, 'paid' = 2, 'shipped' = 3),\n    `amount` Decimal(18, 2),\n    `country` LowCardinality(String),\n    `note` String DEFAULT '' COMMENT 'free text' CODEC(ZSTD(1)),\n    `region` String COMMENT 'billing region'\n)\nENGINE = MergeTree\nORDER BY (id, ts)\nTTL ts + toIntervalDay(90)\nSETTINGS merge_with_ttl_timeout = 3600, index_granularity = 8192",
+      "create_table_query": "CREATE TABLE shop.orders (`id` UInt64, `ts` DateTime, `user_id` UInt32, `status` Enum8('new' = 1, 'paid' = 2, 'shipped' = 3), `amount` Decimal(18, 2), `country` LowCardinality(String), `note` String DEFAULT '' COMMENT 'free text' CODEC(ZSTD(1)), `region` String COMMENT 'billing region') ENGINE = MergeTree ORDER BY (id, ts) TTL ts + toIntervalDay(90) SETTINGS merge_with_ttl_timeout = 3600, index_granularity = 8192",
+      "total_rows": 0,
+      "total_bytes": 0,
+      "modified": "2026-11-07 10:00:00"
+    },
+    {
+      "database": "shop",
+      "name": "orders_daily",
+      "engine": "SummingMergeTree",
+      "ddl": "CREATE TABLE shop.orders_daily\n(\n    `day` Date,\n    `country` String,\n    `country_name` String,\n    `orders` UInt64\n)\nENGINE = SummingMergeTree\nORDER BY (day, country, country_name)\nSETTINGS index_granularity = 8192",
+      "create_table_query": "CREATE TABLE shop.orders_daily (`day` Date, `country` String, `country_name` String, `orders` UInt64) ENGINE = SummingMergeTree ORDER BY (day, country, country_name) SETTINGS index_granularity = 8192",
+      "total_rows": 0,
+      "total_bytes": 0,
+      "modified": "2026-11-07 10:00:00"
+    },
+    {
+      "database": "shop",
+      "name": "rmv_a_rollup",
+      "engine": "MaterializedView",
+      "ddl": "CREATE MATERIALIZED VIEW shop.rmv_a_rollup\nREFRESH EVERY 1 HOUR DEPENDS ON shop.rmv_top TO shop.top_rollup\n(\n    `users` UInt64,\n    `revenue` Decimal(38, 2)\n)\nDEFINER = default SQL SECURITY DEFINER\nAS SELECT\n    count() AS users,\n    sum(revenue) AS revenue\nFROM shop.top_users",
+      "create_table_query": "CREATE MATERIALIZED VIEW shop.rmv_a_rollup REFRESH EVERY 1 HOUR DEPENDS ON shop.rmv_top TO shop.top_rollup (`users` UInt64, `revenue` Decimal(38, 2)) DEFINER = default SQL SECURITY DEFINER AS SELECT count() AS users, sum(revenue) AS revenue FROM shop.top_users",
+      "total_rows": null,
+      "total_bytes": null,
+      "modified": "2026-11-07 10:00:00"
+    },
+    {
+      "database": "shop",
+      "name": "rmv_top",
+      "engine": "MaterializedView",
+      "ddl": "CREATE MATERIALIZED VIEW shop.rmv_top\nREFRESH EVERY 1 HOUR TO shop.top_users\n(\n    `user_id` UInt32,\n    `revenue` Decimal(38, 2)\n)\nDEFINER = default SQL SECURITY DEFINER\nAS SELECT\n    user_id,\n    sum(amount) AS revenue\nFROM shop.orders\nGROUP BY user_id\nORDER BY revenue DESC\nLIMIT 100",
+      "create_table_query": "CREATE MATERIALIZED VIEW shop.rmv_top REFRESH EVERY 1 HOUR TO shop.top_users (`user_id` UInt32, `revenue` Decimal(38, 2)) DEFINER = default SQL SECURITY DEFINER AS SELECT user_id, sum(amount) AS revenue FROM shop.orders GROUP BY user_id ORDER BY revenue DESC LIMIT 100",
+      "total_rows": null,
+      "total_bytes": null,
+      "modified": "2026-11-07 10:00:00"
+    },
+    {
+      "database": "shop",
+      "name": "sessions",
+      "engine": "MergeTree",
+      "ddl": "CREATE TABLE shop.sessions\n(\n    `id` UUID,\n    `user_id` UInt64,\n    `started` DateTime\n)\nENGINE = MergeTree\nORDER BY (user_id, started)\nSETTINGS index_granularity = 8192",
+      "create_table_query": "CREATE TABLE shop.sessions (`id` UUID, `user_id` UInt64, `started` DateTime) ENGINE = MergeTree ORDER BY (user_id, started) SETTINGS index_granularity = 8192",
+      "total_rows": 0,
+      "total_bytes": 0,
+      "modified": "2026-11-07 10:00:00"
+    },
+    {
+      "database": "shop",
+      "name": "sessions_all",
+      "engine": "Merge",
+      "ddl": "CREATE TABLE shop.sessions_all\n(\n    `id` UUID,\n    `user_id` UInt64,\n    `started` DateTime\n)\nENGINE = Merge('shop', '^sessions_(buf|dist)$')",
+      "create_table_query": "CREATE TABLE shop.sessions_all (`id` UUID, `user_id` UInt64, `started` DateTime) ENGINE = Merge('shop', '^sessions_(buf|dist)$')",
+      "total_rows": null,
+      "total_bytes": 0,
+      "modified": "2026-11-07 10:00:00"
+    },
+    {
+      "database": "shop",
+      "name": "sessions_buf",
+      "engine": "Buffer",
+      "ddl": "CREATE TABLE shop.sessions_buf\n(\n    `id` UUID,\n    `user_id` UInt64,\n    `started` DateTime\n)\nENGINE = Buffer('shop', 'sessions', 1, 10, 100, 10000, 1000000, 10000000, 100000000)",
+      "create_table_query": "CREATE TABLE shop.sessions_buf (`id` UUID, `user_id` UInt64, `started` DateTime) ENGINE = Buffer('shop', 'sessions', 1, 10, 100, 10000, 1000000, 10000000, 100000000)",
+      "total_rows": 0,
+      "total_bytes": 0,
+      "modified": "2026-11-07 10:00:00"
+    },
+    {
+      "database": "shop",
+      "name": "sessions_dist",
+      "engine": "Distributed",
+      "ddl": "CREATE TABLE shop.sessions_dist\n(\n    `id` UUID,\n    `user_id` UInt64,\n    `started` DateTime\n)\nENGINE = Distributed('default', 'shop', 'sessions', rand())",
+      "create_table_query": "CREATE TABLE shop.sessions_dist (`id` UUID, `user_id` UInt64, `started` DateTime) ENGINE = Distributed('default', 'shop', 'sessions', rand())",
+      "total_rows": null,
+      "total_bytes": 0,
+      "modified": "2026-11-07 10:00:00"
+    },
+    {
+      "database": "shop",
+      "name": "top_rollup",
+      "engine": "MergeTree",
+      "ddl": "CREATE TABLE shop.top_rollup\n(\n    `users` UInt64,\n    `revenue` Decimal(38, 2)\n)\nENGINE = MergeTree\nORDER BY tuple()\nSETTINGS index_granularity = 8192",
+      "create_table_query": "CREATE TABLE shop.top_rollup (`users` UInt64, `revenue` Decimal(38, 2)) ENGINE = MergeTree ORDER BY tuple() SETTINGS index_granularity = 8192",
+      "total_rows": 0,
+      "total_bytes": 0,
+      "modified": "2026-11-07 10:00:00"
+    },
+    {
+      "database": "shop",
+      "name": "top_users",
+      "engine": "MergeTree",
+      "ddl": "CREATE TABLE shop.top_users\n(\n    `user_id` UInt64,\n    `revenue` Decimal(38, 2)\n)\nENGINE = MergeTree\nORDER BY user_id\nSETTINGS index_granularity = 8192",
+      "create_table_query": "CREATE TABLE shop.top_users (`user_id` UInt64, `revenue` Decimal(38, 2)) ENGINE = MergeTree ORDER BY user_id SETTINGS index_granularity = 8192",
+      "total_rows": 0,
+      "total_bytes": 0,
+      "modified": "2026-11-07 10:00:00"
+    },
+    {
+      "database": "shop",
+      "name": "v_paid",
+      "engine": "View",
+      "ddl": "CREATE VIEW shop.v_paid\n(\n    `id` UInt64,\n    `user_id` UInt32,\n    `amount` Decimal(18, 2)\n)\nAS SELECT\n    id,\n    user_id,\n    amount\nFROM shop.orders\nWHERE status = 'paid'",
+      "create_table_query": "CREATE VIEW shop.v_paid (`id` UInt64, `user_id` UInt32, `amount` Decimal(18, 2)) AS SELECT id, user_id, amount FROM shop.orders WHERE status = 'paid'",
+      "total_rows": null,
+      "total_bytes": null,
+      "modified": "2026-11-07 10:00:00"
+    }
+  ],
+  "columns": [
+    {
+      "table": ".tmp.inner_id.7e7960ca-58bd-405d-bf24-bd0c394dab82",
+      "name": "users",
+      "type": "UInt64",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": ".tmp.inner_id.7e7960ca-58bd-405d-bf24-bd0c394dab82",
+      "name": "revenue",
+      "type": "Decimal(38, 2)",
+      "position": 2,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "countries",
+      "name": "code",
+      "type": "String",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 1,
+      "is_in_primary_key": 1
+    },
+    {
+      "table": "countries",
+      "name": "name",
+      "type": "String",
+      "position": 2,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "dict_country",
+      "name": "code",
+      "type": "String",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "dict_country",
+      "name": "name",
+      "type": "String",
+      "position": 2,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "events",
+      "name": "ts",
+      "type": "DateTime",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 1,
+      "is_in_primary_key": 1
+    },
+    {
+      "table": "events",
+      "name": "user_id",
+      "type": "UInt64",
+      "position": 2,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 1,
+      "is_in_primary_key": 1
+    },
+    {
+      "table": "events",
+      "name": "kind",
+      "type": "String",
+      "position": 3,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "events_in",
+      "name": "ts",
+      "type": "DateTime",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "events_in",
+      "name": "user_id",
+      "type": "UInt64",
+      "position": 2,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "events_in",
+      "name": "kind",
+      "type": "String",
+      "position": 3,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "geo",
+      "name": "country",
+      "type": "String",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 1,
+      "is_in_primary_key": 1
+    },
+    {
+      "table": "geo",
+      "name": "region",
+      "type": "String",
+      "position": 2,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "mv_land",
+      "name": "ts",
+      "type": "DateTime",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "mv_land",
+      "name": "user_id",
+      "type": "UInt64",
+      "position": 2,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "mv_land",
+      "name": "kind",
+      "type": "String",
+      "position": 3,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "mv_orders_daily",
+      "name": "day",
+      "type": "Date",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "mv_orders_daily",
+      "name": "country",
+      "type": "LowCardinality(String)",
+      "position": 2,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "mv_orders_daily",
+      "name": "country_name",
+      "type": "String",
+      "position": 3,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "mv_orders_daily",
+      "name": "orders",
+      "type": "UInt64",
+      "position": 4,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "orders",
+      "name": "id",
+      "type": "UInt64",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 1,
+      "is_in_primary_key": 1
+    },
+    {
+      "table": "orders",
+      "name": "ts",
+      "type": "DateTime",
+      "position": 2,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 1,
+      "is_in_primary_key": 1
+    },
+    {
+      "table": "orders",
+      "name": "user_id",
+      "type": "UInt32",
+      "position": 3,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "orders",
+      "name": "status",
+      "type": "Enum8('new' = 1, 'paid' = 2, 'shipped' = 3)",
+      "position": 4,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "orders",
+      "name": "amount",
+      "type": "Decimal(18, 2)",
+      "position": 5,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "orders",
+      "name": "country",
+      "type": "LowCardinality(String)",
+      "position": 6,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "orders",
+      "name": "note",
+      "type": "String",
+      "position": 7,
+      "default_kind": "DEFAULT",
+      "default_expression": "''",
+      "compression_codec": "CODEC(ZSTD(1))",
+      "comment": "free text",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "orders",
+      "name": "region",
+      "type": "String",
+      "position": 8,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "billing region",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "orders_daily",
+      "name": "day",
+      "type": "Date",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 1,
+      "is_in_primary_key": 1
+    },
+    {
+      "table": "orders_daily",
+      "name": "country",
+      "type": "String",
+      "position": 2,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 1,
+      "is_in_primary_key": 1
+    },
+    {
+      "table": "orders_daily",
+      "name": "country_name",
+      "type": "String",
+      "position": 3,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 1,
+      "is_in_primary_key": 1
+    },
+    {
+      "table": "orders_daily",
+      "name": "orders",
+      "type": "UInt64",
+      "position": 4,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "rmv_a_rollup",
+      "name": "users",
+      "type": "UInt64",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "rmv_a_rollup",
+      "name": "revenue",
+      "type": "Decimal(38, 2)",
+      "position": 2,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "rmv_top",
+      "name": "user_id",
+      "type": "UInt32",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "rmv_top",
+      "name": "revenue",
+      "type": "Decimal(38, 2)",
+      "position": 2,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "sessions",
+      "name": "id",
+      "type": "UUID",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "sessions",
+      "name": "user_id",
+      "type": "UInt64",
+      "position": 2,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 1,
+      "is_in_primary_key": 1
+    },
+    {
+      "table": "sessions",
+      "name": "started",
+      "type": "DateTime",
+      "position": 3,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 1,
+      "is_in_primary_key": 1
+    },
+    {
+      "table": "sessions_all",
+      "name": "id",
+      "type": "UUID",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "sessions_all",
+      "name": "user_id",
+      "type": "UInt64",
+      "position": 2,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "sessions_all",
+      "name": "started",
+      "type": "DateTime",
+      "position": 3,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "sessions_buf",
+      "name": "id",
+      "type": "UUID",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "sessions_buf",
+      "name": "user_id",
+      "type": "UInt64",
+      "position": 2,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "sessions_buf",
+      "name": "started",
+      "type": "DateTime",
+      "position": 3,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "sessions_dist",
+      "name": "id",
+      "type": "UUID",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "sessions_dist",
+      "name": "user_id",
+      "type": "UInt64",
+      "position": 2,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "sessions_dist",
+      "name": "started",
+      "type": "DateTime",
+      "position": 3,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "top_rollup",
+      "name": "users",
+      "type": "UInt64",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "top_rollup",
+      "name": "revenue",
+      "type": "Decimal(38, 2)",
+      "position": 2,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "top_users",
+      "name": "user_id",
+      "type": "UInt64",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 1,
+      "is_in_primary_key": 1
+    },
+    {
+      "table": "top_users",
+      "name": "revenue",
+      "type": "Decimal(38, 2)",
+      "position": 2,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "v_paid",
+      "name": "id",
+      "type": "UInt64",
+      "position": 1,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "v_paid",
+      "name": "user_id",
+      "type": "UInt32",
+      "position": 2,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    },
+    {
+      "table": "v_paid",
+      "name": "amount",
+      "type": "Decimal(18, 2)",
+      "position": 3,
+      "default_kind": "",
+      "default_expression": "",
+      "compression_codec": "",
+      "comment": "",
+      "is_in_partition_key": 0,
+      "is_in_sorting_key": 0,
+      "is_in_primary_key": 0
+    }
+  ],
+  "merge_tree_settings": [
+    {
+      "name": "index_granularity",
+      "value": "8192"
+    },
+    {
+      "name": "index_granularity_bytes",
+      "value": "10485760"
+    },
+    {
+      "name": "min_bytes_for_wide_part",
+      "value": "10485760"
+    },
+    {
+      "name": "min_rows_for_wide_part",
+      "value": "0"
+    },
+    {
+      "name": "storage_policy",
+      "value": "default"
+    },
+    {
+      "name": "ttl_only_drop_parts",
+      "value": "0"
+    },
+    {
+      "name": "merge_with_ttl_timeout",
+      "value": "14400"
+    }
+  ],
+  "version": [
+    {
+      "version": "26.9.1.1312",
+      "uptime": 3600,
+      "timezone": "UTC"
+    }
+  ],
+  "build_options": [
+    {
+      "name": "VERSION_DESCRIBE",
+      "value": "v26.9.1.1312-testing"
+    },
+    {
+      "name": "SYSTEM",
+      "value": "Darwin"
+    },
+    {
+      "name": "VERSION_GITHASH",
+      "value": "13d97bd69753d7333edf99559c6facbc220a326c"
+    },
+    {
+      "name": "BUILD_TYPE",
+      "value": "RelWithDebInfo"
+    }
+  ],
+  "settings": [
+    {
+      "name": "max_threads",
+      "value": "8"
+    },
+    {
+      "name": "readonly",
+      "value": "2"
+    }
+  ],
+  "server_settings": [
+    {
+      "name": "logger.level",
+      "value": "trace"
+    },
+    {
+      "name": "max_concurrent_queries",
+      "value": "100"
+    },
+    {
+      "name": "mlock_executable",
+      "value": "1"
+    },
+    {
+      "name": "path",
+      "value": "./"
+    }
+  ]
+}

@@ -336,7 +336,7 @@ impl Default for State {
             notes: BTreeMap::new(),
             raw: false,
             diff_w: None,
-            on_generate: None,
+            on_generate: Some(crate::features::migration::open_preview),
             exec: None,
             tx,
             rx,

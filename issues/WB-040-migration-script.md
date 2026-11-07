@@ -90,7 +90,7 @@ the save dialog writes nothing and opens nothing. Copy puts the script on the cl
 ## Data and commands
 
 No SQL is executed and no chctl command is run by this feature. Inputs are WB-039's `Comparison` (normalized DDL,
-`SideInventory.columns`). Public surface (`features/migration/generate.rs`, pure):
+`SideInventory.columns`). Public surface (`features/migration/generate.rs`, types in `types.rs`, pure):
 
 ```rust
 pub struct MigrationOptions { pub if_not_exists: bool /* true */, pub left_label: String, pub right_label: String,
@@ -100,7 +100,7 @@ pub enum Disposition { Run, Unsafe(String), Drop, Manual, Review }
 pub struct Planned { pub section: Section, pub object: String, pub disposition: Disposition, pub sql: String }
 pub struct Migration { pub header: String, pub planned: Vec<Planned>, pub ignored_expected: usize }
 impl Migration { pub fn to_sql(&self) -> String; pub fn counts(&self) -> BTreeMap<Section, usize>; }
-pub fn generate(c: &Comparison, opts: &MigrationOptions, now: DateTime<Utc>) -> Migration;
+pub fn generate(c: &Comparison, opts: &MigrationOptions, now: SystemTime) -> Migration; // no chrono in the workspace
 pub fn is_safe_type_change(from: &str, to: &str) -> bool;
 ```
 
@@ -124,7 +124,8 @@ Preview dialog: `Dialog`, `Badge` per section count, mono preview (`rune_kit::sy
       all fixtures plus a proptest over random comparisons.
 - [ ] `is_safe_type_change` matches a table of 40 pairs (safe list above and its negatives); unit test.
 - [ ] Generating, saving (`FileDialogs::scripted` save path) and opening produces a query tab whose target is the LEFT
-      `TargetId` and whose text equals the file; `FakeClickHouse` (WB-024) records zero requests;
+      `TargetId` and whose text equals the file; `FakeClickHouse` (WB-024) records zero requests while generating,
+      previewing and saving, and after the tab opens only that tab's own tagged read-only schema-pane reads (WB-029);
       `rune::Runtime` test.
 - [ ] Cancelling the save dialog writes no file and opens no tab; `rune::Runtime` test.
 - [ ] A prod LEFT opens the tab locked read-only; `--tree` assertion on `migration-query-tab-prod`.

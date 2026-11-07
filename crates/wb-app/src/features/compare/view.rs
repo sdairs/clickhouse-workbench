@@ -283,9 +283,9 @@ fn header(s: &AppState, vcx: &mut ViewCtx<'_>) -> El {
                 .build(k)
                 .key("compare/generate")
                 .help(if drift {
-                    "A script that changes the left to match the right (never run by itself)"
+                    crate::features::migration::generate_help(s)
                 } else {
-                    "Nothing differs (or a side hasn't loaded)"
+                    "Nothing differs (or a side hasn't loaded)".to_owned()
                 }),
         )
 }
