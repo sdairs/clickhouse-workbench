@@ -369,6 +369,10 @@ fn oauth_disables_saved_query_writes() {
         Some(super::saved::READ_ONLY)
     );
     assert!(rt.find("history/saved/readonly").is_some());
+    assert!(
+        rt.find("history/saved/use-key").is_some(),
+        "read-only offers the way to write"
+    );
     click(&mut rt, "history/saved/save");
     assert!(rt.state.history.saved.dialog.is_none(), "disabled");
     let writes = rt

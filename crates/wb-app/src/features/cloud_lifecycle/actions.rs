@@ -246,35 +246,37 @@ pub static ORDER: [(&Action, Lifecycle); 7] = [
 
 // ── inspector ────────────────────────────────────────────────────────────────
 
-/// WB-017's inspector for a selected service, plus this feature's actions and job.
+/// WB-017's inspector grid for a selected service, then this feature's job, then one wrapping
+/// row of actions — Open, the ones that apply to its state, destructive last — and, when the
+/// session is read-only, why (once) with "Use API key…".
 pub fn inspect(s: &AppState, sel: &Selection, vcx: &mut ViewCtx<'_>) -> Option<Inspector> {
     let Selection::Item { feature, id } = sel else {
         return None;
     };
-    if *feature != cloud_services::FEATURE_ID {
-        return None;
+    if *feature != cloud_services::FEATURE_ID || id.starts_with("stale:") {
+        return cloud_services::inspector::inspect(s, sel, vcx);
     }
     let tid = wb_core::TargetId::from_key(id)?;
+    let wb_core::TargetId::CloudService { org, .. } = &tid else {
+        return None;
+    };
     let t = s.inventory.store.get(&tid)?.clone();
-    let mut ins = cloud_services::inspector::inspect(s, sel, vcx)?;
     let k = vcx.th.kit;
-    let mut extra = col().key("cloud_lifecycle/inspector").w_full().gap(8.0);
+    let mut extra = col().key("cloud_lifecycle/inspector").w_full().gap(12.0);
     if let Some(job) = job_panel(s, &t, vcx) {
         extra = extra.child(job);
     }
-    // Three to a row: the inspector is narrow and rows don't wrap.
-    let mut built: Vec<El> = Vec::new();
-    for (a, op) in ORDER {
-        // WB-017's row already shows the enabled header actions.
-        let shown_there = cloud_services::page::HEADER_ACTIONS.contains(&a.id);
+    let read_only = matches!(
+        s.cloud_auth.write_ability(),
+        WriteAbility::NeedsApiKey | WriteAbility::SignedOut
+    );
+    let mut built: Vec<El> = vec![cloud_services::inspector::open_button(vcx, &tid)];
+    let applicable = ORDER
+        .iter()
+        .filter(|(_, op)| op.applies(state_of(&t)) || state_of(&t).is_empty());
+    let (plain, destructive): (Vec<_>, Vec<_>) = applicable.partition(|(a, _)| !a.destructive);
+    for (a, op) in plain.into_iter().chain(destructive) {
         let enabled = (a.enabled)(s);
-        if shown_there && enabled.is_ok() {
-            continue;
-        }
-        let applicable = op.applies(state_of(&t)) || enabled == Err(NEEDS_KEY);
-        if !applicable {
-            continue;
-        }
         let run = a.run;
         let mut b = Button::new(a.title)
             .variant(if a.destructive {
@@ -293,40 +295,49 @@ pub fn inspect(s: &AppState, sel: &Selection, vcx: &mut ViewCtx<'_>) -> Option<I
                 .key(format!("cloud_lifecycle/inspector/{}", op.verb())),
         );
     }
-    if !built.is_empty() {
-        let mut buttons = col().key("cloud_lifecycle/inspector/actions").gap(6.0);
-        let mut it = built.into_iter().peekable();
-        while it.peek().is_some() {
-            buttons = buttons.child(row().gap(6.0).children(it.by_ref().take(3)));
-        }
-        extra = extra.child(buttons);
+    extra = extra.child(cloud_services::inspector::action_row(
+        "cloud_lifecycle/inspector/actions",
+        built,
+    ));
+    if read_only {
+        extra = extra.child(use_key_note(vcx, "cloud_lifecycle/inspector/use-key"));
     }
-    if matches!(
-        s.cloud_auth.write_ability(),
-        WriteAbility::NeedsApiKey | WriteAbility::SignedOut
-    ) {
-        let use_key = crate::features::cloud_auth::USE_API_KEY.run;
-        extra = extra.child(
-            col()
-                .gap(6.0)
-                .child(
-                    text(NEEDS_KEY)
-                        .font(k.ty.small)
-                        .color(k.c.text_muted)
-                        .wrap(),
-                )
-                .child(
-                    Button::new("Use API key…")
-                        .variant(ButtonVariant::Outline)
-                        .control_size(ControlSize::Small)
-                        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| use_key(s, tx))
-                        .build(k)
-                        .key("cloud_lifecycle/inspector/use-key"),
-                ),
-        );
-    }
-    ins.body = col().w_full().gap(12.0).child(ins.body).child(extra);
-    Some(ins)
+    Some(Inspector {
+        title: t.display_name.clone(),
+        body: col()
+            .w_full()
+            .gap(12.0)
+            .child(cloud_services::inspector::grid(&t, vcx))
+            .child(extra),
+        commands: vec![cloud_services::inspector::list_command(org)],
+    })
+}
+
+/// "Needs an API key — OAuth is read-only" and "Use API key…": what a read-only session says,
+/// once, under the actions it disables (Cloud services, Cloud Postgres, saved queries).
+pub fn use_key_note(vcx: &ViewCtx<'_>, key: &str) -> El {
+    let k = vcx.th.kit;
+    let use_key = crate::features::cloud_auth::USE_API_KEY.run;
+    row()
+        .w_full()
+        .gap(8.0)
+        .center_y()
+        .flex_wrap()
+        .child(
+            text(NEEDS_KEY)
+                .font(k.ty.small)
+                .color(k.c.text_muted)
+                .wrap()
+                .shrink(),
+        )
+        .child(
+            Button::new("Use API key…")
+                .variant(ButtonVariant::Outline)
+                .control_size(ControlSize::Small)
+                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| use_key(s, tx))
+                .build(k)
+                .key(key.to_owned()),
+        )
 }
 
 /// The service's job: "in progress" with the amber glyph and Stop watching while it runs;
@@ -472,7 +483,36 @@ pub fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-/// The open menu: Open, then every lifecycle action (disabled ones with their reason).
+/// What the context menu lists for `target`: Open, then the lifecycle actions that apply to its
+/// state (a running service offers no Start or Wake), each with whether it can run now. A
+/// read-only session says why once, as `header`, instead of on every item.
+pub struct MenuModel {
+    pub header: Option<&'static str>,
+    pub items: Vec<(&'static Action, Result<(), &'static str>)>,
+}
+
+pub fn menu_items(s: &AppState, target: &wb_core::TargetId) -> MenuModel {
+    let state = s.inventory.store.get(target).map(state_of).unwrap_or("");
+    let open: &'static Action = &cloud_services::OPEN_SERVICE;
+    let mut items = vec![(open, (open.enabled)(s))];
+    for (a, op) in ORDER.iter() {
+        // An unknown state (not refreshed yet) hides nothing.
+        if !state.is_empty() && !op.applies(state) {
+            continue;
+        }
+        items.push((*a, (a.enabled)(s)));
+    }
+    let read_only = matches!(
+        s.cloud_auth.write_ability(),
+        WriteAbility::NeedsApiKey | WriteAbility::SignedOut
+    );
+    MenuModel {
+        header: read_only.then_some(NEEDS_KEY),
+        items,
+    }
+}
+
+/// The open menu: Open, then the lifecycle actions that apply ([`menu_items`]).
 pub fn menu_overlay(s: &AppState, cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) {
     let Some(m) = &s.cloud_lifecycle.menu else {
         return;
@@ -497,11 +537,13 @@ pub fn menu_overlay(s: &AppState, cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) 
         Some(point),
     )
     .on_close(close_menu);
-    let open = &cloud_services::OPEN_SERVICE;
-    let all = std::iter::once(open).chain(ORDER.iter().map(|(a, _)| *a));
-    for a in all {
+    let model = menu_items(s, &m.target);
+    if let Some(h) = model.header {
+        menu = menu.group_label(h);
+    }
+    for (a, enabled) in model.items {
         let mut item = MenuItem::new(a.title);
-        match (a.enabled)(s) {
+        match enabled {
             Ok(()) => {
                 let run = a.run;
                 item = item.on_select_tx(move |s: &mut AppState, tx: &mut Tx| {
@@ -511,6 +553,8 @@ pub fn menu_overlay(s: &AppState, cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) 
                     }
                 });
             }
+            // The header gives the shared reason once; each item says only its own.
+            Err(why) if model.header == Some(why) => item = item.disabled(true),
             Err(why) => item = item.disabled(true).description(why),
         }
         menu = menu.item(item);

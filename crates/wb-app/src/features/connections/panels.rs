@@ -154,7 +154,8 @@ pub fn cloud_section(v: Option<&View>, vcx: &ViewCtx<'_>) -> El {
             for (i, p) in list.iter().enumerate() {
                 let dest = cloud::destination(p).map_or_else(String::new, |d| format!(" → {d}"));
                 let name = p.name.clone().unwrap_or_else(|| "unnamed pipe".into());
-                let state = p.state.clone().unwrap_or_else(|| "unknown".into());
+                // Lowercase, as every other state word (ClickPipes reports "Running").
+                let state = p.state.as_deref().unwrap_or("unknown").to_ascii_lowercase();
                 pipes = pipes.child(
                     row()
                         .key(format!("connections/pipes/{i}"))

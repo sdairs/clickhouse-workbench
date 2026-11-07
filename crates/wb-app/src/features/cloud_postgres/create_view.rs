@@ -196,25 +196,45 @@ pub fn overlay(s: &AppState, d: &Dialog, _cx: &mut Cx<AppState>, vcx: &mut ViewC
         fields(d, &errs, &mut inner)
     };
     body = body.child(content);
-    let preview = match create_args(f) {
-        Ok(a) => format!("clickhousectl {}", a.join(" ")),
-        Err(_) => "Fill in the required fields to see the command.".to_owned(),
+    // The command once it can be built; until then, what's missing (no `$`: it isn't one).
+    let card = match create_args(f) {
+        Ok(a) => {
+            let cmd = format!("clickhousectl {}", a.join(" "));
+            (
+                cmd.clone(),
+                shell::command_card(k, &cmd, format!("{KEY}/preview/copy")),
+            )
+        }
+        Err(errs) => {
+            let why = missing(&errs);
+            (
+                why.clone(),
+                text(why)
+                    .key(format!("{KEY}/preview/missing"))
+                    .font(k.ty.small)
+                    .color(k.c.text_muted)
+                    .wrap()
+                    .w_full(),
+            )
+        }
     };
     body = body.child(
         col()
             .key(format!("{KEY}/preview"))
             .role("group")
-            .label(preview.clone())
+            .label(card.0)
             .w_full()
             .gap(6.0)
             .child(label(vcx, "Command"))
-            .child(shell::command_card(
-                k,
-                &preview,
-                format!("{KEY}/preview/copy"),
-            )),
+            .child(card.1),
     );
-    if let Some(e) = &d.error {
+    if let Some(e) = d.error.as_ref().filter(|e| e.kind == ErrorKind::Uncertain) {
+        body = body.child(crate::features::cloud_create::steps::uncertain_card(
+            vcx,
+            &format!("{KEY}/error"),
+            &e.message,
+        ));
+    } else if let Some(e) = &d.error {
         let tone = match e.kind {
             ErrorKind::Found => (c.layer_02, c.border_muted, c.text_base),
             _ => (c.danger.bg, c.danger.border, c.danger.fg),
@@ -248,6 +268,20 @@ pub fn overlay(s: &AppState, d: &Dialog, _cx: &mut Cx<AppState>, vcx: &mut ViewC
         .child(body)
         .build(k, vcx.layer);
     vcx.layer.extend(popups);
+}
+
+/// What the command waits for: the acknowledgement alone, or the fields marked above.
+fn missing(errs: &[FieldError]) -> String {
+    if !errs.is_empty() && errs.iter().all(|e| e.field == Field::Ack) {
+        "Tick the acknowledgement above to see the command.".to_owned()
+    } else {
+        "Fill in the fields marked above to see the command.".to_owned()
+    }
+}
+
+/// Create waits for the allow-all acknowledgement, as WB-018's wizard does.
+pub fn needs_ack(f: &super::create::PgCreateForm) -> bool {
+    f.access == Access::AllowAll && !f.ack
 }
 
 fn footer(d: &Dialog, busy: bool, readonly: Option<&'static str>, vcx: &ViewCtx<'_>) -> El {
@@ -284,11 +318,14 @@ fn footer(d: &Dialog, busy: bool, readonly: Option<&'static str>, vcx: &ViewCtx<
     if found {
         return r;
     }
+    let ack = needs_ack(&d.form);
     let mut create = Button::new("Create")
         .variant(ButtonVariant::Submit)
-        .disabled(busy || readonly.is_some());
+        .disabled(busy || readonly.is_some() || ack);
     if let Some(why) = readonly {
         create = create.help(why);
+    } else if ack {
+        create = create.help("Tick the acknowledgement first");
     }
     r.child(
         create

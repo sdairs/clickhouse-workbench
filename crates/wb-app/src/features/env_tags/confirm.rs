@@ -30,6 +30,8 @@ pub struct ConfirmRequest {
     pub body: Vec<String>,
     /// The exact command(s) it will run.
     pub commands: Vec<String>,
+    /// SQL the confirm is about (the query a kill stops), shown in mono under the body.
+    pub code: Option<String>,
     pub level: Confirmation,
     /// The target's display name: what must be typed at `TypedName`.
     pub name: String,
@@ -50,6 +52,7 @@ impl ConfirmRequest {
             title: String::new(),
             body: Vec::new(),
             commands: Vec::new(),
+            code: None,
             level,
             name: name.into(),
             confirm_label: "Confirm".to_owned(),
@@ -142,6 +145,21 @@ pub fn overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
                     .iter()
                     .map(|l| text(l.clone()).font(k.ty.ui).color(k.c.text_muted).wrap()),
             ),
+        );
+    }
+    if let Some(code) = &p.code {
+        body = body.child(
+            text(code.clone())
+                .key("env_tags/confirm/code")
+                .font(k.ty.mono)
+                .color(k.c.text_base)
+                .selectable(true)
+                .wrap()
+                .w_full()
+                .padding(8.0)
+                .radius(6.0)
+                .fill(k.c.layer_01)
+                .border(1.0, k.c.border_muted),
         );
     }
     if !p.commands.is_empty() {

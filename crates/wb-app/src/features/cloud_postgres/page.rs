@@ -412,7 +412,7 @@ pub fn view(s: &AppState, tab: TabId, vcx: &mut ViewCtx<'_>) -> El {
                 .fill(k.c.layer_02)
                 .border(1.0, k.c.border_muted)
                 .child(
-                    text(n.clone())
+                    code_text(n)
                         .font(k.ty.ui)
                         .color(k.c.text_base)
                         .wrap()
@@ -601,7 +601,7 @@ fn connection(
                     .gap(8.0)
                     .center_y()
                     .child(
-                        text("No saved password: `get` never returns one.")
+                        code_text("No saved password: `get` never returns one.")
                             .font(k.ty.ui)
                             .color(k.c.text_muted)
                             .grow(1.0)
@@ -621,4 +621,19 @@ fn connection(
     }
     let _ = tab;
     card(vcx, "cloud_postgres/page/connection", "Connection", lines).w_full()
+}
+
+/// `text` with each `backticked` run drawn in mono, the backticks dropped (FU-08: no literal
+/// backticks on screen).
+pub fn code_text(s: &str) -> El {
+    let mut out = String::new();
+    let mut spans = Vec::new();
+    for (i, part) in s.split('`').enumerate() {
+        let start = out.len();
+        out.push_str(part);
+        if i % 2 == 1 && !part.is_empty() {
+            spans.push(rune::Span::new(start, out.len()).mono());
+        }
+    }
+    text(out).spans(spans)
 }

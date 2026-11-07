@@ -455,6 +455,35 @@ fn scaling_runs_only_the_changed_flags_and_ends_on_the_new_size() {
     let (mut rt, fake, _) = on("cloud-scale-ok", PROD_EU);
     act(&mut rt, Lifecycle::Scale);
     assert!(rt.find("cloud_lifecycle/scale-dialog/min-mem").is_some());
+    // The form is primed from the `get` it read (8–16 GiB, 3 replicas, scale-to-zero off), and
+    // Idle after is disabled while scale-to-zero is off.
+    let f = rt
+        .state
+        .cloud_lifecycle
+        .scale
+        .as_ref()
+        .and_then(|d| d.form.clone())
+        .unwrap();
+    assert_eq!(
+        (
+            f.min_mem.text.as_str(),
+            f.max_mem.text.as_str(),
+            f.replicas.text.as_str()
+        ),
+        ("8", "16", "3")
+    );
+    assert!(!f.idle);
+    let editable = |rt: &Runtime<AppState>, key: &str| {
+        let els = rt.elements();
+        let path = els
+            .iter()
+            .find(|e| e.key.as_deref() == Some(key))
+            .map(|e| e.path.clone())
+            .unwrap_or_else(|| panic!("no {key}"));
+        els.iter().any(|e| e.path.starts_with(&path) && e.focusable)
+    };
+    assert!(!editable(&rt, "cloud_lifecycle/scale-dialog/idle-timeout"));
+    assert!(editable(&rt, "cloud_lifecycle/scale-dialog/min-mem"));
     assert!(
         rt.find("cloud_lifecycle/scale-dialog/unchanged").is_some(),
         "Apply waits for a change"
@@ -467,6 +496,7 @@ fn scaling_runs_only_the_changed_flags_and_ends_on_the_new_size() {
             .and_then(|d| d.form.as_mut())
         {
             f.min_mem = rune::TextEdit::new("32");
+            f.max_mem = rune::TextEdit::new("32");
         }
     });
     settle(&mut rt);
@@ -486,7 +516,12 @@ fn scaling_runs_only_the_changed_flags_and_ends_on_the_new_size() {
     let mut want = args("scale", PROD_EU);
     want.splice(
         4..4,
-        ["--min-replica-memory-gb".to_owned(), "32".to_owned()],
+        [
+            "--min-replica-memory-gb".to_owned(),
+            "32".to_owned(),
+            "--max-replica-memory-gb".to_owned(),
+            "32".to_owned(),
+        ],
     );
     assert_eq!(scales[0].args, want);
     let job = rt.state.jobs.runner.jobs().last().unwrap();
@@ -543,4 +578,40 @@ fn starting_a_stopped_service_follows_it_to_running() {
         rt.state.jobs.runner.jobs().last().unwrap().state,
         JobState::Succeeded
     );
+}
+
+#[test]
+fn the_read_only_menu_lists_only_what_applies_and_gives_the_reason_once() {
+    let (rt, _, _) = on("cloud-lifecycle-readonly", PROD_EU);
+    let m = actions::menu_items(&rt.state, &service(PROD_EU));
+    let titles: Vec<&str> = m.items.iter().map(|(a, _)| a.title).collect();
+    // prod-eu is running: no Start, no Wake.
+    assert_eq!(
+        titles,
+        [
+            "Open service page",
+            "Stop",
+            "Scale…",
+            "Update…",
+            "Reset password…",
+            "Delete…"
+        ]
+    );
+    assert_eq!(m.header, Some(NEEDS_KEY));
+    for (a, e) in &m.items[1..] {
+        assert_eq!(*e, Err(NEEDS_KEY), "{}", a.title);
+    }
+    assert!(m.items[0].1.is_ok(), "Open reads only");
+}
+
+#[test]
+fn a_stopped_service_menu_offers_start_not_stop() {
+    let (rt, _, _) = on("cloud-wake-ok", scenes::ARCHIVE);
+    let m = actions::menu_items(&rt.state, &service(scenes::ARCHIVE));
+    let titles: Vec<&str> = m.items.iter().map(|(a, _)| a.title).collect();
+    assert!(
+        titles.contains(&"Start") && !titles.contains(&"Stop") && !titles.contains(&"Wake"),
+        "{titles:?}"
+    );
+    assert_eq!(m.header, None);
 }

@@ -199,7 +199,9 @@ pub fn overlay(s: &AppState, w: &Wizard, _cx: &mut Cx<AppState>, vcx: &mut ViewC
             .gap(14.0)
             .child(content),
     );
-    if let Some(e) = &w.error {
+    if let Some(e) = w.error.as_ref().filter(|e| e.kind == ErrorKind::Uncertain) {
+        body = body.child(uncertain_card(vcx, "cloud_create/error", &e.message));
+    } else if let Some(e) = &w.error {
         let tone = match e.kind {
             ErrorKind::Found => (c.layer_02, c.border_muted, c.text_base),
             _ => (c.danger.bg, c.danger.border, c.danger.fg),
@@ -688,4 +690,43 @@ fn idle(w: &Wizard, errs: &[FieldError], vcx: &ViewCtx<'_>) -> El {
         ));
     }
     c
+}
+
+/// A create that may have been accepted: not a failure, so not the red banner. WB-019's
+/// unknown-outcome card (faint ?, "Unknown — check the list", the reason). Cloud ClickHouse and
+/// Cloud Postgres create both use it.
+pub fn uncertain_card(vcx: &ViewCtx<'_>, key: &str, message: &str) -> El {
+    let k = vcx.th.kit;
+    let state = wb_core::JobState::Unknown {
+        reason: message.to_owned(),
+    };
+    col()
+        .key(key.to_owned())
+        .role("status")
+        .label(format!("Unknown: {message}"))
+        .w_full()
+        .padding(10.0)
+        .gap(6.0)
+        .radius(6.0)
+        .fill(k.c.layer_01)
+        .border(1.0, k.c.border_muted)
+        .child(
+            rune::row()
+                .gap(6.0)
+                .center_y()
+                .child(crate::features::jobs::status_icon(vcx.th, &state))
+                .child(
+                    text("Unknown — check the list")
+                        .font(k.ty.ui_medium)
+                        .color(k.c.text_strong)
+                        .a11y_hidden(),
+                ),
+        )
+        .child(
+            text(message.to_owned())
+                .font(k.ty.small)
+                .color(k.c.text_muted)
+                .wrap()
+                .a11y_hidden(),
+        )
 }

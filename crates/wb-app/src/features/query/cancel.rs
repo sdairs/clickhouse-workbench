@@ -477,9 +477,10 @@ pub fn notice_text(
             } else {
                 ""
             };
+            // We don't know how it ended: the vocabulary's faint ?, not a transition.
             (
-                "◌",
-                k.c.warning.fg,
+                "?",
+                k.c.text_faint,
                 format!(
                     "Stopped waiting. The Cloud Query API may still complete this statement on \
                      {service}.{check}{kept}"
@@ -505,6 +506,17 @@ pub fn notice_text(
         words.push_str(" Rows already written are not rolled back.");
     }
     (g, ink, words)
+}
+
+/// The cancel was asked for but the server hasn't confirmed it: still in `system.processes`, or
+/// the kill was refused. The Messages tab says "Cancelling…" until a Retry confirms it.
+pub fn unconfirmed(e: &ResultEntry) -> bool {
+    e.status.cancel.as_ref().is_some_and(|n| {
+        matches!(
+            n.outcome,
+            CancelOutcome::StillRunning | CancelOutcome::Failed(_)
+        )
+    })
 }
 
 /// The status line for an entry whose run was cancelled.
@@ -558,8 +570,9 @@ pub fn notice(
                         .key("query/cancel-retry"),
                 )
                 .child(
-                    small("KILL … SYNC")
-                        .variant(ButtonVariant::Warning)
+                    small("Kill (SYNC)…")
+                        .variant(ButtonVariant::Neutral)
+                        .help("KILL QUERY … SYNC: waits until the server has stopped it")
                         .disabled(busy)
                         .on_press(move |s: &mut AppState| retry(s, id, &qid, KillMode::Sync))
                         .build(k)

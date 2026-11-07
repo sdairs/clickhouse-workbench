@@ -45,14 +45,21 @@ fn body(s: &AppState, j: &Job, vcx: &ViewCtx<'_>) -> El {
     let value = |t: String| text(t).font(k.ty.ui).color(k.c.text_base).wrap().w_full();
     let field = |name: &str, v: El| col().w_full().gap(2.0).child(label(name)).child(v);
 
+    let state = super::shown_state(s, j);
+    let partly =
+        matches!(&state, JobState::Failed { error, .. } if error.code == super::PARTLY_FAILED);
     let status = row()
         .gap(6.0)
         .center_y()
-        .child(status_icon(th, &j.state))
+        .child(status_icon(th, &state))
         .child(
             text(format!(
                 "{} · {}",
-                state_word(&j.state),
+                if partly {
+                    "partly failed"
+                } else {
+                    state_word(&state)
+                },
                 elapsed(j.elapsed(s.jobs.now))
             ))
             .font(k.ty.ui)
@@ -66,23 +73,22 @@ fn body(s: &AppState, j: &Job, vcx: &ViewCtx<'_>) -> El {
     if let Some(t) = &j.spec.target {
         out = out.child(field("Target", value(target_name(s, t))));
     }
-    if !matches!(j.state, JobState::Failed { .. }) {
+    if !matches!(state, JobState::Failed { .. }) {
         out = out.child(field("Now", value(status_line(j))));
     }
     if let JobState::Failed {
         error,
         maybe_applied,
-    } = &j.state
+    } = &state
     {
-        let mut e = col()
-            .w_full()
-            .gap(6.0)
-            .child(value(error.message.clone()))
-            .child(
+        let mut e = col().w_full().gap(6.0).child(value(error.message.clone()));
+        if !partly {
+            e = e.child(
                 text(format!("code: {}", error.code))
                     .font(k.ty.mono)
                     .color(k.c.text_muted),
             );
+        }
         if *maybe_applied {
             e = e.child(value(
                 "It may have partly applied: Re-check reads the state; nothing is retried."

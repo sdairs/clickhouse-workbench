@@ -108,7 +108,8 @@ fn header(s: &AppState, t: &TargetId, host: Host, v: Option<&View>, vcx: &ViewCt
         match v.and_then(|v| v.live.as_ref()) {
             Some(Err(_)) => (StatusHue::Failed, "Live · read failed".to_owned()),
             Some(Ok(_)) => (StatusHue::Running, format!("Live · every {every:.0} s")),
-            None => (StatusHue::Unknown, "Live · starting".to_owned()),
+            // Starting is a transition (02-ux): amber, pulsing.
+            None => (StatusHue::Transition, "Live · starting".to_owned()),
         }
     };
     let route = match v.and_then(|v| v.route) {
@@ -123,7 +124,11 @@ fn header(s: &AppState, t: &TargetId, host: Host, v: Option<&View>, vcx: &ViewCt
                 .label(format!("{word}{route}"))
                 .gap(6.0)
                 .center_y()
-                .child(status_dot(th.t, hue, false))
+                .child(status_dot(
+                    th.t,
+                    hue,
+                    hue == StatusHue::Transition && !is_idle(s, t),
+                ))
                 .child(
                     text(format!("{word}{route}"))
                         .font(k.ty.small_medium)
@@ -187,8 +192,9 @@ pub(super) fn error_card(
     th: &Theme,
 ) -> El {
     let k = th.kit;
+    // The failed glyph (02-ux ✕), not the card's placeholder dash.
     let mut card = Card::new()
-        .title(title.to_owned(), None)
+        .title(title.to_owned(), Some(k.glyph.close))
         .description(e.message.clone());
     if let Some(d) = &e.details {
         let t = t.clone();

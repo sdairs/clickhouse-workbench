@@ -12,6 +12,7 @@
 //!
 //! Keys: `history/saved/pane`, `history/saved/list`, `history/saved/row/<id>` (+ `/open`,
 //! `/delete`), `history/saved/refresh`, `history/saved/save`, `history/saved/readonly`,
+//! `history/saved/use-key`, `history/saved/list-error`, `history/saved/retry`,
 //! `history/saved/state`, `history/saved/error`, `history/saved/dialog` (+ `/name`, `/database`,
 //! `/sql`, `/params`, `/error`, `/cancel`, `/submit`), `history/saved/confirm-delete` (+
 //! `/cancel`, `/confirm`).
@@ -146,6 +147,8 @@ pub struct SavedState {
     pub cursor: Option<String>,
     /// The last open or delete error, in the pane.
     pub error: Option<ErrorView>,
+    /// The error envelopes' Details are expanded.
+    pub details_open: bool,
     pub now: f64,
 }
 

@@ -190,7 +190,8 @@ pub fn bar(s: &AppState, tab: TabId, vcx: &mut ViewCtx<'_>) -> Option<El> {
             text(note)
                 .key("history/params/needs-direct")
                 .font(k.ty.small)
-                .color(k.c.warning.fg)
+                // Amber is for transitions only: an explanation is muted.
+                .color(k.c.text_muted)
                 .wrap(),
         );
     }

@@ -30,7 +30,8 @@ only check that scene.
 6. **State words and glyphs.** "waking" vs "awaking" (`cloud-job-waking`): use 02-ux's "awaking" everywhere. Postgres
    "creating" vs ClickHouse "provisioning": use one word for the same state. `connections-loading` "? Live · starting"
    → ◐ amber. `connections-idle` "Running"/"Stopped" → lowercase. `history-search` OK entries use green ● (means
-   running) → ✓. Cloud "hibernating" gets ? unknown → map it per 02-ux (◐/○ as the vocabulary says).
+   running) → ✓. Cloud "hibernating" keeps ? unknown: it is the fixtures' stand-in for a state not in
+   chctl's enum, shown verbatim (WB-017, contract rule 5), which is what 02-ux's ? means.
    `query-abandoned` hollow amber ring → the vocabulary glyph.
 7. **Amber is for transitions only.** `query-still-running`'s amber caps "KILL … SYNC" button → neutral "Kill (SYNC)…";
    history's "Parameters need a direct connection" warning → muted text.
@@ -68,8 +69,9 @@ remotes dialog Environment picker unboxed; `query-error-mark` "2 × Code 62" →
     WB-018 does. Runtime test.
 17. **Still stopping vs Cancelled** (`query-still-running`): Messages says "Cancelled" while the status line says it is
     still stopping; Messages says "Cancelling…" until the server confirms.
-18. **Completion after FROM** (`completion-from`) offers the scalar function `eval`: after FROM/JOIN offer tables,
-    table functions and databases only. Unit test.
+18. **Completion after FROM** (`completion-from`) seems to offer the scalar function `eval`: after FROM/JOIN offer
+    tables, table functions and databases only. Unit test. (`eval` is a real 26.9 table function, from
+    `system.table_functions`; it read as scalar because both kinds wore the `fn` badge. Table functions get `tf`.)
 
 ## Acceptance criteria
 

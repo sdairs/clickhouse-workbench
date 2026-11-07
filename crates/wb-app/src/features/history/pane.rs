@@ -37,12 +37,28 @@ pub fn view(s: &AppState, tab: TabId, vcx: &mut ViewCtx<'_>) -> El {
         .child(filters(s, k));
     let target = s.query.tabs.get(&tab).and_then(|t| t.target.clone());
     let body = match &h.load {
-        Load::Idle | Load::Loading(_) => shell::empty_state(
-            k,
-            "history/empty",
-            "Loading history…",
-            shell::empty_detail(k, "Reading this machine's query history."),
-        ),
+        // The spinner and "Loading…", as every loading state shows it.
+        Load::Idle | Load::Loading(_) => rune::row()
+            .key("history/empty")
+            .role("progressbar")
+            .label("Loading history…")
+            .w_full()
+            .h(64.0)
+            .gap(10.0)
+            .center()
+            .child(
+                rune_kit::Spinner::new()
+                    .size(16.0)
+                    .color(vcx.th.t.status(StatusHue::Transition))
+                    .build(k)
+                    .a11y_hidden(),
+            )
+            .child(
+                rune::text("Loading history…")
+                    .font(k.ty.ui)
+                    .color(k.c.text_muted)
+                    .a11y_hidden(),
+            ),
         Load::Failed(e) => shell::empty_state(
             k,
             "history/empty",
@@ -69,11 +85,15 @@ pub fn view(s: &AppState, tab: TabId, vcx: &mut ViewCtx<'_>) -> El {
 }
 
 fn search(s: &AppState, tab: TabId, k: &Kit) -> El {
-    TextInput::new(&s.history.search)
+    let mut field = TextInput::new(&s.history.search)
         .placeholder("Search history")
         .label("Search history")
-        .leading_icon(k.glyph.search)
-        .clear_button()
+        .leading_icon(k.glyph.search);
+    // The clear × only once there is something to clear.
+    if !s.history.search.text.is_empty() {
+        field = field.clear_button();
+    }
+    field
         .width(None)
         .on_edit(|s: &mut AppState| &mut s.history.search)
         .on_key(move |s: &mut AppState, ev: &KeyEvent, tx: &mut Tx| on_key(s, tab, ev, tx))
@@ -211,6 +231,8 @@ fn list(s: &AppState, _tab: TabId, vcx: &mut ViewCtx<'_>) -> El {
         .scroll(rune::ScrollSpec {
             stick_bottom: false,
         })
+        // A row cut at the pane's edge fades, so it reads as more below (FU-08).
+        .scroll_edge_fade(24.0)
         .children(rows)
 }
 
@@ -228,11 +250,13 @@ pub fn ago(now: SystemTime, ts: SystemTime) -> String {
 /// The outcome's glyph, word and hue (02-ux status vocabulary).
 pub fn outcome_glyph(o: Outcome) -> (&'static str, &'static str, StatusHue) {
     match o {
-        Outcome::Ok => ("●", "ok", StatusHue::Running),
-        Outcome::Capped => ("●", "ok, capped", StatusHue::Running),
+        // ● means "running" in the vocabulary; a finished run that worked is a ✓.
+        Outcome::Ok => ("✓", "ok", StatusHue::Running),
+        Outcome::Capped => ("✓", "ok, capped", StatusHue::Running),
         Outcome::Error => ("✕", "error", StatusHue::Failed),
         Outcome::Cancelled => ("○", "cancelled", StatusHue::Stopped),
-        Outcome::Abandoned => ("○", "abandoned", StatusHue::Stopped),
+        // Abandoned: the server may still have run it — an unknown outcome.
+        Outcome::Abandoned => ("?", "abandoned", StatusHue::Unknown),
     }
 }
 

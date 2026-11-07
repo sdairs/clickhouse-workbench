@@ -80,7 +80,7 @@ fn waking_walkthrough_goes_amber_then_green() {
 
     let els = tree(scene, script, "mark:idle", &dir);
     assert_eq!(dot(&els, &row), "transition", "idle is amber ◐");
-    assert!(find(&els, "cloud_services/inspector/action/cloud.wake").is_some());
+    assert!(find(&els, "cloud_lifecycle/inspector/wake").is_some());
     assert!(find(&els, &job).is_none());
 
     let els = tree(scene, script, "mark:waking", &dir);
@@ -133,9 +133,11 @@ fn read_only_disables_every_action_with_the_key_tooltip() {
         .iter()
         .filter(|e| e.to_string().contains(NEEDS_KEY))
         .count();
+    // The reason once as the menu's header (FU-08), not on every item; the five buttons keep
+    // it as their tooltip, and the inspector says it once by "Use API key…".
     assert!(
-        reasons >= 7 + 5,
-        "seven menu items and five buttons say why: {reasons}"
+        (1 + 5 + 1..7 + 5).contains(&reasons),
+        "the menu header, five tooltips and the note say why: {reasons}"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }

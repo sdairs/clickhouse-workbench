@@ -154,7 +154,7 @@ fn row_details_follow_the_table_and_replicas_say_so() {
         .filter_map(|p| wb_core::map::cloud_postgres(ORG, p, 0.0))
         .collect();
     let d: Vec<String> = t.iter().map(status::row_detail).collect();
-    assert_eq!(d, ["pg17", "pg17", "creating", "hibernating"]);
+    assert_eq!(d, ["pg17", "pg17", "provisioning", "hibernating"]);
     assert_eq!(
         status::replica_detail(&t[1], false),
         status::PRIMARY_UNKNOWN
@@ -414,7 +414,8 @@ fn postgres_rows_follow_the_clickhouse_rows_and_every_call_is_scoped() {
         Some(rows::row_key(&pg(PG_REPLICA)).as_str())
     );
     assert!(has(&rt, &rows::replicas_key(ORG)));
-    assert!(shown(&rt, &rows::row_key(&pg(PG_REPLICA))).contains("primary unknown"));
+    // At this width "primary unknown" can't show a word beside the whole name: names win (FU-08).
+    assert!(shown(&rt, &rows::row_key(&pg(PG_REPLICA))).contains("pg-prod-replica"));
     let cwd = crate::features::cloud_auth::cloud_cwd(&rt.state).unwrap();
     let pgs = calls(&fake, &["cloud", "postgres"]);
     assert!(!pgs.is_empty());
@@ -445,23 +446,41 @@ fn rect(rt: &Runtime<AppState>, key: &str, child: Option<&str>) -> [f32; 4] {
 }
 
 #[test]
-fn a_read_replica_row_keeps_its_name_wider_than_its_detail() {
+fn a_read_replica_row_shows_its_whole_name_and_drops_a_detail_that_cannot_fit() {
     let (s, _fake, _) = app("cloud-pg-mixed", "x");
     let rt = runtime(s);
     let key = rows::row_key(&pg(PG_REPLICA));
     let row = rect(&rt, &key, None);
     let name = rect(&rt, &key, Some("label"));
-    let detail = rect(&rt, &key, Some("detail"));
-    assert!(name[2] >= detail[2], "name {name:?} detail {detail:?}");
+    let k = crate::theme::kit();
+    let whole = rune::text::measure("pg-prod-replica", &[], k.ty.ui, None).0;
+    assert!(name[2] + 0.5 >= whole, "name {name:?} cut below {whole}");
     assert!(
-        detail[0] + detail[2] <= row[0] + row[2] + 0.5,
-        "{detail:?} {row:?}"
+        name[0] + name[2] <= row[0] + row[2] + 0.5,
+        "{name:?} {row:?}"
     );
-    let said = shown(&rt, &key);
+    let detail = rt.elements().into_iter().any(|e| {
+        e.key.as_deref() == Some("detail")
+            && e.path.starts_with(&format!("{}/", row_path(&rt, &key)))
+    });
     assert!(
-        said.contains(status::PRIMARY_UNKNOWN) && said.contains("PG"),
-        "{said}"
+        !detail,
+        "no word of the detail fits beside the name: it goes"
     );
+    assert!(shown(&rt, &key).contains("PG"));
+    // Wider, the detail comes back.
+    let (mut s, _fake, _) = app("cloud-pg-mixed", "x");
+    s.shell.sidebar.set_width(420.0);
+    let rt = runtime(s);
+    assert!(shown(&rt, &key).contains(status::PRIMARY_UNKNOWN));
+}
+
+fn row_path(rt: &Runtime<AppState>, key: &str) -> String {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key))
+        .map(|e| e.path)
+        .unwrap_or_default()
 }
 
 #[test]
@@ -541,7 +560,7 @@ fn restart_ends_with_the_note_that_running_proves_nothing() {
     assert_eq!(job_state(&rt), Some(JobState::Succeeded));
     assert_eq!(calls(&fake, &["cloud", "postgres", "restart"]).len(), 1);
     let id = rt.state.jobs.runner.jobs().last().unwrap().id;
-    assert!(shown(&rt, &format!("toast/job-{}", id.0)).contains(RESTART_NOTE));
+    assert!(!shown(&rt, &format!("toast/job-{}", id.0)).contains(RESTART_NOTE));
     assert!(shown(&rt, "cloud_postgres/page/note").contains("does not prove"));
     assert!(fake.unmatched().is_empty(), "{:?}", fake.unmatched());
 }
@@ -707,4 +726,30 @@ fn a_gone_service_shows_the_shell_notice() {
     let rt = runtime(s);
     assert!(has(&rt, "cloud_services/page/gone"));
     assert!(rt.state.inventory.store.get(&pg(PG_PROD)).is_none());
+}
+
+#[test]
+fn create_waits_for_the_allow_all_acknowledgement() {
+    let mut s = AppState::default();
+    scenes::on(&mut s, "cloud-pg-create-ok");
+    let mut f = scenes::analytics_form();
+    f.access = Access::AllowAll;
+    scenes::dialog(&mut s, f);
+    let mut rt = runtime(s);
+    let pressable = |rt: &Runtime<AppState>| {
+        rt.elements()
+            .iter()
+            .find(|e| e.key.as_deref() == Some("cloud_postgres/create/submit"))
+            .map(|e| e.focusable)
+            .expect("Create")
+    };
+    assert!(!pressable(&rt), "Create is disabled until it's ticked");
+    assert!(has(&rt, "cloud_postgres/create/preview/missing"));
+    assert!(shown(&rt, "cloud_postgres/create/preview").contains("acknowledgement"));
+    click(&mut rt, "cloud_postgres/create/access/ack");
+    assert!(pressable(&rt), "ticked: Create is enabled");
+    assert!(!has(&rt, "cloud_postgres/create/preview/missing"));
+    assert!(
+        shown(&rt, "cloud_postgres/create/preview").contains("clickhousectl cloud postgres create")
+    );
 }

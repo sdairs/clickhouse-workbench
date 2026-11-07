@@ -178,7 +178,7 @@ fn running(
     let live = &t.status.live;
     let amber = k.c.warning.fg;
     if t.status.cancelling {
-        return bar.child(glyph("◌", amber, k)).child(
+        return bar.child(glyph("◐", amber, k)).child(
             text("cancelling…")
                 .key("query/status/text")
                 .font(k.ty.small)

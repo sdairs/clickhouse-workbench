@@ -48,6 +48,139 @@ pub fn idle_line(t: &Target) -> Option<String> {
     }
 }
 
+/// One "Label  value" line of the inspector grid: the local servers' layout (FU-05 #10), which
+/// every target inspector uses (Cloud ClickHouse, Cloud Postgres, Remote).
+pub fn field(vcx: &ViewCtx<'_>, key: String, label: &str, value: El) -> El {
+    let k = vcx.th.kit;
+    row()
+        .key(key)
+        .w_full()
+        .gap(8.0)
+        .center_y()
+        .child(
+            text(label.to_owned())
+                .font(k.ty.ui)
+                .color(k.c.text_muted)
+                .w(72.0),
+        )
+        .child(value)
+}
+
+/// A grid value: selectable, truncated.
+pub fn value(vcx: &ViewCtx<'_>, v: impl Into<String>) -> El {
+    let k = vcx.th.kit;
+    text(v.into())
+        .font(k.ty.ui)
+        .color(k.c.text_base)
+        .selectable(true)
+        .selection_color(k.selection())
+        .truncate()
+        .shrink()
+}
+
+/// A grid value in mono (a URL, a host): truncated, the whole of it in the tooltip.
+pub fn mono_value(vcx: &ViewCtx<'_>, v: impl Into<String>) -> El {
+    let k = vcx.th.kit;
+    let v = v.into();
+    text(v.clone())
+        .font(k.ty.mono)
+        .color(k.c.text_base)
+        .selectable(true)
+        .selection_color(k.selection())
+        .truncate()
+        .help_when_truncated(v)
+        .shrink()
+}
+
+/// A status value: the 02-ux dot, the words, and the env badge.
+pub fn status_value(
+    vcx: &ViewCtx<'_>,
+    hue: crate::theme::StatusHue,
+    pulse: bool,
+    words: String,
+    env: Option<&wb_core::EnvTag>,
+) -> El {
+    let mut r = row()
+        .gap(6.0)
+        .center_y()
+        .shrink()
+        .child(theme::status_dot(vcx.th.t, hue, pulse))
+        .child(value(vcx, words));
+    if let Some(b) = badge::env_badge(env, vcx.th) {
+        r = r.child(b);
+    }
+    r
+}
+
+/// The inspector's action row: one wrapping row, one gap.
+pub fn action_row(key: &str, buttons: impl IntoIterator<Item = El>) -> El {
+    row()
+        .key(key.to_owned())
+        .w_full()
+        .gap(6.0)
+        .flex_wrap()
+        .children(buttons)
+}
+
+/// The label/value grid for a Cloud service.
+pub fn grid(t: &Target, vcx: &ViewCtx<'_>) -> El {
+    let f = |key: &str| format!("cloud_services/inspector/{key}");
+    let mut body = col().key("cloud_services/inspector").w_full().gap(8.0);
+    let (hue, pulse) = rows::status_hue(t);
+    let state = t
+        .facts
+        .cloud_state
+        .clone()
+        .unwrap_or_else(|| "unknown".to_owned());
+    body = body.child(field(
+        vcx,
+        f("status"),
+        "Status",
+        status_value(vcx, hue, pulse, state, t.env.as_ref()),
+    ));
+    if let Some(v) = &t.version {
+        body = body.child(field(vcx, f("version"), "Version", value(vcx, v.clone())));
+    }
+    if let Location::Cloud { provider, region } = &t.location {
+        body = body.child(field(
+            vcx,
+            f("location"),
+            "Location",
+            value(vcx, format!("{provider} · {region}")),
+        ));
+    }
+    if let Some(l) = size_line(t) {
+        body = body.child(field(vcx, f("size"), "Size", value(vcx, l)));
+    }
+    if let Some(l) = idle_line(t) {
+        body = body.child(field(vcx, f("idle"), "Idle", value(vcx, l)));
+    }
+    if let Some(e) = t.endpoints.iter().find(|e| e.protocol == Protocol::Https) {
+        body = body.child(field(
+            vcx,
+            f("endpoint"),
+            "HTTPS",
+            mono_value(vcx, format!("https://{}:{}", e.host, e.port))
+                .key("cloud_services/inspector/https"),
+        ));
+    }
+    body
+}
+
+/// Open (the service page).
+pub fn open_button(vcx: &ViewCtx<'_>, tid: &TargetId) -> El {
+    let open_id = tid.clone();
+    Button::new("Open")
+        .variant(ButtonVariant::Neutral)
+        .control_size(ControlSize::Small)
+        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            page::open(s, &open_id);
+            tx.wake_after(Duration::ZERO);
+        })
+        .build(vcx.th.kit)
+        .key("cloud_services/inspector/open")
+}
+
 pub fn inspect(s: &AppState, sel: &Selection, vcx: &mut ViewCtx<'_>) -> Option<Inspector> {
     let Selection::Item { feature, id } = sel else {
         return None;
@@ -64,61 +197,7 @@ pub fn inspect(s: &AppState, sel: &Selection, vcx: &mut ViewCtx<'_>) -> Option<I
     };
     let t = s.inventory.store.get(&tid)?;
     let k = vcx.th.kit;
-    let line = |s: String| text(s).font(k.ty.ui).color(k.c.text_base).wrap();
-    let mut body = col().key("cloud_services/inspector").w_full().gap(8.0);
-    if let Location::Cloud { provider, region } = &t.location {
-        body = body.child(line(format!("{provider} · {region}")));
-    }
-    let (hue, pulse) = rows::status_hue(t);
-    let state = t
-        .facts
-        .cloud_state
-        .clone()
-        .unwrap_or_else(|| "unknown".to_owned());
-    let status = match &t.version {
-        Some(v) => format!("{state} · {v}"),
-        None => state,
-    };
-    let mut status_row = row()
-        .gap(6.0)
-        .center_y()
-        .child(theme::status_dot(vcx.th.t, hue, pulse))
-        .child(line(status));
-    if let Some(b) = badge::env_badge(t.env.as_ref(), vcx.th) {
-        status_row = status_row.child(b);
-    }
-    body = body.child(status_row);
-    for l in [size_line(t), idle_line(t)].into_iter().flatten() {
-        body = body.child(line(l));
-    }
-    if let Some(e) = t.endpoints.iter().find(|e| e.protocol == Protocol::Https) {
-        body = body.child(
-            text(format!("https://{}:{}", e.host, e.port))
-                .key("cloud_services/inspector/https")
-                .font(k.ty.mono)
-                .color(k.c.text_base)
-                .selectable(true)
-                .selection_color(k.selection())
-                .truncate()
-                .help_when_truncated(format!("https://{}:{}", e.host, e.port)),
-        );
-    }
-    let open_id = tid.clone();
-    let mut actions = row()
-        .key("cloud_services/inspector/actions")
-        .gap(6.0)
-        .wrap()
-        .child(
-            Button::new("Open")
-                .variant(ButtonVariant::Outline)
-                .control_size(ControlSize::Small)
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                    page::open(s, &open_id);
-                    tx.wake_after(Duration::ZERO);
-                })
-                .build(k)
-                .key("cloud_services/inspector/open"),
-        );
+    let mut buttons = vec![open_button(vcx, &tid)];
     for aid in page::HEADER_ACTIONS {
         let Some(a) = crate::action::find(aid) else {
             continue;
@@ -127,15 +206,20 @@ pub fn inspect(s: &AppState, sel: &Selection, vcx: &mut ViewCtx<'_>) -> Option<I
             continue;
         }
         let run = a.run;
-        actions = actions.child(
+        buttons.push(
             Button::new(a.title)
+                .variant(ButtonVariant::Neutral)
                 .control_size(ControlSize::Small)
                 .on_press_tx(move |s: &mut AppState, tx| run(s, tx))
                 .build(k)
                 .key(format!("cloud_services/inspector/action/{}", a.id)),
         );
     }
-    body = body.child(actions);
+    let body = col()
+        .w_full()
+        .gap(12.0)
+        .child(grid(t, vcx))
+        .child(action_row("cloud_services/inspector/actions", buttons));
     Some(Inspector {
         title: t.display_name.clone(),
         body,

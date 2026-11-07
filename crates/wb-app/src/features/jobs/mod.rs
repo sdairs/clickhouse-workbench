@@ -64,6 +64,45 @@ pub struct State {
     shown_second: Option<u64>,
     /// The app clock at the last poll: what the elapsed column reads.
     pub now: f64,
+    /// Jobs whose command succeeded but whose result says part of the work failed (`stop-all`
+    /// exits 0 with an entry that did not stop): shown as failed ([`mark_partly_failed`]).
+    pub partly_failed: std::collections::BTreeMap<JobId, wb_core::jobs::JobError>,
+}
+
+/// `JobError::code` of a job [`mark_partly_failed`] marks.
+pub const PARTLY_FAILED: &str = "partly_failed";
+
+/// Shows a succeeded job as failed: its command exited 0, but its result says part of the work
+/// did not happen. `message` is the one line the dock shows ("Partly failed: dev did not stop").
+pub fn mark_partly_failed(s: &mut AppState, id: JobId, message: String, details: Option<String>) {
+    s.jobs.partly_failed.insert(
+        id,
+        wb_core::jobs::JobError {
+            code: PARTLY_FAILED.to_owned(),
+            message,
+            details,
+            guidance: Vec::new(),
+        },
+    );
+}
+
+/// The state a job is shown in: its runner state, unless a feature marked it partly failed.
+pub fn shown_state(s: &AppState, j: &wb_core::Job) -> JobState {
+    match (&j.state, s.jobs.partly_failed.get(&j.id)) {
+        (JobState::Succeeded, Some(e)) => JobState::Failed {
+            error: e.clone(),
+            maybe_applied: false,
+        },
+        (st, _) => st.clone(),
+    }
+}
+
+/// [`status_line`] of the state the job is shown in.
+pub fn shown_line(s: &AppState, j: &wb_core::Job) -> String {
+    match shown_state(s, j) {
+        JobState::Failed { error, .. } if error.code == PARTLY_FAILED => error.message,
+        _ => status_line(j),
+    }
 }
 
 /// `jobs.cancel-selected`.

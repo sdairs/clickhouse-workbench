@@ -103,16 +103,16 @@ fn fill(rt: &mut Runtime<AppState>, name: &str, version: Option<&str>, http: &st
 }
 
 #[test]
-fn starting_dev_on_stable_runs_the_exact_argv_in_the_project_and_the_row_turns_green() {
+fn starting_dev_on_latest_runs_the_exact_argv_in_the_project_and_the_row_turns_green() {
     let (s, fake) = state("local-start-ok.toml");
     let mut rt = runtime(s);
     frames(&mut rt, 0.2);
     start::open(&mut rt.state, PROJECT.into(), None);
     frames(&mut rt, 0.2);
-    fill(&mut rt, "dev", Some("stable"), "");
+    fill(&mut rt, "dev", Some("latest"), "");
     assert_eq!(
         shown(&rt, "local_lifecycle/start/preview").as_deref(),
-        Some("clickhousectl local clickhouse start dev --version stable --json")
+        Some("clickhousectl local clickhouse start dev --version latest --json")
     );
     click(&mut rt, "local_lifecycle/start/submit");
     frames(&mut rt, 1.0);
@@ -122,7 +122,7 @@ fn starting_dev_on_stable_runs_the_exact_argv_in_the_project_and_the_row_turns_g
         "start",
         "dev",
         "--version",
-        "stable",
+        "latest",
         "--json",
     ]);
     let starts = calls_of(&fake, &want.iter().map(String::as_str).collect::<Vec<_>>());
@@ -151,7 +151,7 @@ fn starting_dev_on_stable_runs_the_exact_argv_in_the_project_and_the_row_turns_g
             .last_start
             .get(&server("dev").key())
             .and_then(|l| l.version.as_deref()),
-        Some("stable")
+        Some("latest")
     );
 }
 
@@ -439,4 +439,40 @@ fn every_action_lands_in_the_command_log_with_its_exact_argv() {
     ];
     assert_eq!(logged, want);
     assert!(fake.unmatched().is_empty(), "{:?}", fake.unmatched());
+}
+
+#[test]
+fn a_partly_failed_stop_all_ends_failed_in_the_jobs_dock() {
+    let (s, _) = state_with(scenario("local-servers-mixed.toml", ALL_RULES), None);
+    let mut rt = runtime(s);
+    frames(&mut rt, 0.2);
+    stop::stop_all(&mut rt.state, Path::new(PROJECT));
+    crate::features::env_tags::confirm::resolve(&mut rt.state, true);
+    frames(&mut rt, 0.3);
+    crate::features::jobs::open_dock(&mut rt.state);
+    frames(&mut rt, 0.1);
+    let j = rt.state.jobs.runner.jobs().last().cloned().expect("a job");
+    let key = format!("jobs/row/{}", j.id.0);
+    let row = shown(&rt, &key).expect("the job's dock row");
+    assert!(row.ends_with(": failed"), "{row}");
+    let els = rt.elements();
+    let row_path = els
+        .iter()
+        .find(|e| e.key.as_deref() == Some(key.as_str()))
+        .map(|e| e.path.clone())
+        .expect("the row");
+    let under: Vec<_> = els
+        .iter()
+        .filter(|e| !e.exiting && e.path.starts_with(&row_path))
+        .collect();
+    let glyphs: Vec<String> = under
+        .iter()
+        .filter(|e| e.role == "image")
+        .filter_map(|e| e.label.clone())
+        .collect();
+    assert_eq!(glyphs, ["failed"], "the row's status glyph");
+    assert!(
+        !under.iter().any(|e| e.text.as_deref() == Some("Done")),
+        "no Done line"
+    );
 }

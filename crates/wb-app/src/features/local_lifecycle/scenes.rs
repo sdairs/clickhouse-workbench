@@ -4,10 +4,10 @@
 //! the walkthrough scenes pace mutating answers so a job shows running.
 //!
 //! - `local-start-dialog`: the Start dialog, blank, its version and config lists read.
-//! - `local-start-ok`: the dialog with `stable` chosen (the start of the scripted walkthrough
+//! - `local-start-ok`: the dialog with `latest` chosen (the start of the scripted walkthrough
 //!   `tests/scripts/local-start-ok.json`, which types `dev` and presses Start).
 //! - `local-start-port-in-use`: `dev` on HTTP port 8123 came back `port_in_use`.
-//! - `local-start-running-job`: `dev` on `stable` mid-start (the row says Starting).
+//! - `local-start-running-job`: `dev` on `latest` mid-start (the row says Starting).
 //! - `local-start-installs`: `dev` on 25.12 mid-install, the Jobs tab open on its two steps.
 //! - `local-remove-confirm`: Remove on the stopped `test`.
 //! - `local-dotenv-done`: `.env.local` written for `default`, its variables in the inspector.
@@ -71,13 +71,13 @@ pub fn dialog(s: &mut AppState) {
     open_start(s, None);
 }
 
-/// The walkthrough's start: `stable` chosen, the name still blank.
+/// The walkthrough's start: `latest` chosen, the name still blank.
 pub fn ok(s: &mut AppState) {
     on(s, "local-start-ok");
     s.local_lifecycle.tap.set_pace(Some(PACE));
     open_start(s, None);
     if let Some(d) = s.local_lifecycle.start.as_mut() {
-        d.version = Some("stable".to_owned());
+        d.version = Some("latest".to_owned());
     }
 }
 
@@ -93,7 +93,7 @@ pub fn running_job(s: &mut AppState) {
     on(s, "local-start-ok");
     s.local_lifecycle.tap.set_pace(Some(600.0));
     open_start(s, None);
-    fill(s, "dev", Some("stable"), "");
+    fill(s, "dev", Some("latest"), "");
     start::submit(s);
     settle(s, 0.0);
 }
