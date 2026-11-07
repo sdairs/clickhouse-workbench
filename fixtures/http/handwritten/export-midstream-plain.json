@@ -1,0 +1,22 @@
+{
+  "server_version": "handwritten",
+  "case": "export-midstream-plain",
+  "note": "WB-032: a TSV export whose server appends a plain exception after the rows (no exception tag, shape from 24.10/midstream-plain.json).",
+  "request": {
+    "sql_regex": "throwIf\\(number = 301",
+    "params": { "default_format": "TabSeparatedWithNames" }
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      ["Content-Type", "text/tab-separated-values; charset=UTF-8"],
+      ["X-ClickHouse-Query-Id", "00000000-0000-4000-8000-000000000000"],
+      ["X-ClickHouse-Format", "TabSeparatedWithNames"],
+      ["X-ClickHouse-Timezone", "UTC"]
+    ],
+    "chunks": [
+      { "delay_ms": 0, "body": "number\tx\n0\t0\n1\t0\n" },
+      { "delay_ms": 5, "body": "Code: 395. DB::Exception: boom: while executing 'FUNCTION throwIf(equals(__table1.number, 301_UInt16) :: 5, 'boom'_String :: 2) -> throwIf(equals(__table1.number, 301_UInt16), 'boom'_String) UInt8 : 3'. (FUNCTION_THROW_IF_VALUE_IS_NON_ZERO) (version 24.10.4.191 (official build))\n" }
+    ]
+  }
+}

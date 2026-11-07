@@ -1,0 +1,20 @@
+{
+  "server_version": "handwritten",
+  "case": "export-csv-hang",
+  "note": "WB-032: a CSV export that streams one line, then waits until KILL QUERY names it (then 394), for the cancel test.",
+  "request": {
+    "sql_regex": "sleepEachRow\\(0\\.25\\)",
+    "params": { "default_format": "CSVWithNames" }
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      ["Content-Type", "text/csv; charset=UTF-8; header=present"],
+      ["X-ClickHouse-Query-Id", "00000000-0000-4000-8000-000000000000"],
+      ["X-ClickHouse-Format", "CSVWithNames"],
+      ["X-ClickHouse-Timezone", "UTC"]
+    ],
+    "chunks": [ { "delay_ms": 0, "body": "\"n\"\n0\n" } ],
+    "end": "hang"
+  }
+}

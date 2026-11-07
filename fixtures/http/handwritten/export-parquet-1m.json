@@ -1,0 +1,20 @@
+{
+  "server_version": "handwritten",
+  "case": "export-parquet-1m",
+  "note": "WB-032: a 1 M-row export as Parquet. The body is synthesised (generate), so the test compares the file with exactly the bytes served.",
+  "request": {
+    "sql_regex": "(?s)^SELECT number AS n FROM numbers\\(1000000\\)$",
+    "params": { "default_format": "Parquet" },
+    "absent": ["max_result_rows", "session_id"]
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      ["Content-Type", "application/octet-stream"],
+      ["X-ClickHouse-Query-Id", "00000000-0000-4000-8000-000000000000"],
+      ["X-ClickHouse-Timezone", "UTC"],
+      ["X-ClickHouse-Exception-Tag", "wbfixturetagabcd"]
+    ],
+    "generate": { "rows": 1000000, "columns": [["n", "UInt64"]], "chunk_rows": 20000 }
+  }
+}

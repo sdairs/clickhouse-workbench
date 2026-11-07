@@ -29,6 +29,7 @@ pub struct PaneSpec {
 pub static PANES: &[&PaneSpec] = &[
     &crate::features::explain::STATS_PANE,
     &crate::features::explain::EXPLAIN_PANE,
+    &crate::features::chart::PANE,
 ];
 
 /// Raw output shown at most (then "truncated; export to see all").
@@ -93,6 +94,7 @@ pub fn switcher(s: &AppState, id: TabId, e: &ResultEntry, vcx: &mut ViewCtx<'_>)
         let label = format!("{} {}", spaced(n), if n == 1 { "row" } else { "rows" });
         bar = bar.child(text(label).font(k.ty.small).color(k.c.text_faint));
     }
+    bar = bar.child(crate::features::export::menu::button(id, e, vcx)); // WB-032
     let _ = s;
     bar
 }

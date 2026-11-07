@@ -44,7 +44,8 @@ the row cap, so exporting from it would silently drop data; and a glance at a ti
 
 - **Flow**: choosing a format opens `tx.save_file(FileDialogOptions { title: "Export results", directory: the
   project dir, file_name: Some("<tab-title>-<YYYYMMDD-HHMMSS>.<ext>"), .. }.filter(<name>, &[<ext>]), cb)`.
-  Cancelled dialog → nothing. Then a WB-010 `Job` "Export <file name>" starts: a fresh `QueryRequest` with
+  Cancelled dialog → nothing. Then a job "Export <file name>" starts (app-side, in the dock's **Exports** tab with
+  WB-010's status glyphs and toasts: WB-010's `JobRunner` only runs chctl steps): a fresh `QueryRequest` with
   `format: Format::Raw(<wire>)`, `max_rows: 0` (no cap), sessionless (the tab's session may be busy; `SET`s
   recorded in the session are replayed as `settings` where they are plain `SET k = v`), new `query_id`.
   Bytes go to `<path>.part` through a 1 MiB buffered writer on a worker; on success fsync and rename to `<path>`;
@@ -56,7 +57,7 @@ the row cap, so exporting from it would silently drop data; and a glance at a ti
   Either way the job fails with the server error and the partial file is deleted. (Data that legitimately ends with
   such a line is the accepted false positive; the job says "server reported an error at the end of the stream".)
 - **Progress and cancel**: the job shows bytes written, elapsed, and rows read when in-band progress or polling
-  is available (WB-027's `RunStats`), else bytes only. Cancel in the Jobs dock → WB-027's cancel path
+  is available (WB-027's `RunStats`), else bytes only. Cancel in the Exports tab → WB-027's cancel path
   (`KILL QUERY` on HTTP; kill the child on the Query API, with its "may still complete" note, which for a
   read-only SELECT is harmless). Finished: toast "Exported 40 123 456 rows (2.1 GiB) to orders.parquet" with
   "Reveal in Finder". The Query API route also warns before starting: "The Query API stops after about 30 s;
@@ -160,7 +161,7 @@ Scenes: `chart-time-line` (hourly counts), `chart-category-bar`, `chart-area-mul
 - [ ] Integration (`FakeClickHouse`): export of a generated 1 M-row cassette writes exactly the served bytes to
       the chosen path, the request has `default_format=Parquet` and no `max_result_rows`, and no `.part` remains;
       a mid-stream exception cassette leaves no file.
-- [ ] `rune::Runtime` test: Export ▾ → CSV → scripted save dialog path → a job appears in the Jobs dock; cancel
+- [ ] `rune::Runtime` test: Export ▾ → CSV → scripted save dialog path → a job appears in the dock's Exports tab; cancel
       sends `KILL QUERY` and removes the `.part` file.
 - [ ] `rune::Runtime` test: on a Query API target the Parquet item is disabled with its tooltip.
 - [ ] `rune::Runtime` test: moving the pointer within one X bucket commits no view (`live_only_events` count rises,
@@ -174,12 +175,14 @@ stacked bars, saving charts as images, dashboards.
 
 ## Files
 
-- Owns `wb-query/src/export.rs`, `wb-query/tests/export.rs`, `wb-app/src/features/export/{mod,menu,job}.rs`,
-  `wb-app/src/features/chart/{mod,detect,prepare,downsample,ticks,draw,hover,palette}.rs`,
+- Owns `wb-query/src/export.rs`, `wb-query/tests/export.rs`, `wb-app/src/features/export/{mod,menu,job,scenes,tests}.rs`,
+  `wb-app/src/features/chart/{mod,detect,prepare,downsample,ticks,draw,hover,palette,scenes,tests}.rs`,
   `wb-app/tests/{export,chart}.rs`, `fixtures/http/*/export-*.json` (new).
 - Registration points: `features/mod.rs` (two features), `features/results/panes.rs` (one line: `chart`; owned by
   WB-026), `state.rs` (one field per feature, only if it keeps state outside the query tab), `scenes.rs`,
-  `actions.rs` (`export.results`, `chart.kind_line`, `chart.kind_bar`, `chart.kind_area`).
+  `actions.rs` (`export.results`, `export.reveal` (the done toast's button), `chart.kind_line`, `chart.kind_bar`,
+  `chart.kind_area`). Two one-line seams in WB-026's files: the "Export ▾" button in `results/panes.rs`'s bar and the
+  cap notice's Export in `results/grid.rs` (WB-026's Log left both waiting for this issue).
 
 ## Notes
 
