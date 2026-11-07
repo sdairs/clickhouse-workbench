@@ -60,7 +60,8 @@ action that opens WB-021's form prefilled with host and port.
 
 Host matching: lower-case, strip a trailing dot, treat `localhost`, `127.0.0.1` and `::1` as one host; compare
 host and port against every endpoint of every target (local servers by their TCP and HTTP ports, remotes by their
-registered ports, Cloud by endpoint host).
+registered ports, Cloud by endpoint host; Cloud services and remotes also match on host alone when no port does, so a
+remote registered with only its HTTP port still matches its `system.clusters` native-port rows).
 
 **Fetching.** For each running ClickHouse target: the target's lineage `Inputs` from WB-035's cache (refetched if
 older than 60 s) and, if its graph has `Routes` edges, `SELECT cluster, shard_num, replica_num, host_name, port,
@@ -161,3 +162,12 @@ client discovery itself (WB-037).
   them directly into `infra::extract`. That is why neither is a hard dependency.
 - Postgres targets have no lineage; they appear as nodes and as ends of edges only.
 - `map.renderer` lives in `settings.toml` (WB-007), as 01-architecture's persistence table says.
+
+## Log
+
+- 2026-11-07 — merged. `wb-lineage::infra` (extract, layout, `to_mermaid`; ClickPipe sources share nodes with Kafka
+  engines on the same brokers; host normalisation; unknown hosts as nodes) and the singleton Map tab: lane toggles,
+  env filter, Copy as Mermaid, WB-035 camera and edge shapes, stale edges at 40% with "as of", chip presses into
+  Lineage/Table/Connections/Compare/Service, Register… prefill, `[map] renderer = "mermaid"` fallback (kit `mermaid`
+  feature). Idle Cloud services get only `cloud clickpipe list`. Six scenes. Doc drift: host-only match when no port
+  matches. Passed round 1.

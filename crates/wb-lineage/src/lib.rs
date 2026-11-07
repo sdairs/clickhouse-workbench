@@ -8,6 +8,7 @@
 mod engines;
 mod extract;
 pub mod ids;
+pub mod infra;
 pub mod layout;
 mod model;
 pub mod overlay;

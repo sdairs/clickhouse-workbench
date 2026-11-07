@@ -34,6 +34,7 @@ pub mod lineage;
 pub mod local_lifecycle;
 pub mod local_postgres;
 pub mod local_servers;
+pub mod map;
 pub mod nochctl;
 pub mod palette;
 pub mod prodsafety;
@@ -72,6 +73,7 @@ pub static FEATURES: &[&Feature] = &[
     &local_lifecycle::FEATURE,
     &local_postgres::FEATURE,
     &local_servers::FEATURE,
+    &map::FEATURE,
     &nochctl::FEATURE,
     &palette::FEATURE,
     &prodsafety::FEATURE,

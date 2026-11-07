@@ -1,0 +1,124 @@
+{
+  "captured_with": "hand-written (WB-036) from the shapes of fixtures/lineage/*.json, system.clusters and `cloud clickpipe list --json`; hosts are under .invalid",
+  "targets": [
+    {
+      "key": "local-clickhouse:%2Ffixture%2Facme:default",
+      "label": "default",
+      "lane": "local",
+      "env": "dev",
+      "status": "running",
+      "endpoints": [["localhost", 8123], ["localhost", 19000]]
+    },
+    {
+      "key": "local-postgres:%2Ffixture%2Facme:default-pg18",
+      "label": "default",
+      "lane": "local",
+      "postgres": true,
+      "status": "running",
+      "endpoints": [["localhost", 5432]]
+    },
+    {
+      "key": "cloud-service:00000000-0000-4000-8000-000000000001:00000000-0000-4000-8000-000000000005",
+      "label": "prod-eu",
+      "lane": "cloud",
+      "env": "prod",
+      "status": "running",
+      "endpoints": [["prod-eu.eu-west-1.aws.example.invalid", 8443], ["prod-eu.eu-west-1.aws.example.invalid", 9440]]
+    },
+    {
+      "key": "cloud-service:00000000-0000-4000-8000-000000000001:00000000-0000-4000-8000-000000000007",
+      "label": "staging",
+      "lane": "cloud",
+      "env": "staging",
+      "status": "idle",
+      "endpoints": [["staging.eu-west-1.aws.example.invalid", 8443]]
+    },
+    {
+      "key": "remote:8d6c3a52-1f0e-4a8e-9b51-0c2d6e5f7a10",
+      "label": "ch-shard-a",
+      "lane": "remote",
+      "env": "prod",
+      "status": "running",
+      "endpoints": [["ch-a.db.example.invalid", 8443], ["ch-a.db.example.invalid", 9440]]
+    },
+    {
+      "key": "remote:8d6c3a52-1f0e-4a8e-9b51-0c2d6e5f7a11",
+      "label": "ch-shard-b",
+      "lane": "remote",
+      "status": "unreachable",
+      "endpoints": [["ch-b.db.example.invalid", 8443], ["CH-B.db.example.invalid.", 9440]]
+    }
+  ],
+  "lineage": {
+    "local-clickhouse:%2Ffixture%2Facme:default": "kafka-mv-chain.json",
+    "cloud-service:00000000-0000-4000-8000-000000000001:00000000-0000-4000-8000-000000000005": "clickpipes-cloud.json",
+    "remote:8d6c3a52-1f0e-4a8e-9b51-0c2d6e5f7a10": {
+      "server": { "version": "24.12.3.47" },
+      "databases": [{ "name": "analytics", "engine": "Atomic", "engine_full": "Atomic" }],
+      "tables": [
+        {
+          "database": "analytics", "name": "events", "engine": "MergeTree",
+          "engine_full": "MergeTree ORDER BY ts SETTINGS index_granularity = 8192",
+          "create_table_query": "CREATE TABLE analytics.events (`ts` DateTime) ENGINE = MergeTree ORDER BY ts"
+        },
+        {
+          "database": "analytics", "name": "events_dist", "engine": "Distributed",
+          "engine_full": "Distributed('shards', 'analytics', 'events', rand())",
+          "create_table_query": "CREATE TABLE analytics.events_dist (`ts` DateTime) ENGINE = Distributed('shards', 'analytics', 'events', rand())"
+        },
+        {
+          "database": "analytics", "name": "kafka_orders", "engine": "Kafka",
+          "engine_full": "Kafka SETTINGS kafka_broker_list = 'kafka.invalid:9092', kafka_topic_list = 'orders', kafka_group_name = 'shard-a', kafka_format = 'JSONEachRow'",
+          "create_table_query": "CREATE TABLE analytics.kafka_orders (`id` UInt64) ENGINE = Kafka SETTINGS kafka_broker_list = 'kafka.invalid:9092', kafka_topic_list = 'orders', kafka_group_name = 'shard-a', kafka_format = 'JSONEachRow'"
+        }
+      ]
+    },
+    "remote:8d6c3a52-1f0e-4a8e-9b51-0c2d6e5f7a11": {
+      "server": { "version": "24.12.3.47" },
+      "databases": [{ "name": "analytics", "engine": "Atomic", "engine_full": "Atomic" }],
+      "tables": [
+        {
+          "database": "analytics", "name": "v_from_a", "engine": "View",
+          "as_select": "SELECT * FROM remoteSecure('ch-a.db.example.invalid:9440', 'analytics', 'events')",
+          "create_table_query": "CREATE VIEW analytics.v_from_a AS SELECT * FROM remoteSecure('ch-a.db.example.invalid:9440', 'analytics', 'events')"
+        }
+      ]
+    }
+  },
+  "stale": ["remote:8d6c3a52-1f0e-4a8e-9b51-0c2d6e5f7a11"],
+  "clusters": {
+    "local-clickhouse:%2Ffixture%2Facme:default": [
+      { "cluster": "wb_local", "shard_num": 1, "replica_num": 1, "host_name": "localhost", "port": 19000, "is_local": 0 }
+    ],
+    "remote:8d6c3a52-1f0e-4a8e-9b51-0c2d6e5f7a10": [
+      { "cluster": "shards", "shard_num": 1, "replica_num": 1, "host_name": "ch-a.db.example.invalid", "port": 9440, "is_local": 1 },
+      { "cluster": "shards", "shard_num": 2, "replica_num": 1, "host_name": "ch-b.db.example.invalid", "port": 9440, "is_local": 0 },
+      { "cluster": "shards", "shard_num": 3, "replica_num": 1, "host_name": "ch-c.db.example.invalid", "port": 9000, "is_local": 0 }
+    ]
+  },
+  "clickpipes": {
+    "cloud-service:00000000-0000-4000-8000-000000000001:00000000-0000-4000-8000-000000000005": [
+      {
+        "id": "00000000-0000-4000-8000-0000000000b1",
+        "name": "orders-kafka",
+        "state": "Running",
+        "source": { "kafka": { "type": "confluent", "brokers": "kafka.invalid:9092", "topics": "orders", "consumerGroup": "clickpipes-orders", "authentication": "FAKE-AUTH-SCRAM-SHA-512" } },
+        "destination": { "database": "ingest", "table": "events" }
+      },
+      {
+        "id": "00000000-0000-4000-8000-0000000000a2",
+        "name": "logs-s3",
+        "state": "Stopped",
+        "source": { "objectStorage": { "type": "s3", "url": "https://wb-bucket.s3.invalid/landing/*.json?X-Amz-Credential=AKIAFAKEFAKEFAKE", "authentication": "FAKE-AUTH-IAM-USER" } },
+        "destination": { "database": "ingest", "table": "logs" }
+      }
+    ]
+  },
+  "consumers": [
+    { "target": "cloud-service:00000000-0000-4000-8000-000000000001:00000000-0000-4000-8000-000000000005", "name": "orders-api", "client": "Python (clickhouse-connect)" },
+    { "target": "cloud-service:00000000-0000-4000-8000-000000000001:00000000-0000-4000-8000-000000000005", "name": "Grafana", "client": "Grafana" }
+  ],
+  "pairs": [
+    { "left": "local-clickhouse:%2Ffixture%2Facme:default", "right": "cloud-service:00000000-0000-4000-8000-000000000001:00000000-0000-4000-8000-000000000005" }
+  ]
+}

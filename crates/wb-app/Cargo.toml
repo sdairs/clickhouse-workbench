@@ -15,7 +15,7 @@ async-trait = "0.1.92"
 log = "0.4.35"
 regex = "1.13.1"
 rune = { workspace = true, features = ["native-file-dialog"] }
-rune-kit.workspace = true
+rune-kit = { workspace = true, features = ["mermaid"] }
 rune-mac.workspace = true
 semver = "1.0.28"
 serde = { version = "1.0.229", features = ["derive"] }
