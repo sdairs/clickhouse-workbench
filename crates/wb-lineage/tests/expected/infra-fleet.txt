@@ -1,0 +1,27 @@
+node cl:Grafana Clients "Grafana" "Grafana"
+node cl:orders-api Clients "orders-api" "Python (clickhouse-connect)"
+node src:kafka:b0.kafka.invalid:9092,b1.kafka.invalid:9092 Source { scheme: "kafka" } "Kafka ×2" "b0.kafka.invalid:9092, b1.kafka.invalid:9092"
+node src:kafka:kafka.invalid:9092 Source { scheme: "kafka" } "Kafka" "kafka.invalid:9092"
+node src:pg:pg.invalid:5432 Source { scheme: "pg" } "PostgreSQL" "pg.invalid:5432"
+node src:s3:wb-bucket.s3.invalid/landing/ Source { scheme: "s3" } "S3" "wb-bucket.s3.invalid/landing/"
+node src:s3:wb-fixtures.invalid/logs/ Source { scheme: "s3" } "S3" "wb-fixtures.invalid/logs/"
+node tg:cloud-service:00000000-0000-4000-8000-000000000001:00000000-0000-4000-8000-000000000005 Target(Cloud) "prod-eu" "prod"
+node tg:cloud-service:00000000-0000-4000-8000-000000000001:00000000-0000-4000-8000-000000000007 Target(Cloud) "staging" "staging"
+node tg:local-clickhouse:%2Ffixture%2Facme:default Target(Local) "default" "dev"
+node tg:local-postgres:%2Ffixture%2Facme:default-pg18 Target(Local) "default" ""
+node tg:remote:8d6c3a52-1f0e-4a8e-9b51-0c2d6e5f7a10 Target(Remote) "ch-shard-a" "prod"
+node tg:remote:8d6c3a52-1f0e-4a8e-9b51-0c2d6e5f7a11 Target(Remote) "ch-shard-b" ""
+node uh:ch-c.db.example.invalid:9000 UnknownHost "ch-c.db.example.invalid:9000" "unregistered"
+edge src:kafka:b0.kafka.invalid:9092,b1.kafka.invalid:9092 -> tg:cloud-service:00000000-0000-4000-8000-000000000001:00000000-0000-4000-8000-000000000005 StreamEngine label=Some("ingest.kafka_events") stale=false by=Some("t:ingest.kafka_events")
+edge src:kafka:kafka.invalid:9092 -> tg:cloud-service:00000000-0000-4000-8000-000000000001:00000000-0000-4000-8000-000000000005 ClickPipe { pipe_id: "00000000-0000-4000-8000-0000000000b1", state: "Running" } label=Some("orders-kafka · Running") stale=false by=Some("p:00000000-0000-4000-8000-0000000000b1")
+edge src:kafka:kafka.invalid:9092 -> tg:local-clickhouse:%2Ffixture%2Facme:default StreamEngine label=Some("raw.kafka_events") stale=false by=Some("t:raw.kafka_events")
+edge src:kafka:kafka.invalid:9092 -> tg:remote:8d6c3a52-1f0e-4a8e-9b51-0c2d6e5f7a10 StreamEngine label=Some("analytics.kafka_orders") stale=false by=Some("t:analytics.kafka_orders")
+edge src:pg:pg.invalid:5432 -> tg:local-clickhouse:%2Ffixture%2Facme:default ExternalEngine label=Some("raw.pg_users") stale=false by=Some("t:raw.pg_users")
+edge src:s3:wb-bucket.s3.invalid/landing/ -> tg:cloud-service:00000000-0000-4000-8000-000000000001:00000000-0000-4000-8000-000000000005 ClickPipe { pipe_id: "00000000-0000-4000-8000-0000000000a2", state: "Stopped" } label=Some("logs-s3 · Stopped") stale=false by=Some("p:00000000-0000-4000-8000-0000000000a2")
+edge src:s3:wb-fixtures.invalid/logs/ -> tg:local-clickhouse:%2Ffixture%2Facme:default ExternalEngine label=Some("raw.rmv_s3") stale=false by=Some("t:raw.rmv_s3")
+edge tg:cloud-service:00000000-0000-4000-8000-000000000001:00000000-0000-4000-8000-000000000005 -> cl:Grafana Consumer label=Some("Grafana") stale=false by=None
+edge tg:cloud-service:00000000-0000-4000-8000-000000000001:00000000-0000-4000-8000-000000000005 -> cl:orders-api Consumer label=Some("orders-api") stale=false by=None
+edge tg:local-clickhouse:%2Ffixture%2Facme:default -> tg:cloud-service:00000000-0000-4000-8000-000000000001:00000000-0000-4000-8000-000000000005 ComparePair label=Some("compare") stale=false by=None
+edge tg:remote:8d6c3a52-1f0e-4a8e-9b51-0c2d6e5f7a10 -> tg:remote:8d6c3a52-1f0e-4a8e-9b51-0c2d6e5f7a11 Distributed { cluster: "shards" } label=Some("Distributed · shards") stale=false by=Some("t:analytics.events_dist")
+edge tg:remote:8d6c3a52-1f0e-4a8e-9b51-0c2d6e5f7a10 -> uh:ch-c.db.example.invalid:9000 Distributed { cluster: "shards" } label=Some("Distributed · shards") stale=false by=Some("t:analytics.events_dist")
+edge tg:remote:8d6c3a52-1f0e-4a8e-9b51-0c2d6e5f7a11 -> tg:remote:8d6c3a52-1f0e-4a8e-9b51-0c2d6e5f7a10 RemoteFunction label=Some("analytics.v_from_a") stale=true by=Some("t:analytics.v_from_a")

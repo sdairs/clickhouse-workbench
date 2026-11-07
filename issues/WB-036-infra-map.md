@@ -60,7 +60,8 @@ action that opens WB-021's form prefilled with host and port.
 
 Host matching: lower-case, strip a trailing dot, treat `localhost`, `127.0.0.1` and `::1` as one host; compare
 host and port against every endpoint of every target (local servers by their TCP and HTTP ports, remotes by their
-registered ports, Cloud by endpoint host).
+registered ports, Cloud by endpoint host; Cloud services and remotes also match on host alone when no port does, so a
+remote registered with only its HTTP port still matches its `system.clusters` native-port rows).
 
 **Fetching.** For each running ClickHouse target: the target's lineage `Inputs` from WB-035's cache (refetched if
 older than 60 s) and, if its graph has `Routes` edges, `SELECT cluster, shard_num, replica_num, host_name, port,

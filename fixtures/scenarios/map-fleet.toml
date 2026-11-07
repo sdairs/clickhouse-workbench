@@ -1,0 +1,54 @@
+# WB-036: the infrastructure map over every location: WB-023's `fleet-mixed` (local `default`
+# running and `test` stopped plus a local Postgres in `/fixture/acme`, the WB-017 mixed Cloud
+# services with `staging` idle, the WB-020 mixed Postgres) and `cloud clickpipe list` for any
+# service (the map reads an idle service's ClickPipes without querying it). No rule mutates.
+#
+#   WB_FAKE_CHCTL=fixtures/scenarios/map-fleet.toml cargo run -p wb-app
+name = "map-fleet"
+chctl_version = "0.5.0"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--global", "--json"]
+stdout = "chctl/local-clickhouse-list-global.projects.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+cwd = "/fixture/acme"
+stdout = "chctl/local-clickhouse-list.mixed.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+stdout = "chctl/local-clickhouse-list.empty.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+cwd = "/fixture/acme"
+stdout = "chctl/local-postgres-list.populated.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.api-key.json"
+
+[[rule]]
+argv = ["cloud", "org", "list", "--json"]
+stdout = "chctl/cloud-org-list.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+stdout = "chctl/cloud-service-list.mixed.json"
+
+[[rule]]
+argv = ["cloud", "postgres", "list", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+stdout = "chctl/cloud-postgres-list.mixed.json"
+
+[[rule]]
+argv = ["cloud", "clickpipe", "list", "*", "--org-id", "00000000-0000-4000-8000-000000000001", "--json"]
+stdout = "chctl/cloud-clickpipe-list.json"

@@ -83,6 +83,8 @@ pub static ACTIONS: &[&Action] = &[
     &crate::features::local_postgres::START,
     &crate::features::local_postgres::STOP,
     &crate::features::local_postgres::STOP_ALL,
+    &crate::features::map::COPY_MERMAID,
+    &crate::features::map::OPEN,
     &palette::OPEN,
     &crate::features::projects::CLOSE,
     &crate::features::projects::COPY_INIT_COMMAND,
