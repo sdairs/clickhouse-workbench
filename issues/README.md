@@ -79,7 +79,7 @@ Size: **S** ≤ half a day of agent work, **M** ≤ a day, **L** more (split it 
 | [WB-043](WB-043-libghostty-spike.md) | ~~Spike: libghostty-vt~~ — Ghostty dropped; kept alacritty compat fixtures and benches | wb-term | M | 041-A | done |
 | [WB-044](WB-044-context-bridge.md) | Context bridge (MCP over unix socket, `wb-bridge-stdio` shim) | wb-bridge, wb-app | L | 006, 025 | done |
 | [WB-045](WB-045-agent-launcher.md) | Agent launcher profiles (ClickCode, Claude Code, Codex, OpenCode, shell) | wb-core, wb-app | M | 042, 044 | done |
-| [WB-046](WB-046-activity-timeline.md) | Activity timeline across chctl, Cloud and DDL | wb-core, wb-app | L | 008, 017, 024-b, 028, 045 | todo |
+| [WB-046](WB-046-activity-timeline.md) | Activity timeline across chctl, Cloud and DDL | wb-core, wb-app | L | 008, 017, 024-b, 028, 045 | done |
 | [WB-047](WB-047-live-refresh.md) | Live refresh from the journal and filesystem events | wb-core, wb-app | M | 006, 046 | todo |
 
 WB-044's tools that need results, lineage, compare or activity (WB-026, 034, 039, 046) return `not_available` until

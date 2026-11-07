@@ -1,0 +1,91 @@
+[
+  {
+    "actorDetails": "ClickHouse support",
+    "actorId": "support",
+    "actorType": "support",
+    "createdAt": "2026-11-04T09:00:00Z",
+    "id": "00000000-0000-4000-8000-0000000ac001",
+    "organizationId": "00000000-0000-4000-8000-000000000001",
+    "serviceId": "00000000-0000-4000-8000-000000000011",
+    "type": "service_maintenance_start"
+  },
+  {
+    "actorDetails": "ana@example.com",
+    "actorId": "00000000-0000-4000-8000-0000000a0001",
+    "actorIpAddress": "192.0.2.10",
+    "actorType": "user",
+    "createdAt": "2026-11-04T16:20:00Z",
+    "id": "00000000-0000-4000-8000-0000000ac002",
+    "organizationId": "00000000-0000-4000-8000-000000000001",
+    "serviceId": "00000000-0000-4000-8000-000000000013",
+    "type": "service_stop",
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:132.0) Gecko/20100101 Firefox/132.0"
+  },
+  {
+    "actorDetails": "ci-deploy",
+    "actorId": "00000000-0000-4000-8000-0000000a0002",
+    "actorIpAddress": "198.51.100.7",
+    "actorType": "api",
+    "createdAt": "2026-11-05T08:30:00Z",
+    "id": "00000000-0000-4000-8000-0000000ac003",
+    "keyUpdateType": "created",
+    "organizationId": "00000000-0000-4000-8000-000000000001",
+    "type": "key_create",
+    "userAgent": "clickhousectl/0.5.0"
+  },
+  {
+    "actorDetails": "dev-laptop",
+    "actorId": "00000000-0000-4000-8000-0000000a0003",
+    "actorIpAddress": "192.0.2.44",
+    "actorType": "api",
+    "createdAt": "2026-11-05T10:02:10Z",
+    "id": "00000000-0000-4000-8000-0000000ac004",
+    "organizationId": "00000000-0000-4000-8000-000000000001",
+    "serviceId": "00000000-0000-4000-8000-000000000011",
+    "type": "service_update_autoscaling_replicas",
+    "userAgent": "clickhousectl/0.5.0 (agent=claude-code)"
+  },
+  {
+    "actorDetails": "internal/system",
+    "actorId": "system",
+    "actorType": "system",
+    "createdAt": "2026-11-05T18:00:00Z",
+    "id": "00000000-0000-4000-8000-0000000ac005",
+    "organizationId": "00000000-0000-4000-8000-000000000001",
+    "serviceId": "00000000-0000-4000-8000-000000000013",
+    "type": "service_idle"
+  },
+  {
+    "actorDetails": "ana@example.com",
+    "actorId": "00000000-0000-4000-8000-0000000a0001",
+    "actorIpAddress": "192.0.2.10",
+    "actorType": "user",
+    "createdAt": "2026-11-06T08:00:00Z",
+    "id": "00000000-0000-4000-8000-0000000ac006",
+    "organizationId": "00000000-0000-4000-8000-000000000001",
+    "type": "user_login",
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+  },
+  {
+    "actorDetails": "internal/system",
+    "actorId": "system",
+    "actorType": "system",
+    "createdAt": "2026-11-06T09:15:00Z",
+    "id": "00000000-0000-4000-8000-0000000ac007",
+    "organizationId": "00000000-0000-4000-8000-000000000001",
+    "serviceId": "00000000-0000-4000-8000-000000000014",
+    "type": "service_teleport"
+  },
+  {
+    "actorDetails": "dev-laptop",
+    "actorId": "00000000-0000-4000-8000-0000000a0003",
+    "actorIpAddress": "192.0.2.44",
+    "actorType": "api",
+    "createdAt": "2026-11-06T11:58:31Z",
+    "id": "00000000-0000-4000-8000-0000000ac008",
+    "organizationId": "00000000-0000-4000-8000-000000000001",
+    "serviceId": "00000000-0000-4000-8000-000000000011",
+    "type": "service_start",
+    "userAgent": "clickhousectl/0.5.0"
+  }
+]

@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 async-trait = "0.1.92"
+libc = "0.2.191"
 log = "0.4.35"
 regex = "1.13.1"
 rune = { workspace = true, features = ["native-file-dialog"] }

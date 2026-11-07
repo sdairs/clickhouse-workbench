@@ -59,6 +59,7 @@ pub static PAGE_TABS: &[&ServicePageTab] = &[
     &overview::TAB,
     &crate::features::cloud_postgres::page::TAB,
     &crate::features::connections::PAGE_TAB,
+    &crate::features::activity::PAGE_TAB,
 ];
 
 /// One open Service page.

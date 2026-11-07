@@ -34,8 +34,8 @@ The agent supervisor's question is "what did my agents just do to my infrastruct
 | --- | --- | --- |
 | Command log (WB-008) | live, in-process | `CommandRecord`s with `mutating = true` (start/stop/create/delete/scale/install/auth login/logout…), with outcome; reads never |
 | chctl journal (CHG-02) | on change (WB-047) or every 10 s; absent → skipped, source chip "journal: not available (CHG-02)" | every mutating entry not produced by this app |
-| Cloud activity | every 60 s per org while the window is visible, and on Activity tab open | entries from `cloud activity list` since the per-org watermark |
-| `system.query_log` DDL | every 15 s per *running* ClickHouse target that is local, remote, or Cloud with state `running` | statements below |
+| Cloud activity | every 60 s per org while the window is visible, and on Activity tab open (once a timeline has shown this session) | entries from `cloud activity list` since the per-org watermark |
+| `system.query_log` DDL | every 15 s per *running* ClickHouse target that is local, remote, or Cloud with state `running` (once a timeline has shown this session) | statements below |
 
 Never wake an idle Cloud service and never use the Query API path for this: Cloud targets are polled only over
 `HttpDirect` while running, and skipped (source chip says why) otherwise. First load reads the last 7 days
@@ -49,7 +49,7 @@ SELECT event_time_microseconds, query_id, query_kind, type, user, current_databa
        exception_code, exception, interface, client_name, client_hostname, os_user, http_user_agent,
        toString(address) AS address, log_comment, initial_query_id
 FROM system.query_log
-WHERE event_date >= toDate({since}) AND event_time_microseconds > {since}
+WHERE event_date >= toDate({since}) - 1 AND event_time_microseconds > {since}
   AND type = 'QueryFinish'                    -- with "Include failed": type IN ('QueryFinish', 'ExceptionBeforeStart', 'ExceptionWhileProcessing')
   AND query_kind IN ('Create', 'Drop', 'Alter', 'Rename', 'Undrop', 'Grant', 'Revoke')
   AND is_initial_query = 1                    -- one row per statement across replicas and ON CLUSTER fan-out
@@ -58,13 +58,13 @@ LIMIT 2000
 SETTINGS log_queries = 0                -- the poll itself stays out of the log
 ```
 
-`{since}` is an app-generated `DateTime64(6)` literal. `Grant`/`Revoke` become kind *auth*; `TRUNCATE` arrives as
+`{since}` is an app-generated `toDateTime64('…', 6, 'UTC')` literal; `event_date` is in the server's time zone, hence the day before, and the row also selects `toUnixTimestamp64Micro(event_time_microseconds) AS event_us` so its time never depends on the server's zone. `Grant`/`Revoke` become kind *auth*; `TRUNCATE` arrives as
 `Drop` and is labelled from the statement text. `query_log` is flushed every ~7.5 s by default, so DDL lands with that
 delay. Errors: `ACCESS_DENIED` (497), `UNKNOWN_TABLE` (log disabled) or unreachable → per-target source chip
 ("DDL history unavailable on prod-eu: no access to system.query_log"), polling backs off to 5 min, never a toast.
 
 **Cloud activity.** `clickhousectl cloud activity list --org-id O --from-date <UTC date of watermark>
---to-date <UTC today> --json` (dates are whole UTC days, so filter `createdAt > watermark` locally). Fields read:
+--to-date <UTC tomorrow> --json` (dates are whole UTC days and `--to-date` is exclusive, so filter `createdAt > watermark` locally). Fields read:
 `id`, `type`, `createdAt`, `actorType` (`user`/`support`/`system`/`api`), `actorId`, `actorDetails`,
 `actorIpAddress`, `userAgent`, `serviceId`, `organizationId`, `targetResourceIds`, `keyUpdateType`; unknown
 `type` values are shown verbatim. Kinds: `service_*`/`postgres_action`/`backup_*` → lifecycle, `user_*`/`key_*`/
@@ -108,8 +108,8 @@ into one event with both records (chctl actor kept, Cloud adds the server-side t
 source record in the inspector.
 
 **Timeline UI.** Grouped by local day with sticky day headers (`.sticky_top`), newest first, in a virtualized list
-(`virtual_rows`, rows keyed by event id so live inserts don't jump). Row: time, actor badge (with Inferred shown as a
-dotted badge and "?" tooltip), target chip, one-line summary, outcome icon. Filters (chips + search): actor (you,
+(`virtual_rows`, rows keyed by event id so live inserts don't jump). Row: time, actor badge (with Inferred shown as an
+outline badge with "?" and the reason as a tooltip: Rune has no dashed strokes at the pinned rev), target chip, one-line summary, outcome icon. Filters (chips + search): actor (you,
 agent — with one sub-chip per session —, workbench, Cloud console, Cloud system, API key, unknown), target (picker),
 kind (lifecycle, DDL, auth, data, other), "Include failed", free text over summary and SQL. A source health strip
 lists each source's state (ok / not available / error with code / last fetched). Empty: "Nothing changed in the last
@@ -125,13 +125,13 @@ selectable mono block with query_id, user, client, "Open in query tab" (on that 
 `clickhousectl/0.5.0 (agent=claude-code)`, system, support), `fixtures/query/query-log-ddl.json`.
 
 ```rust
-pub struct ActivityEvent { pub id: EventId, pub at: DateTime<Utc>, pub actor: Actor, pub confidence: Confidence,
+pub struct ActivityEvent { pub id: EventId, pub at: Ts /* µs since the epoch, UTC: no chrono in wb-core */, pub actor: Actor, pub confidence: Confidence,
     pub target: Option<TargetId>, pub kind: ActivityKind, pub summary: String, pub outcome: Outcome,
     pub sources: Vec<SourceRecord>, pub children: Vec<EventId>, pub session: Option<SessionId> }
 pub enum Actor { You, Agent { id: String, session: Option<SessionId> }, Workbench, CloudConsole { user: Option<String> },
     ApiKey { key_id: String }, CloudSystem, CloudSupport, Unknown { hint: String } }
 pub enum ActivityKind { Lifecycle, Ddl, Auth, Data, Other }
-pub enum SourceRecord { Command(CommandRecordId), Journal(JournalEntry), Cloud(CloudActivity), Ddl(DdlRow) }
+pub enum SourceRecord { Command(CommandRecord), Journal(JournalEntry), Cloud(CloudActivity), Ddl(DdlRow) } // the redacted record, for the inspector
 pub struct ActivityStore; impl ActivityStore {
     pub fn query(&self, f: &ActivityFilter) -> Vec<&ActivityEvent>;          // newest first
     pub fn ingest(&mut self, batch: SourceBatch) -> IngestOutcome;          // attribution + dedup, returns new/merged ids
@@ -202,3 +202,12 @@ events (INSERT volumes) beyond the `Data` kind placeholder; persisting the timel
   running session recorded.
 - Cloud `query_log` on SharedMergeTree services: confirm `clusterAllReplicas('default', …)` is the right cluster
   name for the service and that `is_initial_query = 1` removes replicated DDL copies (check on a scratch service).
+
+## Log
+
+- 2026-11-07 — merged. `wb-core::activity` store (order-independent re-derivation, attribution rules with
+  exact/inferred, dedup, filters, poller that never touches idle/stopped targets and backs off) over command log,
+  CHG-02 journal (fallback "not available"), `cloud activity list` and DDL from `query_log` (HttpDirect only,
+  `redact_sql`). Activity tab with day headers, filters, source health strip, inspector; same store on the Service
+  page and Fleet "Recent activity". Cloud fixture shaped from one read-only run in the CLICKHOUSECTL_CLI org. Doc drift:
+  `--to-date` is exclusive, time-zone-safe DDL SQL, outline "?" badge for inferred. Passed round 1.

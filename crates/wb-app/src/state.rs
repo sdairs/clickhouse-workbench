@@ -7,6 +7,7 @@
 
 #[derive(Default)]
 pub struct AppState {
+    pub activity: crate::features::activity::State,
     pub agents: crate::features::agents::State,
     pub bridge: crate::features::bridge::State,
     pub chart: crate::features::chart::State,

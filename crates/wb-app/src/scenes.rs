@@ -18,6 +18,14 @@ pub type Scene = (&'static str, fn(&mut AppState));
 #[rustfmt::skip]
 pub static SCENES: &[Scene] = &[
     ("empty", |_| {}),
+    ("activity-empty", crate::features::activity::scenes::empty),
+    ("activity-filtered-agent", crate::features::activity::scenes::filtered_agent),
+    ("activity-inspector-cloud", crate::features::activity::scenes::inspector_cloud),
+    ("activity-inspector-ddl", crate::features::activity::scenes::inspector_ddl),
+    ("activity-loading", crate::features::activity::scenes::loading),
+    ("activity-populated", crate::features::activity::scenes::populated),
+    ("activity-service-page", crate::features::activity::scenes::service_page),
+    ("activity-sources-degraded", crate::features::activity::scenes::sources_degraded),
     ("agents-menu-detected", crate::features::agents::scenes::menu_detected),
     ("agents-missing-binary", crate::features::agents::scenes::missing_binary),
     ("agents-sidebar-states", crate::features::agents::scenes::sidebar_states),
@@ -153,6 +161,7 @@ pub static SCENES: &[Scene] = &[
     ("fleet-first-run", crate::features::fleet::scenes::first_run),
     ("fleet-loading", crate::features::fleet::scenes::loading),
     ("fleet-populated", crate::features::fleet::scenes::populated),
+    ("fleet-recent-activity", crate::features::activity::scenes::fleet_recent),
     ("fleet-signed-out", crate::features::fleet::scenes::signed_out),
     ("fleet-stale", crate::features::fleet::scenes::stale),
     ("history-empty", crate::features::history::scenes::empty),

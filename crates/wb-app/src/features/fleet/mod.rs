@@ -316,7 +316,9 @@ pub fn page(s: &AppState, cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) -> El {
             body = body.child(strip);
         }
         body = body.child(grid(s, cx, vcx));
-        if let Some(a) = activity::view(s, vcx) {
+        if let Some(a) =
+            crate::features::activity::fleet_strip::view(s, vcx).or_else(|| activity::view(s, vcx))
+        {
             body = body.child(a);
         }
     }
