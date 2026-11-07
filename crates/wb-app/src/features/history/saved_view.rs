@@ -13,48 +13,24 @@ use super::saved::{
 use crate::feature::ViewCtx;
 use crate::shell::{self, TabId};
 use crate::state::AppState;
+use crate::widgets::modal::Modal as _;
 
 /// The error envelope (02-ux; as Connections draws it): ✕ and a title, the message, the
 /// expandable details, the guidance, and Retry where a read can run again.
 fn envelope(k: &Kit, key: &str, title: &str, e: &ErrorView, open: bool, retry: Option<El>) -> El {
-    let mut card = rune_kit::Card::new()
-        .title(title.to_owned(), Some(k.glyph.close))
-        .description(e.message.clone());
-    if let Some(d) = &e.details {
-        card = card.child(
-            rune_kit::Collapsible::new("Details", open)
-                .child(
-                    text(d.clone())
-                        .key(format!("{key}/details"))
-                        .font(k.ty.mono)
-                        .color(k.c.text_muted)
-                        .wrap()
-                        .selectable(true),
-                )
-                .on_toggle(|s: &mut AppState| {
-                    s.history.saved.details_open = !s.history.saved.details_open;
-                })
-                .build(k),
-        );
-    }
-    for g in &e.guidance {
-        card = card.child(
-            text(g.clone())
-                .font(k.ty.small)
-                .color(k.c.text_muted)
-                .wrap()
-                .w_full(),
-        );
-    }
-    if let Some(r) = retry {
-        card = card.action(r);
-    }
-    rune::el()
-        .key(key.to_owned())
-        .role("alert")
-        .label(format!("{title}: {}", e.message))
-        .w_full()
-        .child(card.accent(k.c.danger.fg).build(k))
+    crate::widgets::error_envelope::build(
+        k,
+        crate::widgets::error_envelope::Envelope {
+            key,
+            title,
+            message: &e.message,
+            details: e.details.as_deref(),
+            guidance: &e.guidance,
+            open,
+        },
+        |s: &mut AppState| s.history.saved.details_open = !s.history.saved.details_open,
+        retry.into_iter().collect(),
+    )
 }
 
 /// The pane.
@@ -108,40 +84,32 @@ pub fn view(s: &AppState, tab: TabId, vcx: &mut ViewCtx<'_>) -> El {
         Some(r) => format!("Update “{}”…", r.name),
         None => "Save to Cloud…".to_owned(),
     };
+    // A side-pane action, not the window's primary one: neutral and its own width (FU-12 11).
     let mut save = Button::new(save_label)
-        .variant(ButtonVariant::Submit)
+        .variant(ButtonVariant::Neutral)
         .control_size(ControlSize::Small)
         .disabled(block.is_some() || busy)
         .on_press(|s: &mut AppState| open_dialog(s));
     if let Some(why) = block {
         save = save.help(why);
     }
-    let mut out = pane
-        .child(header)
-        .child(save.build(k).key("history/saved/save"));
+    let mut out = pane.child(header).child(
+        row()
+            .w_full()
+            .child(save.build(k).key("history/saved/save")),
+    );
     if let Some(why) = block {
-        // The reason once, and the way out (as the Cloud service inspector offers it).
-        let use_key = crate::features::cloud_auth::USE_API_KEY.run;
+        // The reason once, and the way out: the Cloud inspector's compact note (FU-12 11).
         out = out.child(
             col()
+                .key("history/saved/readonly")
+                .role("status")
+                .label(why)
                 .w_full()
-                .gap(6.0)
-                .child(
-                    text(why)
-                        .key("history/saved/readonly")
-                        .font(k.ty.small)
-                        .color(k.c.text_muted)
-                        .wrap()
-                        .w_full(),
-                )
-                .child(
-                    Button::new("Use API key…")
-                        .variant(ButtonVariant::Outline)
-                        .control_size(ControlSize::Small)
-                        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| use_key(s, tx))
-                        .build(k)
-                        .key("history/saved/use-key"),
-                ),
+                .child(crate::features::cloud_lifecycle::actions::use_key_note(
+                    vcx,
+                    "history/saved/use-key",
+                )),
         );
     }
     if let Some(e) = &st.error {
@@ -452,7 +420,7 @@ fn dialog(s: &AppState, vcx: &mut ViewCtx<'_>) {
         .click_outside(false)
         .child(body.child(buttons))
         .on_close(|s: &mut AppState| s.history.saved.dialog = None)
-        .build(k, vcx.layer);
+        .mount(k, vcx.layer);
 }
 
 /// A dialog that is never shown: `on_edit` accessors need a place to write if the dialog
@@ -505,5 +473,5 @@ fn confirm_delete(s: &AppState, vcx: &mut ViewCtx<'_>) {
     .description("The saved query is removed for everyone in the organization.")
     .child(buttons)
     .on_close(|s: &mut AppState| s.history.saved.confirm_delete = None)
-    .build(k, vcx.layer);
+    .mount(k, vcx.layer);
 }

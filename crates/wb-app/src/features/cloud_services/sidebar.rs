@@ -143,8 +143,8 @@ fn section(s: &AppState, org: &str, name: &str, vcx: &mut ViewCtx<'_>) -> Sideba
         let mut any = false;
         match fit {
             rows::DetailFit::Full => r = r.detail(detail.clone()),
-            rows::DetailFit::Cut(w) => {
-                trailing = trailing.child(rows::cut_detail(k, &detail, w));
+            rows::DetailFit::Lead(n) => {
+                trailing = trailing.child(rows::lead_detail(k, &rows::lead(&detail, n)));
                 any = true;
             }
             rows::DetailFit::Drop => {}

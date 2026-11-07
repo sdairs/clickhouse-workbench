@@ -140,7 +140,7 @@ fn instance(s: &AppState, t: &Target, vcx: &mut ViewCtx<'_>) -> Inspector {
                 vcx,
                 t.version
                     .as_deref()
-                    .map_or_else(|| format!("pg{major}"), |v| format!("pg{major} ({v})")),
+                    .map_or_else(|| major.clone(), str::to_owned),
             ),
         ));
     if let Some(p) = ch_rows::port(t, Protocol::Postgres) {
@@ -169,6 +169,16 @@ fn instance(s: &AppState, t: &Target, vcx: &mut ViewCtx<'_>) -> Inspector {
     // Remove stays visible on a running instance, disabled with "Stop it first".
     let remove = button(s, vcx, "remove", "Remove…", &actions::REMOVE);
     body = body.child(buttons.child(remove));
+    // A disabled Remove… says why on screen, not only in its tooltip (FU-12 10).
+    if let Err(why) = (actions::REMOVE.enabled)(s) {
+        body = body.child(
+            text(format!("Remove: {why}"))
+                .key(format!("{KEY}/remove-why"))
+                .font(k.ty.small)
+                .color(k.c.text_muted)
+                .wrap(),
+        );
+    }
     let (name, _) = name_major(t).unwrap_or_default();
     let mut commands = vec![list_command(&project)];
     commands.push(super::display_in(
@@ -195,6 +205,24 @@ fn project_by_id(s: &AppState, pid: &str) -> Option<PathBuf> {
         .map(|p| p.path.clone())
 }
 
+/// chctl's `docker_unavailable` message as paragraphs: its first line cut to the innermost
+/// cause ("Docker is not available: … : the socket was not found." → "The socket was not
+/// found."), then each guidance line.
+pub fn docker_paragraphs(message: &str) -> Vec<String> {
+    let mut lines = message.lines().map(str::trim).filter(|l| !l.is_empty());
+    let mut out = Vec::new();
+    if let Some(first) = lines.next() {
+        let cause = first.rsplit(": ").next().unwrap_or(first).trim();
+        let mut c = cause.chars();
+        out.push(match c.next() {
+            Some(h) => h.to_uppercase().chain(c).collect(),
+            None => first.to_owned(),
+        });
+    }
+    out.extend(lines.map(str::to_owned));
+    out
+}
+
 fn docker(s: &AppState, pid: &str, vcx: &mut ViewCtx<'_>) -> Option<Inspector> {
     let project = project_by_id(s, pid)?;
     let k = vcx.th.kit;
@@ -215,13 +243,22 @@ fn docker(s: &AppState, pid: &str, vcx: &mut ViewCtx<'_>) -> Option<Inspector> {
                 .wrap(),
         )
         .child(
-            text(message)
+            // One paragraph per line, the innermost cause only, `code` in mono (FU-12 10).
+            col()
                 .key(format!("{KEY}/message"))
-                .font(k.ty.ui)
-                .color(k.c.text_muted)
-                .selectable(true)
-                .selection_color(k.selection())
-                .wrap(),
+                .role("group")
+                .label(message.clone())
+                .w_full()
+                .gap(8.0)
+                .children(docker_paragraphs(&message).into_iter().map(|p| {
+                    crate::features::cloud_postgres::page::code_text(&p)
+                        .font(k.ty.ui)
+                        .color(k.c.text_muted)
+                        .selectable(true)
+                        .selection_color(k.selection())
+                        .wrap()
+                        .a11y_hidden()
+                })),
         )
         .child(
             row().w_full().child(

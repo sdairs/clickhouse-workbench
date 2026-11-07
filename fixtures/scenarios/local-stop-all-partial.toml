@@ -1,6 +1,6 @@
 # WB-013: "Stop all" in `/fixture/acme` (`default` and `dev` running): `local clickhouse stop-all
 # --json` exits 0, but `dev` did not stop (`stopped: false` with an `error`): the job is "partly
-# failed". The next list shows `dev` still running.
+# failed". The next list shows `default` stopped and `dev` still running.
 name = "local-stop-all-partial"
 chctl_version = "0.5.0"
 
@@ -44,6 +44,14 @@ stdout = "chctl/local-list.json"
 argv = ["local", "clickhouse", "stop-all", "--json"]
 cwd = "/fixture/acme"
 stdout = "chctl/local-clickhouse-stop-all.partial.json"
+set = ["stopped"]
+
+# After the stop-all: `default` stopped, `dev` still running (FU-12 14).
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+cwd = "/fixture/acme"
+when = "stopped"
+stdout = "chctl/local-clickhouse-list.dev-left-running.json"
 
 [[rule]]
 argv = ["local", "clickhouse", "list", "--json"]

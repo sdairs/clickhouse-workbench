@@ -91,6 +91,7 @@ fn ran_on(
         .find(|t| t.display_name == target)
         .map(|t| t.id.clone());
     let id = crate::features::query::new_tab(s);
+    crate::features::schema::scenes::prime_catalog(s);
     let t = s.query.tab_mut(id);
     t.set_text(&format!("{sql};\n"));
     t.database = Some("default".into());

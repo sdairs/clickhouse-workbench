@@ -22,6 +22,7 @@ use super::start_view::command_card;
 use super::{Op, Tracked};
 use crate::feature::{Inspector, ViewCtx};
 use crate::state::AppState;
+use crate::widgets::modal::Modal as _;
 
 pub const KEY: &str = "local_lifecycle/dotenv";
 pub const DOTENV_TIMEOUT_SECS: u64 = 30;
@@ -329,7 +330,7 @@ pub fn overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
         .click_outside(!busy)
         .on_close(close)
         .child(body)
-        .build(k, vcx.layer);
+        .mount(k, vcx.layer);
 }
 
 /// The inspector for the last write: the file, the server and every variable.

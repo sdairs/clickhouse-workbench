@@ -57,7 +57,9 @@ public type. Not in scope: ClickHouse yellow for primary buttons, focus and sele
 12. `cloud-scale-dialog`: Max memory opens at 32 for a service at 8–16 GiB (FU-08 13 half done). Prime both bounds
     from `get`. Test.
 13. `local-start-running-job`: Recent activity says "started dev" while the start is still running, and the sidebar
-    has no "starting" row. Log on success; show the starting row. Test.
+    has no "starting" row. Log on success; show the starting row. Test. The starting row landed here
+    (`a_start_in_flight_shows_a_starting_row`); "Log on success" lives in `features/fleet/activity.rs`, so it moved
+    to FU-11 item 22.
 14. `local-stop-all-partial`: "1 stopped" but the inventory shows default and dev both running. Refresh the inventory
     after stop-all, or fix the count/fixture. Test.
 15. `local-start-port-in-use`: Start stays enabled while the port field says "already in use". Test.
@@ -76,3 +78,10 @@ public type. Not in scope: ClickHouse yellow for primary buttons, focus and sele
 local_lifecycle,local_postgres,jobs,query,completion,remotes,schema}` and the shared dialog helper (`widgets/`).
 
 ## Log
+
+- 2026-11-07 — merged. Wave-7 review fixes for services and FU-08 leftovers: scale dialog primed with current
+  memory, dialog scrim, local start logged on completion, stop-all counts from the inventory, Start disabled while
+  the port is taken, Wake on idle connections, Schema pane no longer stuck on "Loading…". Cloud Postgres replica rows
+  show their version (pg17) under FU-11's one-marker rule; the "prod?" suggestion still fits at 260 pt, so nothing is
+  dropped. Fixed a test that ran WB-050's app-icon/theme-gallery scenes, which replace the root view. First attempt
+  was cut off before testing; resumed, rebased onto FU-10/FU-11/WB-050. Doc drift: WB-020 replica detail. Passed round 1.

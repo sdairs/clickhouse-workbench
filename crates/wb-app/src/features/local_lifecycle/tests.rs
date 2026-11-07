@@ -476,3 +476,76 @@ fn a_partly_failed_stop_all_ends_failed_in_the_jobs_dock() {
         "no Done line"
     );
 }
+
+/// Whether the button keyed `key` is disabled (a disabled button can't take focus).
+fn disabled(rt: &Runtime<AppState>, key: &str) -> bool {
+    let els = rt.elements();
+    let e = els
+        .iter()
+        .find(|e| e.key.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("no {key}"));
+    !e.focusable
+}
+
+/// FU-12 15: while the HTTP port still says "already in use", Start is disabled and pressing it
+/// runs nothing; changing the field enables it again.
+#[test]
+fn start_waits_for_a_change_while_the_port_error_stands() {
+    let (s, fake) = state("local-start-port-in-use.toml");
+    let mut rt = runtime(s);
+    frames(&mut rt, 0.2);
+    start::open(&mut rt.state, PROJECT.into(), None);
+    frames(&mut rt, 0.2);
+    fill(&mut rt, "dev", None, "8123");
+    click(&mut rt, "local_lifecycle/start/submit");
+    frames(&mut rt, 1.0);
+    assert!(shown(&rt, "local_lifecycle/start/http-port/error").is_some());
+    assert!(disabled(&rt, "local_lifecycle/start/submit"));
+    start::submit(&mut rt.state);
+    frames(&mut rt, 1.0);
+    let starts = |f: &FakeChctl| {
+        f.calls()
+            .into_iter()
+            .filter(|c| c.args.starts_with(&args(&["local", "clickhouse", "start"])))
+            .count()
+    };
+    assert_eq!(starts(&fake), 1, "a blocked Start runs nothing");
+    rt.state.local_lifecycle.start.as_mut().unwrap().http = TextEdit::new("8125");
+    frames(&mut rt, 0.1);
+    assert!(!disabled(&rt, "local_lifecycle/start/submit"));
+}
+
+/// FU-12 13: a server a Start job is still creating has a "starting" row in its project section
+/// before any list has it.
+#[test]
+fn a_start_in_flight_shows_a_starting_row() {
+    let (mut s, _) = state("local-start-ok.toml");
+    s.local_lifecycle.tap.set_pace(Some(600.0));
+    let mut rt = runtime(s);
+    frames(&mut rt, 0.2);
+    start::open(&mut rt.state, PROJECT.into(), None);
+    frames(&mut rt, 0.2);
+    fill(&mut rt, "dev", Some("latest"), "");
+    click(&mut rt, "local_lifecycle/start/submit");
+    frames(&mut rt, 0.5);
+    assert!(rt.state.inventory.store.get(&server("dev")).is_none());
+    let row = crate::features::local_servers::rows::row_key(&server("dev"));
+    assert!(rt.find(&row).is_some(), "a pending row for dev");
+    let dot = shown(&rt, &format!("{row}/dot")).expect("its dot");
+    assert_eq!(
+        dot,
+        crate::theme::StatusHue::Transition.key(),
+        "the amber ◐"
+    );
+}
+
+/// FU-12 14: after a partly failed Stop all, the inventory matches the count: `default`
+/// stopped, `dev` still running.
+#[test]
+fn stop_all_refreshes_the_inventory_to_match_its_count() {
+    let mut s = AppState::default();
+    scenes::stop_all_partial(&mut s);
+    let st = |n: &str| s.inventory.store.get(&server(n)).map(|t| t.status);
+    assert_eq!(st("default"), Some(wb_core::Status::Stopped));
+    assert_eq!(st("dev"), Some(wb_core::Status::Running));
+}

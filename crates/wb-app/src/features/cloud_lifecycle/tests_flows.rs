@@ -590,12 +590,27 @@ fn the_read_only_menu_lists_only_what_applies_and_gives_the_reason_once() {
         titles,
         [
             "Open service page",
-            "Stop",
             "Scale…",
             "Update…",
+            "Stop",
             "Reset password…",
             "Delete…"
         ]
+    );
+    // The inspector lists them in the same order (FU-12 11).
+    let inspector: Vec<String> = rt
+        .elements()
+        .into_iter()
+        .filter_map(|e| e.key)
+        .filter_map(|k| {
+            k.strip_prefix("cloud_lifecycle/inspector/")
+                .map(str::to_owned)
+        })
+        .filter(|k| ["stop", "scale", "update", "reset-password", "delete"].contains(&k.as_str()))
+        .collect();
+    assert_eq!(
+        inspector,
+        ["scale", "update", "stop", "reset-password", "delete"]
     );
     assert_eq!(m.header, Some(NEEDS_KEY));
     for (a, e) in &m.items[1..] {
@@ -614,4 +629,36 @@ fn a_stopped_service_menu_offers_start_not_stop() {
         "{titles:?}"
     );
     assert_eq!(m.header, None);
+}
+
+/// FU-12 12: the `cloud-scale-dialog` scene opens as the service is: both memory bounds primed
+/// from `get` (8–16 GiB), so Max memory never opens at 32.
+#[test]
+fn the_scale_scene_opens_primed_from_get() {
+    let mut s = AppState::default();
+    scenes::scale_dialog(&mut s);
+    let f = s
+        .cloud_lifecycle
+        .scale
+        .as_ref()
+        .and_then(|d| d.form.clone())
+        .expect("the form, primed");
+    assert_eq!(
+        (f.min_mem.text.as_str(), f.max_mem.text.as_str()),
+        ("8", "16")
+    );
+    let rt = runtime(s);
+    assert!(rt.find("cloud_lifecycle/scale-dialog/min-mem").is_some());
+    // Nothing changed yet: Apply waits.
+    let svc = rt
+        .state
+        .cloud_lifecycle
+        .scale
+        .as_ref()
+        .and_then(|d| d.current.clone())
+        .expect("the get it read");
+    assert_eq!(
+        super::scale::scale_flags(&svc, &f).map(|v| v.len()).ok(),
+        Some(0)
+    );
 }

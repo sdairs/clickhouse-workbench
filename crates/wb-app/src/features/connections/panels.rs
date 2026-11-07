@@ -2,13 +2,15 @@
 //! (ClickPipes and Query API endpoint lines with their failure chips).
 
 use rune::{El, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant};
 use wb_core::TargetId;
 
 use super::cloud::{self, Chip};
 use super::view::section_title;
 use super::{View, target_name};
 use crate::feature::ViewCtx;
+use crate::features::cloud_auth::WriteAbility;
+use crate::features::cloud_lifecycle::actions as lifecycle;
 use crate::shell;
 use crate::state::AppState;
 use crate::theme::{StatusHue, status_dot};
@@ -45,12 +47,38 @@ pub fn no_query_log(t: &TargetId, vcx: &ViewCtx<'_>) -> El {
                 .wrap(),
         )
         .child(
-            text(QUERY_LOG_SNIPPET)
-                .key("connections/no-query-log/snippet")
-                .font(k.ty.mono)
-                .color(k.c.text_base)
-                .selectable(true)
-                .selection_color(k.selection()),
+            // The snippet in a code box with its own copy (FU-12 7).
+            row()
+                .w_full()
+                .gap(8.0)
+                .items_start()
+                .padding(8.0)
+                .radius(6.0)
+                .fill(k.c.layer_02)
+                .border(1.0, k.c.border_muted)
+                .child(
+                    text(QUERY_LOG_SNIPPET)
+                        .key("connections/no-query-log/snippet")
+                        .font(k.ty.mono)
+                        .color(k.c.text_base)
+                        .selectable(true)
+                        .selection_color(k.selection())
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0),
+                )
+                .child(
+                    IconButton::new(k.glyph.copy)
+                        .variant(IconButtonVariant::GhostMuted)
+                        .control_size(ControlSize::Small)
+                        .label("Copy config")
+                        .help("Copy config")
+                        .on_press_tx(|_: &mut AppState, tx: &mut Tx| {
+                            tx.copy(QUERY_LOG_SNIPPET.to_owned())
+                        })
+                        .build(k)
+                        .key("connections/no-query-log/snippet-copy"),
+                ),
         );
     if local {
         c = c
@@ -75,22 +103,40 @@ pub fn idle(s: &AppState, t: &TargetId, vcx: &ViewCtx<'_>) -> El {
         k,
         "A query would wake it, so Connections waits. ClickPipes and Query API endpoints still show below.",
     ));
-    if let Some(a) = crate::action::find("cloud_lifecycle.wake") {
-        detail = detail.child(
-            Button::new("Wake")
-                .variant(ButtonVariant::Outline)
-                .control_size(ControlSize::Small)
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| (a.run)(s, tx))
-                .build(k)
-                .key("connections/wake"),
-        );
+    // Wake (FU-12 7, 16): WB-019's action on this service, disabled with the OAuth reason and
+    // "Use API key…" while the session is read-only.
+    let read_only = matches!(
+        s.cloud_auth.write_ability(),
+        WriteAbility::NeedsApiKey | WriteAbility::SignedOut
+    );
+    let target = t.clone();
+    let mut wake = Button::new("Wake")
+        .variant(ButtonVariant::Outline)
+        .control_size(ControlSize::Small)
+        .disabled(read_only)
+        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| wake(s, &target, tx));
+    if read_only {
+        wake = wake.help(lifecycle::NEEDS_KEY);
     }
-    el().w_full().h(140.0).child(shell::empty_state(
+    detail = detail.child(wake.build(k).key("connections/wake"));
+    if read_only {
+        detail = detail.child(lifecycle::use_key_note(vcx, "connections/wake/use-key"));
+    }
+    el().w_full().min_h(140.0).child(shell::empty_state(
         k,
         "connections/idle",
         &format!("{name} is idle — Wake to see connections"),
         detail,
     ))
+}
+
+/// Selects `t` (the lifecycle actions act on the selection) and runs Wake, which confirms first.
+pub fn wake(s: &mut AppState, t: &TargetId, tx: &mut Tx) {
+    s.shell.selection = crate::feature::Selection::Item {
+        feature: crate::features::cloud_services::FEATURE_ID,
+        id: t.key(),
+    };
+    (lifecycle::WAKE.run)(s, tx);
 }
 
 fn chip(vcx: &ViewCtx<'_>, key: String, c: &Chip) -> El {

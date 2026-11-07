@@ -167,18 +167,21 @@ impl ErrorView {
 
     pub fn from_query(e: &QueryError) -> Self {
         match e {
-            QueryError::Server(se) => ErrorView {
-                message: format!(
-                    "Code {}{}: {}",
-                    se.code,
-                    se.name
-                        .as_ref()
-                        .map(|n| format!(" {n}"))
-                        .unwrap_or_default(),
-                    se.message.lines().next().unwrap_or_default()
-                ),
-                details: Some(se.message.clone()).filter(|m| m.contains('\n') || m.len() > 120),
-            },
+            QueryError::Server(se) => {
+                // One short line; the server's whole text behind Details (FU-12 2).
+                let (short, details) = crate::widgets::error_envelope::split(&se.message);
+                ErrorView {
+                    message: format!(
+                        "Code {}{}: {short}",
+                        se.code,
+                        se.name
+                            .as_ref()
+                            .map(|n| format!(" {n}"))
+                            .unwrap_or_default(),
+                    ),
+                    details,
+                }
+            }
             QueryError::Chctl(c) => match c.envelope() {
                 Some(env) => ErrorView {
                     message: env.message,
@@ -228,7 +231,10 @@ pub struct View {
     pub cancelling: BTreeMap<String, Cancel>,
     pub kill_error: Option<ErrorView>,
     pub cloud: cloud::Side,
+    /// Last N hours' error Details is open.
     pub details_open: bool,
+    /// Live's error Details is open.
+    pub live_details_open: bool,
 }
 
 /// What the workers hand back.

@@ -19,6 +19,7 @@ use crate::feature::ViewCtx;
 use crate::features::cloud_create::ErrorKind;
 use crate::shell;
 use crate::state::AppState;
+use crate::widgets::modal::Modal as _;
 
 /// The dialog's body key; rune-kit keys the panel `cloud_postgres/create-dialog`.
 pub const KEY: &str = "cloud_postgres/create";
@@ -129,7 +130,8 @@ fn select(
     let sel = Select::new(format!("{KEY}/{which}-select"), options)
         .appearance(SelectAppearance::Field)
         .label(title.to_owned())
-        .width(180.0)
+        // A quarter of the 600 pt dialog's row: (600 − 2 × 16 − 3 × 12) / 4.
+        .width(133.0)
         .current(Some(current))
         .open(d.open_select == Some(which))
         .on_toggle(move |s: &mut AppState| toggle(s, which))
@@ -234,29 +236,47 @@ pub fn overlay(s: &AppState, d: &Dialog, _cx: &mut Cx<AppState>, vcx: &mut ViewC
             &format!("{KEY}/error"),
             &e.message,
         ));
-    } else if let Some(e) = &d.error {
-        let tone = match e.kind {
-            ErrorKind::Found => (c.layer_02, c.border_muted, c.text_base),
-            _ => (c.danger.bg, c.danger.border, c.danger.fg),
-        };
+    } else if let Some(e) = d.error.as_ref().filter(|e| e.kind == ErrorKind::Found) {
         body = body.child(
             col()
                 .key(format!("{KEY}/error"))
-                .role("alert")
+                .role("status")
                 .label(e.message.clone())
                 .w_full()
                 .padding(10.0)
                 .radius(6.0)
-                .fill(tone.0)
-                .border(1.0, tone.1)
+                .fill(c.layer_02)
+                .border(1.0, c.border_muted)
                 .child(
                     text(e.message.clone())
                         .font(k.ty.ui)
-                        .color(tone.2)
+                        .color(c.text_base)
                         .wrap()
                         .a11y_hidden(),
                 ),
         );
+    } else if let Some(e) = &d.error {
+        // The shared error envelope (FU-12 6): the API's reason, its raw text behind Details.
+        let (message, details) = crate::widgets::error_envelope::split_api(&e.message);
+        let key = format!("{KEY}/error");
+        body = body.child(crate::widgets::error_envelope::build(
+            k,
+            crate::widgets::error_envelope::Envelope {
+                key: &key,
+                title: "Couldn't create the service",
+                message: &message,
+                details: details.as_deref(),
+                guidance: &[],
+                open: d.details_open,
+            },
+            |s: &mut AppState| {
+                if let Some(d) = s.cloud_postgres.create.as_mut() {
+                    d.details_open = !d.details_open;
+                    s.cloud_postgres.changed();
+                }
+            },
+            Vec::new(),
+        ));
     }
     body = body.child(footer(d, busy, readonly, vcx));
     KitDialog::new(KEY, "Create a Cloud Postgres service")
@@ -266,7 +286,7 @@ pub fn overlay(s: &AppState, d: &Dialog, _cx: &mut Cx<AppState>, vcx: &mut ViewC
         .click_outside(false)
         .on_close(close)
         .child(body)
-        .build(k, vcx.layer);
+        .mount(k, vcx.layer);
     vcx.layer.extend(popups);
 }
 
@@ -382,7 +402,8 @@ fn fields(d: &Dialog, errs: &[FieldError], vcx: &mut ViewCtx<'_>) -> El {
             |d| Some(&mut d.form.region),
         ),
         e(Field::Region),
-        "Checked by ClickHouse Cloud.",
+        // The Size hint says it for both: a quarter-width hint would wrap (FU-12 6).
+        "",
     );
     let size = field(
         vcx,
@@ -396,7 +417,7 @@ fn fields(d: &Dialog, errs: &[FieldError], vcx: &mut ViewCtx<'_>) -> El {
             |d| Some(&mut d.form.size),
         ),
         e(Field::Size),
-        "Checked by ClickHouse Cloud.",
+        "Size and region are checked by ClickHouse Cloud.",
     );
     let mut versions = vec![DEFAULT];
     versions.extend(VERSIONS);
@@ -420,6 +441,7 @@ fn fields(d: &Dialog, errs: &[FieldError], vcx: &mut ViewCtx<'_>) -> El {
         f.ha.unwrap_or(DEFAULT),
         |d, v| d.form.ha = HA_TYPES.into_iter().find(|x| *x == v),
     );
+    let quarter = |e: El| e.grow(1.0).shrink().min_w(0.0).w(10.0);
     let two = |a: El, b: El| {
         let half = |e: El| e.grow(1.0).shrink().min_w(0.0).w(10.0);
         row().w_full().gap(12.0).child(half(a)).child(half(b))
@@ -428,11 +450,18 @@ fn fields(d: &Dialog, errs: &[FieldError], vcx: &mut ViewCtx<'_>) -> El {
         .w_full()
         .gap(12.0)
         .child(two(name, size))
-        .child(two(field(vcx, "Provider", provider, None, ""), region))
-        .child(two(
-            field(vcx, "Version", version, None, ""),
-            field(vcx, "High availability", ha, None, ""),
-        ))
+        // Location and engine on one row, so the dialog fits an 800 pt window with an error
+        // envelope under the command (FU-12 6).
+        .child(
+            row()
+                .w_full()
+                .gap(12.0)
+                .items_start()
+                .child(quarter(field(vcx, "Provider", provider, None, "")))
+                .child(quarter(region))
+                .child(quarter(field(vcx, "Version", version, None, "")))
+                .child(quarter(field(vcx, "High availability", ha, None, ""))),
+        )
         .child(access(d, errs, vcx))
         .child(tags(d, errs, vcx))
 }
@@ -543,21 +572,15 @@ fn access(d: &Dialog, errs: &[FieldError], vcx: &ViewCtx<'_>) -> El {
             out = out.child(rows);
         }
         Access::AllowAll => {
-            let e = error_of(errs, Field::Ack);
-            let mut ack = col()
+            // Neutral, with no line repeating the checkbox: Create stays disabled until it is
+            // ticked and says why in its tooltip (FU-12 6).
+            let ack = col()
                 .w_full()
                 .padding(12.0)
                 .gap(8.0)
                 .radius(6.0)
                 .fill(c.layer_01)
-                .border(
-                    1.0,
-                    if e.is_some() {
-                        c.danger.border
-                    } else {
-                        c.border_muted
-                    },
-                )
+                .border(1.0, c.border_muted)
                 .child(
                     Checkbox::new(f.ack)
                         .label("I understand any address may connect on 5432 and 6432")
@@ -565,9 +588,6 @@ fn access(d: &Dialog, errs: &[FieldError], vcx: &ViewCtx<'_>) -> El {
                         .build(k)
                         .key(format!("{KEY}/access/ack")),
                 );
-            if let Some(m) = e {
-                ack = ack.child(error_text(vcx, Field::Ack, m));
-            }
             out = out.child(ack);
         }
         Access::Block => {

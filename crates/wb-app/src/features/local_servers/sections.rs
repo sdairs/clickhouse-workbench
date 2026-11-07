@@ -87,10 +87,11 @@ pub fn fill(
     let health = store.health(&scope(&p.path));
     let stale = matches!(health, ScopeHealth::Stale { .. });
     let list = rows::ordered(store.iter(), &p.path);
+    let pending = rows::pending_starts(s, &p.path);
     let landed = s.inventory.scheduler.completed_once(&lane(&p.path));
     // No count before anything landed: "0" would claim an answer.
-    let mut sec = if landed || !list.is_empty() {
-        section.count(list.len())
+    let mut sec = if landed || !list.is_empty() || !pending.is_empty() {
+        section.count(list.len() + pending.len())
     } else {
         section
     };
@@ -104,7 +105,10 @@ pub fn fill(
         };
         sec = sec.row((b.build)(s, t, &ctx, vcx));
     }
-    if list.is_empty() && !stale {
+    for (id, ov) in &pending {
+        sec = sec.row(pending_row(s, id, ov, vcx));
+    }
+    if list.is_empty() && pending.is_empty() && !stale {
         sec = sec.row(if landed {
             empty_row(s, p, vcx)
         } else {
@@ -170,6 +174,33 @@ fn server_row(s: &AppState, t: &Target, ctx: &RowCtx, vcx: &mut ViewCtx<'_>) -> 
         el = el.opacity(DIMMED);
     }
     el
+}
+
+/// A server a running Start job is creating, before any list has it (FU-12 13): the pulsing ◐,
+/// its name and the job's step, busy. It becomes the real row when the refresh lands.
+fn pending_row(
+    s: &AppState,
+    id: &wb_core::TargetId,
+    ov: &rows::JobOverlay,
+    vcx: &ViewCtx<'_>,
+) -> El {
+    let th = vcx.th;
+    let key = rows::row_key(id);
+    let (hue, pulse) = rows::status_hue(ov.status);
+    let name = match id {
+        wb_core::TargetId::LocalClickHouse { name, .. } => name.clone(),
+        _ => String::new(),
+    };
+    let dot = theme::status_dot(th.t, hue, pulse).key(format!("{key}/dot"));
+    let r = SidebarRow::new(name.clone())
+        .avatar(dot)
+        .detail(ov.label.clone())
+        .status(RowStatus::Busy)
+        .build(th.kit);
+    let _ = s;
+    shell::sidebar_row(th, r, false)
+        .key(key)
+        .description(format!("{} · {name}", rows::status_word(ov.status)))
 }
 
 /// Selecting a row of an open project that isn't active activates it (WB-011's summary row did).

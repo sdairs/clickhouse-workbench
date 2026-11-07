@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "network_error",
+    "message": "HTTP request failed",
+    "details": "error sending request: connection refused (os error 61)"
+  }
+}

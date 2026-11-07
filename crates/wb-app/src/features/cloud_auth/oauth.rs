@@ -18,6 +18,7 @@ use super::status::{Backend, app_cloud_cwd};
 use crate::feature::ViewCtx;
 use crate::features::jobs::{ToastKind, ToastSpec};
 use crate::state::AppState;
+use crate::widgets::modal::Modal as _;
 
 /// Invocation timeout: the device code lives for at most this long.
 pub const LOGIN_TIMEOUT: Duration = Duration::from_secs(15 * 60);
@@ -336,7 +337,7 @@ pub fn overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
         .click_outside(false)
         .on_close(cancel)
         .child(body)
-        .build(k, vcx.layer);
+        .mount(k, vcx.layer);
 }
 
 fn code_block(k: &rune_kit::Kit, code: &str, url: &str) -> El {

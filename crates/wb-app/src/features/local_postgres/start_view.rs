@@ -18,6 +18,7 @@ use super::start::{
 };
 use crate::feature::ViewCtx;
 use crate::state::AppState;
+use crate::widgets::modal::Modal as _;
 
 fn key(part: &str) -> String {
     format!("{KEY}/{part}")
@@ -222,7 +223,8 @@ pub fn overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
             &d.wait,
             "wait",
             "Wait timeout",
-            "60",
+            // An explicit default, not a bare number that reads as typed (FU-12 10).
+            &format!("{} (default)", super::start::DEFAULT_WAIT),
             wait_err.is_some(),
             busy,
             |s| edit_of(s, |d| Some(&mut d.wait)),
@@ -333,7 +335,7 @@ pub fn overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
         .child(
             row().w_full().child(
                 Button::new("Add variable")
-                    .variant(ButtonVariant::GhostMuted)
+                    .variant(ButtonVariant::Neutral)
                     .control_size(ControlSize::Small)
                     .disabled(ignored)
                     .on_press(|s: &mut AppState| {
@@ -463,7 +465,7 @@ pub fn overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
                 .key(key("submit")),
         );
     body = body.child(buttons);
-    KitDialog::new(KEY, "Start a Postgres instance")
+    KitDialog::new(KEY, "Start a Postgres server")
         .description(format!(
             "In {} · runs in Docker",
             abbreviate_home(&d.project)
@@ -474,5 +476,5 @@ pub fn overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
         .click_outside(!busy)
         .on_close(close)
         .child(body)
-        .build(k, vcx.layer);
+        .mount(k, vcx.layer);
 }

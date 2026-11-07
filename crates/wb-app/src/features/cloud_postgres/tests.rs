@@ -155,10 +155,7 @@ fn row_details_follow_the_table_and_replicas_say_so() {
         .collect();
     let d: Vec<String> = t.iter().map(status::row_detail).collect();
     assert_eq!(d, ["pg17", "pg17", "provisioning", "hibernating"]);
-    assert_eq!(
-        status::replica_detail(&t[1], false),
-        status::PRIMARY_UNKNOWN
-    );
+    assert_eq!(status::replica_detail(&t[1], false), "pg17");
     assert_eq!(status::replica_detail(&t[1], true), "replica · pg17");
     let st = |s: &str| status::pg_status(s, Some("18")).0;
     assert_eq!(st("restarting"), Status::Starting);
@@ -414,7 +411,7 @@ fn postgres_rows_follow_the_clickhouse_rows_and_every_call_is_scoped() {
         Some(rows::row_key(&pg(PG_REPLICA)).as_str())
     );
     assert!(has(&rt, &rows::replicas_key(ORG)));
-    // At this width "primary unknown" can't show a word beside the whole name: names win (FU-08).
+    // The unlinked replica keeps its whole name and its version (FU-12).
     assert!(shown(&rt, &rows::row_key(&pg(PG_REPLICA))).contains("pg-prod-replica"));
     let cwd = crate::features::cloud_auth::cloud_cwd(&rt.state).unwrap();
     let pgs = calls(&fake, &["cloud", "postgres"]);
@@ -446,7 +443,7 @@ fn rect(rt: &Runtime<AppState>, key: &str, child: Option<&str>) -> [f32; 4] {
 }
 
 #[test]
-fn a_read_replica_row_shows_its_whole_name_and_drops_a_detail_that_cannot_fit() {
+fn a_read_replica_row_shows_its_whole_name_and_version_and_drops_a_detail_that_cannot_fit() {
     let (s, _fake, _) = app("cloud-pg-mixed", "x");
     let rt = runtime(s);
     let key = rows::row_key(&pg(PG_REPLICA));
@@ -459,28 +456,30 @@ fn a_read_replica_row_shows_its_whole_name_and_drops_a_detail_that_cannot_fit() 
         name[0] + name[2] <= row[0] + row[2] + 0.5,
         "{name:?} {row:?}"
     );
-    let detail = rt.elements().into_iter().any(|e| {
-        e.key.as_deref() == Some("detail")
-            && e.path.starts_with(&format!("{}/", row_path(&rt, &key)))
+    // Like the primary above it, the unlinked running replica shows "pg17" (FU-12).
+    let text = shown(&rt, &key);
+    assert!(text.contains("pg17"), "{text}");
+    // One Postgres marker (FU-11 item 4): the whole `pg17`, so no PG chip.
+    assert!(!text.contains("PG"), "{text}");
+    assert!(shown(&rt, &rows::row_key(&pg(PG_PROD))).contains("pg17"));
+    // With the PG chip gone, "pg17" fits beside its "prod?" suggestion, as on the primary.
+    let suggest = |rt: &Runtime<AppState>, k: &str| has(rt, &format!("{k}/env-suggest"));
+    assert!(suggest(&rt, &key));
+    assert!(suggest(&rt, &rows::row_key(&pg(PG_PROD))));
+    // Narrower, "pg17" goes whole (never a cut "pg1…") and the PG chip takes its place as the
+    // marker; the suggestion stays. (Near the narrowest widths the two chips alone can crowd the
+    // name; that is the fixed chips', not the detail's.)
+    let dropped = (180..260).rev().step_by(4).find_map(|w| {
+        let (mut s, _fake, _) = app("cloud-pg-mixed", "x");
+        s.shell.sidebar.set_width(w as f32);
+        let rt = runtime(s);
+        let text = shown(&rt, &key);
+        (!text.contains("pg17")).then(|| (w, text, suggest(&rt, &key)))
     });
-    assert!(
-        !detail,
-        "no word of the detail fits beside the name: it goes"
-    );
-    assert!(shown(&rt, &key).contains("PG"));
-    // Wider, the detail comes back.
-    let (mut s, _fake, _) = app("cloud-pg-mixed", "x");
-    s.shell.sidebar.set_width(420.0);
-    let rt = runtime(s);
-    assert!(shown(&rt, &key).contains(status::PRIMARY_UNKNOWN));
-}
-
-fn row_path(rt: &Runtime<AppState>, key: &str) -> String {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some(key))
-        .map(|e| e.path)
-        .unwrap_or_default()
+    let (w, text, suggested) = dropped.expect("some narrower width drops the detail");
+    assert!(!text.contains("pg1"), "at {w}: {text}");
+    assert!(text.contains("PG"), "at {w}: {text}");
+    assert!(suggested, "at {w}");
 }
 
 #[test]

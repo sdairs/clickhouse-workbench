@@ -220,9 +220,14 @@ pub fn error(s: &mut AppState) {
         return;
     };
     if let Some(v) = s.connections.views.get_mut(&t) {
-        v.live = Some(Err(ErrorView::plain(
-            "Code 497 ACCESS_DENIED: default: Not enough privileges. To execute this query, it's necessary to have the grant SHOW PROCESSLIST ON *.*",
-        )));
+        v.live = Some(Err(ErrorView {
+            message: "Code 497 ACCESS_DENIED: default: Not enough privileges.".into(),
+            details: Some(
+                "default: Not enough privileges. To execute this query, it's necessary to have \
+                 the grant SHOW PROCESSLIST ON *.*"
+                    .into(),
+            ),
+        }));
         v.history = Some(Err(ErrorView {
             message: "Code 497 ACCESS_DENIED: default: Not enough privileges.".into(),
             details: Some(
@@ -233,6 +238,7 @@ pub fn error(s: &mut AppState) {
             ),
         }));
         v.details_open = true;
+        v.live_details_open = true;
     }
 }
 

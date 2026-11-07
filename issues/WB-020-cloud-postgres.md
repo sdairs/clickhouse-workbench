@@ -45,8 +45,8 @@ Vision item 1 (Cloud organizations with their ClickHouse and Postgres services).
   a replica the app has a recorded link for (`workspace.json` → `cloud_postgres.replica_of[replica_id] =
   primary_id`, written when the app creates a replica — a follow-up; none in M1) renders under the primary at
   `.depth(1)`; every other replica renders in a "Read replicas" sub-group at the end of the org, detail
-  "primary unknown" (the group header already says replica; the longer text overflowed the sidebar), capped
-  narrow so it truncates before the name does.
+  its version as a primary's (`pg17`; the group header and the inspector already say the primary is unknown —
+  FU-12), dropped before the name truncates.
   The inspector explains why.
 - **Postgres page** (tab kind `Service`, Postgres variant; WB-017's page shell with its own Overview):
   `cloud postgres get ID --org-id O --json` → `hostname`, `username`, port 5432, database `postgres`, TLS required
@@ -124,7 +124,7 @@ Vision item 1 (Cloud organizations with their ClickHouse and Postgres services).
 - [ ] Fixtures `cloud-postgres-list.mixed.json` (primary running, replica, `creating`, unknown state) and
       `cloud-postgres-get.running.json` decode — unit tests. `pg_status` implements the table — unit test per row.
 - [ ] Scenario `cloud-pg-mixed`: Postgres rows follow the org's ClickHouse rows; the replica sits under
-      `cloud_postgres/replicas/<org>` with "primary unknown" — `--tree` assertion.
+      `cloud_postgres/replicas/<org>` (detail `pg17`, FU-12) — `--tree` assertion.
 - [ ] `create_args` minimal and maximal; "Allow all" without acknowledgement is an error; `--ip-allow` and
       `--block-public-access` are exclusive — unit tests.
 - [ ] Scenario `cloud-pg-create-ok` (create returns `creating` + password; get → `creating`, `running`): reveal

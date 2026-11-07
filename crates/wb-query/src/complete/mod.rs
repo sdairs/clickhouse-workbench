@@ -346,10 +346,18 @@ pub fn short_count(n: u64) -> String {
         format!("{:.1}B", f / 1e9)
     } else if n >= 1_000_000 {
         format!("{:.1}M", f / 1e6)
-    } else if n >= 10_000 {
-        format!("{:.0}K", f / 1e3)
     } else {
-        n.to_string()
+        // One format below a million (FU-12 11): "2 836", "70 000", digits in groups of three
+        // joined by a narrow no-break space.
+        let digits = n.to_string();
+        let mut out = String::new();
+        for (i, c) in digits.chars().enumerate() {
+            if i > 0 && (digits.len() - i).is_multiple_of(3) {
+                out.push('\u{202F}');
+            }
+            out.push(c);
+        }
+        out
     }
 }
 
@@ -503,4 +511,15 @@ pub fn apply(text: &str, caret: usize, c: &Completion) -> (String, usize) {
 pub fn accept_range(text: &str, caret: usize) -> std::ops::Range<usize> {
     let caret = caret.min(text.len());
     fragment(text, caret).map_or(caret..caret, |f| f.range)
+}
+
+#[cfg(test)]
+mod count_tests {
+    #[test]
+    fn counts_share_one_format_below_a_million() {
+        assert_eq!(super::short_count(2836), "2\u{202F}836");
+        assert_eq!(super::short_count(70_000), "70\u{202F}000");
+        assert_eq!(super::short_count(999), "999");
+        assert_eq!(super::short_count(3_400_000), "3.4M");
+    }
 }

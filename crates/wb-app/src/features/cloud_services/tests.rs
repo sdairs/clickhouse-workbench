@@ -702,3 +702,33 @@ fn a_collapsed_org_stays_collapsed_after_a_restart() {
     assert!(rt.state.cloud_services.collapsed.is_empty());
     assert!(has(&rt, &ch_row) && has(&rt, &pg_row));
 }
+
+/// FU-12 1: a detail that can't show whole gives way a ` · ` part at a time, never cut.
+#[test]
+fn a_detail_shows_whole_parts_or_nothing() {
+    let k = crate::theme::kit();
+    let detail = "25.8 · read-only";
+    let name = "prod-eu-reader";
+    assert_eq!(
+        rows::fit_detail(k, 600.0, 1, name, detail, 0.0),
+        rows::DetailFit::Full
+    );
+    // Room for "25.8" but not the whole detail: the version alone, no "25.8 ·…".
+    let name_w = rune::text::measure(name, &[], k.ty.ui, None).0;
+    let lead_w = rune::text::measure("25.8", &[], k.ty.small, None).0;
+    let w = 8.0 * 4.0 + 16.0 + 6.0 + 16.0 + name_w + 6.0 + lead_w + 4.0;
+    assert_eq!(
+        rows::fit_detail(k, w, 1, name, detail, 0.0),
+        rows::DetailFit::Lead(1)
+    );
+    assert_eq!(rows::lead(detail, 1), "25.8");
+    assert_eq!(
+        rows::fit_detail(k, w - lead_w, 1, name, detail, 0.0),
+        rows::DetailFit::Drop
+    );
+    // A one-part detail never cuts: whole or dropped.
+    assert_eq!(
+        rows::fit_detail(k, w - lead_w, 1, name, "provisioning", 0.0),
+        rows::DetailFit::Drop
+    );
+}

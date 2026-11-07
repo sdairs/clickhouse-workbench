@@ -3,7 +3,7 @@
 //! `ConsumerStore`, written to `consumers.toml` at once. Pinned groups list first with a pin;
 //! the inspector shows a group's raw variants and unpins. WB-036 reads the same store.
 
-use rune::{El, TextEdit, Tx, col, row, text};
+use rune::{TextEdit, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, TextInput};
 use wb_core::TargetId;
 use wb_core::consumers::ConsumerPin;
@@ -14,6 +14,7 @@ use super::rows::Group;
 use crate::feature::{Inspector, Selection, ViewCtx};
 use crate::features::query::status::fmt_bytes;
 use crate::state::AppState;
+use crate::widgets::modal::Modal as _;
 
 /// The open "Pin as consumer" dialog.
 pub struct PinDialog {
@@ -163,7 +164,7 @@ pub fn overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
         .width(440.0)
         .on_close(cancel)
         .child(body)
-        .build(k, vcx.layer);
+        .mount(k, vcx.layer);
 }
 
 /// The selected group: what it is, its raw variants, pin and unpin.
@@ -179,39 +180,102 @@ pub fn inspector(s: &AppState, sel: &Selection, vcx: &mut ViewCtx<'_>) -> Option
     }
     let g = group(s, id)?;
     let k = vcx.th.kit;
-    let label = |t: &str| text(t.to_owned()).font(k.ty.small).color(k.c.text_faint);
-    let value = |t: String| text(t).font(k.ty.ui).color(k.c.text_base).wrap().w_full();
-    let field = |name: &str, v: El| col().w_full().gap(2.0).child(label(name)).child(v);
+    use super::view::{grouped, unit};
+    use crate::features::cloud_services::inspector as grid;
+    let f = |key: &str| format!("inspector/connections/summary/{key}");
+    let label = |t: &str| text(t.to_owned()).font(k.ty.ui).color(k.c.text_muted);
     let pin = pin_of(s, g);
     let ifaces: Vec<String> = g.interfaces.iter().map(|i| interface_name(*i)).collect();
+    // The label/value grid every inspector uses (FU-12 7).
+    let mut fields = col().key(f("grid")).w_full().gap(8.0);
+    if let Some(p) = pin {
+        fields = fields.child(grid::field(
+            vcx,
+            f("consumer"),
+            "Consumer",
+            grid::value(vcx, p.name.clone()),
+        ));
+    }
+    fields = fields
+        .child(grid::field(
+            vcx,
+            f("client"),
+            "Client",
+            grid::value(
+                vcx,
+                format!("{} ({})", g.client_label(), g.class.class.label()),
+            ),
+        ))
+        .child(grid::field(
+            vcx,
+            f("user"),
+            "User",
+            grid::value(vcx, g.user.clone()),
+        ))
+        .child(grid::field(
+            vcx,
+            f("address"),
+            "Address",
+            grid::value(vcx, g.address.clone()),
+        ))
+        .child(grid::field(
+            vcx,
+            f("interface"),
+            "Interface",
+            grid::value(vcx, ifaces.join(", ")),
+        ))
+        .child(grid::field(
+            vcx,
+            f("queries"),
+            "Queries",
+            grid::value(
+                vcx,
+                format!(
+                    "{} · {}",
+                    grouped(g.queries),
+                    unit(&format!("{} errors", grouped(g.errors)))
+                ),
+            ),
+        ))
+        .child(grid::field(
+            vcx,
+            f("read"),
+            "Read",
+            grid::value(vcx, unit(&fmt_bytes(g.read_bytes))),
+        ))
+        .child(grid::field(
+            vcx,
+            f("written"),
+            "Written",
+            grid::value(vcx, unit(&format!("{} rows", grouped(g.written_rows)))),
+        ))
+        .child(grid::field(
+            vcx,
+            f("seen"),
+            "Last seen",
+            grid::value(vcx, g.last_seen.clone()),
+        ));
     let mut body = col()
         .key("inspector/connections/summary")
         .w_full()
-        .gap(10.0);
-    if let Some(p) = pin {
-        body = body.child(field("Consumer", value(p.name.clone())));
-    }
-    body = body
-        .child(field(
-            "Client",
-            value(format!("{} ({})", g.client_label(), g.class.class.label())),
-        ))
-        .child(field("User", value(g.user.clone()).selectable(true)))
-        .child(field("Address", value(g.address.clone())))
-        .child(field("Interface", value(ifaces.join(", "))))
-        .child(field(
-            "In the window",
-            value(format!(
-                "{} queries · {} errors · {} read · {} rows written",
-                g.queries,
-                g.errors,
-                fmt_bytes(g.read_bytes),
-                g.written_rows
-            )),
-        ))
-        .child(field("Last seen", value(g.last_seen.clone())));
+        .gap(12.0)
+        .child(fields);
     if !g.tables.is_empty() {
-        body = body.child(field("Tables", value(g.tables.join(", ")).selectable(true)));
+        body = body.child(
+            col()
+                .key(f("tables"))
+                .w_full()
+                .gap(4.0)
+                .child(label("Tables"))
+                .child(
+                    text(g.tables.join(", "))
+                        .font(k.ty.ui)
+                        .color(k.c.text_base)
+                        .wrap()
+                        .w_full()
+                        .selectable(true),
+                ),
+        );
     }
     let variants = col()
         .key("inspector/connections/variants")
@@ -246,10 +310,13 @@ pub fn inspector(s: &AppState, sel: &Selection, vcx: &mut ViewCtx<'_>) -> Option
                     .color(k.c.text_muted),
                 )
         }));
-    body = body.child(field(
-        &format!("Raw clients ({})", g.variants.len()),
-        variants,
-    ));
+    body = body.child(
+        col()
+            .w_full()
+            .gap(4.0)
+            .child(label(&format!("Raw clients ({})", g.variants.len())))
+            .child(variants),
+    );
     let key = g.key.clone();
     let action = if pin.is_some() {
         Button::new("Unpin consumer")
@@ -266,10 +333,19 @@ pub fn inspector(s: &AppState, sel: &Selection, vcx: &mut ViewCtx<'_>) -> Option
             .build(k)
             .key("connections/inspector-pin")
     };
-    body = body.child(row().pt(4.0).child(action));
+    body = body.child(grid::action_row(
+        "inspector/connections/summary/actions",
+        [action],
+    ));
+    let commands = s
+        .connections
+        .shown
+        .as_ref()
+        .map(|t| super::view::inspector_commands(s, t))
+        .unwrap_or_default();
     Some(Inspector {
         title: pin.map_or_else(|| g.class.product.clone(), |p| p.name.clone()),
         body,
-        commands: Vec::new(),
+        commands,
     })
 }

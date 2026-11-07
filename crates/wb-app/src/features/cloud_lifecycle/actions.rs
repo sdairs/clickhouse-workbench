@@ -233,6 +233,18 @@ pub static DELETE: Action = Action {
     ..Action::BASE
 };
 
+/// The actions that apply to a service in `state`, in the order the menu and the inspector both
+/// list them (FU-12 11): [`ORDER`]'s non-destructive ones, then its destructive ones. An unknown
+/// state (not refreshed yet) hides nothing.
+pub fn applicable(state: &str) -> Vec<(&'static Action, Lifecycle)> {
+    let (plain, destructive): (Vec<_>, Vec<_>) = ORDER
+        .iter()
+        .copied()
+        .filter(|(_, op)| state.is_empty() || op.applies(state))
+        .partition(|(a, _)| !a.destructive);
+    plain.into_iter().chain(destructive).collect()
+}
+
 /// The actions in menu order.
 pub static ORDER: [(&Action, Lifecycle); 7] = [
     (&START, Lifecycle::Start),
@@ -257,7 +269,7 @@ pub fn inspect(s: &AppState, sel: &Selection, vcx: &mut ViewCtx<'_>) -> Option<I
         return cloud_services::inspector::inspect(s, sel, vcx);
     }
     let tid = wb_core::TargetId::from_key(id)?;
-    let wb_core::TargetId::CloudService { org, .. } = &tid else {
+    let wb_core::TargetId::CloudService { org, id: svc } = &tid else {
         return None;
     };
     let t = s.inventory.store.get(&tid)?.clone();
@@ -271,11 +283,7 @@ pub fn inspect(s: &AppState, sel: &Selection, vcx: &mut ViewCtx<'_>) -> Option<I
         WriteAbility::NeedsApiKey | WriteAbility::SignedOut
     );
     let mut built: Vec<El> = vec![cloud_services::inspector::open_button(vcx, &tid)];
-    let applicable = ORDER
-        .iter()
-        .filter(|(_, op)| op.applies(state_of(&t)) || state_of(&t).is_empty());
-    let (plain, destructive): (Vec<_>, Vec<_>) = applicable.partition(|(a, _)| !a.destructive);
-    for (a, op) in plain.into_iter().chain(destructive) {
+    for (a, op) in applicable(state_of(&t)) {
         let enabled = (a.enabled)(s);
         let run = a.run;
         let mut b = Button::new(a.title)
@@ -309,7 +317,8 @@ pub fn inspect(s: &AppState, sel: &Selection, vcx: &mut ViewCtx<'_>) -> Option<I
             .gap(12.0)
             .child(cloud_services::inspector::grid(&t, vcx))
             .child(extra),
-        commands: vec![cloud_services::inspector::list_command(org)],
+        // One card: the read behind it (FU-12 4).
+        commands: vec![cloud_services::page::get_command(org, svc)],
     })
 }
 
@@ -324,7 +333,8 @@ pub fn use_key_note(vcx: &ViewCtx<'_>, key: &str) -> El {
         .center_y()
         .flex_wrap()
         .child(
-            text(NEEDS_KEY)
+            // "read-only" never breaks at its hyphen (FU-12 11).
+            text(crate::shell::no_break(NEEDS_KEY))
                 .font(k.ty.small)
                 .color(k.c.text_muted)
                 .wrap()
@@ -495,12 +505,8 @@ pub fn menu_items(s: &AppState, target: &wb_core::TargetId) -> MenuModel {
     let state = s.inventory.store.get(target).map(state_of).unwrap_or("");
     let open: &'static Action = &cloud_services::OPEN_SERVICE;
     let mut items = vec![(open, (open.enabled)(s))];
-    for (a, op) in ORDER.iter() {
-        // An unknown state (not refreshed yet) hides nothing.
-        if !state.is_empty() && !op.applies(state) {
-            continue;
-        }
-        items.push((*a, (a.enabled)(s)));
+    for (a, _) in applicable(state) {
+        items.push((a, (a.enabled)(s)));
     }
     let read_only = matches!(
         s.cloud_auth.write_ability(),

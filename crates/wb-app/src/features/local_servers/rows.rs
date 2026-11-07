@@ -116,6 +116,29 @@ pub fn job_overlay(s: &AppState, id: &TargetId) -> Option<JobOverlay> {
         })
 }
 
+/// The ClickHouse servers in `project` an unfinished Start job is creating that no list has
+/// yet (FU-12 13), by name, each with its job overlay.
+pub fn pending_starts(s: &AppState, project: &Path) -> Vec<(TargetId, JobOverlay)> {
+    let mut out: Vec<(TargetId, JobOverlay)> = s
+        .jobs
+        .runner
+        .jobs()
+        .filter(|j| !j.state.is_finished())
+        .filter_map(|j| TargetId::from_key(j.spec.target.as_deref()?))
+        .filter(|id| {
+            matches!(id, TargetId::LocalClickHouse { project: p, .. } if p == project)
+                && s.inventory.store.get(id).is_none()
+        })
+        .filter_map(|id| {
+            let ov = job_overlay(s, &id).filter(|o| o.status == Status::Starting)?;
+            Some((id, ov))
+        })
+        .collect();
+    out.sort_by_key(|a| a.0.key());
+    out.dedup_by(|a, b| a.0 == b.0);
+    out
+}
+
 /// The status a row shows: the job's, else the target's.
 pub fn row_status(t: &Target, overlay: Option<&JobOverlay>) -> Status {
     overlay.map_or(t.status, |o| o.status)

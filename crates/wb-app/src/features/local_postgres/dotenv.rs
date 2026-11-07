@@ -17,6 +17,7 @@ use super::{Op, Tracked, display_in};
 use crate::feature::ViewCtx;
 use crate::features::local_servers::rows as ch_rows;
 use crate::state::AppState;
+use crate::widgets::modal::Modal as _;
 use crate::widgets::secret_reveal::MASK;
 
 pub const KEY: &str = "local_postgres/dotenv";
@@ -203,7 +204,7 @@ pub fn overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
         .width(520.0)
         .on_close(close)
         .child(body)
-        .build(k, vcx.layer);
+        .mount(k, vcx.layer);
 }
 
 /// The value the inspector shows for a var: the password masked.
