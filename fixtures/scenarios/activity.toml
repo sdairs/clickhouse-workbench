@@ -1,0 +1,48 @@
+# WB-046's timeline: one project (the `/fixture/acme` stand-in) with the populated local lists,
+# signed in with an API key, the env-tags org (`prod-eu` running, `staging-eu` idle), and Cloud
+# activity from `chctl/cloud-activity-list.json` (user in the console, API keys with and without an
+# agent's user agent, system, support, an unknown type). The scenes add the chctl journal
+# (`fixtures/activity/journal.jsonl`), the command log (`fixtures/activity/commands.jsonl`) and DDL
+# (`fixtures/query/query-log-ddl.json`, primed: there is no query transport headless). There is no
+# `cloud service query` rule: DDL is never read over the Query API.
+#
+#   WB_FAKE_CHCTL=fixtures/scenarios/activity.toml cargo run -p wb-app
+name = "activity"
+chctl_version = "0.5.0"
+initial_flags = ["signed-in"]
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--global", "--json"]
+stdout = "chctl/local-clickhouse-list-global.populated.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+stdout = "chctl/local-clickhouse-list.populated.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.populated.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+when = "signed-in"
+stdout = "chctl/cloud-auth-status.api-key.json"
+
+[[rule]]
+argv = ["cloud", "org", "list", "--json"]
+when = "signed-in"
+stdout = "chctl/cloud-org-list.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "**"]
+when = "signed-in"
+stdout = "chctl/cloud-service-list.env-tags.json"
+
+[[rule]]
+argv = ["cloud", "activity", "list", "**"]
+when = "signed-in"
+stdout = "chctl/cloud-activity-list.json"

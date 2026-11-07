@@ -1,0 +1,47 @@
+# WB-046 degraded sources: as `activity.toml`, but `cloud activity list` is refused with exit 4 (a key
+# without `control-plane:organization:view-activities`). The scene adds a missing journal and a
+# target whose `system.query_log` answers ACCESS_DENIED (497).
+#
+#   WB_FAKE_CHCTL=fixtures/scenarios/activity-degraded.toml cargo run -p wb-app
+name = "activity-degraded"
+chctl_version = "0.5.0"
+initial_flags = ["signed-in"]
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--global", "--json"]
+stdout = "chctl/local-clickhouse-list-global.populated.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+stdout = "chctl/local-clickhouse-list.populated.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "--json"]
+stdout = "chctl/local-postgres-list.populated.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+when = "signed-in"
+stdout = "chctl/cloud-auth-status.api-key.json"
+
+[[rule]]
+argv = ["cloud", "org", "list", "--json"]
+when = "signed-in"
+stdout = "chctl/cloud-org-list.json"
+
+[[rule]]
+argv = ["cloud", "service", "list", "**"]
+when = "signed-in"
+stdout = "chctl/cloud-service-list.env-tags.json"
+
+[[rule]]
+argv = ["cloud", "activity", "list", "**"]
+when = "signed-in"
+exit = 4
+stderr_inline = '''
+{"error":{"code":"auth_required","message":"API error (403 Forbidden): the API key lacks control-plane:organization:view-activities"}}
+'''

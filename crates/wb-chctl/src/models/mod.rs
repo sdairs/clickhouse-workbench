@@ -4,6 +4,7 @@
 //! module, sorted, appended by the issue that adds it. Each model has a fixture under
 //! `workbench/fixtures/chctl/` and a decode test.
 
+pub mod activity;
 pub mod cloud_auth;
 pub mod cloud_orgs;
 pub mod cloud_postgres;

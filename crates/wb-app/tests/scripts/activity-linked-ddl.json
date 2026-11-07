@@ -1,0 +1,6 @@
+{"events": [
+  {"t": 0.5, "type": "mark", "name": "listed"},
+  {"t": 1.0, "type": "tap", "key": "activity/row/journal:00000000-0000-4000-8000-00000000e001"},
+  {"t": 1.5, "type": "mark", "name": "selected"},
+  {"t": 2.0, "type": "mark", "name": "end"}
+]}

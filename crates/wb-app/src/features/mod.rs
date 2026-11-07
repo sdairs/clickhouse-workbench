@@ -11,6 +11,7 @@
 
 use crate::feature::Feature;
 
+pub mod activity;
 pub mod agents;
 pub mod bridge;
 pub mod chart;
@@ -50,6 +51,7 @@ pub mod versions;
 
 #[rustfmt::skip]
 pub static FEATURES: &[&Feature] = &[
+    &activity::FEATURE,
     &agents::FEATURE,
     &bridge::FEATURE,
     &chart::FEATURE,

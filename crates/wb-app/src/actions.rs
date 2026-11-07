@@ -14,6 +14,7 @@ use crate::shell::actions as shell;
 
 #[rustfmt::skip]
 pub static ACTIONS: &[&Action] = &[
+    &crate::features::activity::OPEN,
     &crate::features::agents::DETECT,
     &crate::features::agents::INSTALL_SKILLS,
     &crate::features::agents::NEW_CLAUDE_CODE,

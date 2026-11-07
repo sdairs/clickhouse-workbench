@@ -150,7 +150,7 @@ fn a_row_press_selects_the_target_for_the_sidebar_and_inspector() {
 }
 
 #[test]
-fn without_wb_046_the_activity_list_is_mutating_records_newest_first() {
+fn the_activity_strip_reads_wb_046s_store_newest_first() {
     let mut rt = runtime(scenes::populated);
     let lines = &rt.state.fleet.activity;
     assert_eq!(lines.len(), super::activity::SHOWN);
@@ -162,7 +162,7 @@ fn without_wb_046_the_activity_list_is_mutating_records_newest_first() {
     };
     assert_eq!(
         label(&rt, 0).as_deref(),
-        Some("12:24 · Workbench · clickhousectl local init --json")
+        Some("12:24 · You · clickhousectl local init --json")
     );
     // A press opens that record in the Command log dock.
     rt.state.shell.dock.open = false;
