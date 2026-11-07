@@ -26,16 +26,28 @@ pub const LOADING_ID: &str = "loading";
 pub const WIDTH: f32 = 420.0;
 pub const MAX_HEIGHT: f32 = 280.0;
 
-/// The badge hue of a kind: functions blue, schema objects purple, the rest neutral.
+/// The badge hue of a kind: functions blue, schema objects and table functions (row sources,
+/// offered after FROM) purple, the rest neutral.
 fn hue(kind: ItemKind) -> TagHue {
     match kind {
-        ItemKind::Function | ItemKind::Aggregate | ItemKind::TableFunction => TagHue::Test,
-        ItemKind::Database | ItemKind::Table | ItemKind::Column => TagHue::Staging,
+        ItemKind::Function | ItemKind::Aggregate => TagHue::Test,
+        ItemKind::Database | ItemKind::Table | ItemKind::Column | ItemKind::TableFunction => {
+            TagHue::Staging
+        }
         _ => TagHue::Dev,
     }
 }
 
-/// The kind badge (`fn`, `agg`, `tbl`, `col`, …).
+/// The badge word: wb-query's, except that a table function reads `tf`, not a scalar `fn`
+/// (`eval`, `file`, `s3` after FROM are table functions).
+pub fn badge_word(kind: ItemKind) -> &'static str {
+    match kind {
+        ItemKind::TableFunction => "tf",
+        k => k.badge(),
+    }
+}
+
+/// The kind badge (`fn`, `tf`, `agg`, `tbl`, `col`, …).
 pub fn badge(th: &Theme, kind: ItemKind) -> El {
     let colors = th.t.env(hue(kind));
     let font = TextStyle {
@@ -49,7 +61,7 @@ pub fn badge(th: &Theme, kind: ItemKind) -> El {
         .radius(3.0)
         .fill(colors.bg)
         .a11y_hidden()
-        .child(text(kind.badge()).font(font).color(colors.fg))
+        .child(text(badge_word(kind)).font(font).color(colors.fg))
 }
 
 /// One popup row.
@@ -122,9 +134,18 @@ pub fn overlay(s: &AppState, cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) {
         .enumerate()
         .map(|(i, c)| item(&th, i, c))
         .collect();
-    // Keywords and the catalog complete while the target's functions load: say so under them.
-    if loading && !items.is_empty() {
-        items.push(PopupItem::new(LOADING_ID, "Loading completions…").disabled(true));
+    // Keywords and the catalog complete while the target's functions load: say so under them,
+    // with the spinner every loading state shows (alone when nothing is in yet).
+    if loading {
+        let spinner = rune_kit::Spinner::new()
+            .size(12.0)
+            .color(th.t.status(crate::theme::StatusHue::Transition))
+            .build(k);
+        items.push(
+            PopupItem::new(LOADING_ID, "Loading…")
+                .leading(spinner)
+                .disabled(true),
+        );
     }
     let empty = if loading {
         "Loading completions…"

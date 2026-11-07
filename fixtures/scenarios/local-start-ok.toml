@@ -1,5 +1,5 @@
 # WB-013: the Start dialog on `/fixture/acme` (`default` running, `test` stopped). Starting `dev`
-# on `stable` answers `local clickhouse start dev --version stable --json` and sets `dev-started`,
+# on `latest` answers `local clickhouse start dev --version latest --json` and sets `dev-started`,
 # after which the project list shows `dev` running on 8124/9001.
 #
 #   WB_FAKE_CHCTL=fixtures/scenarios/local-start-ok.toml cargo run -p wb-app
@@ -43,7 +43,7 @@ argv = ["local", "list", "--json"]
 stdout = "chctl/local-list.json"
 
 [[rule]]
-argv = ["local", "clickhouse", "start", "dev", "--version", "stable", "--json"]
+argv = ["local", "clickhouse", "start", "dev", "--version", "latest", "--json"]
 cwd = "/fixture/acme"
 set = ["dev-started"]
 stdout = "chctl/local-clickhouse-start.dev.json"

@@ -6,7 +6,7 @@ use rune::{Cx, El, ScrollSpec, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant};
 use wb_core::{Job, JobId};
 
-use super::{DOCK_ID, elapsed, select, status_icon, status_line, target_name};
+use super::{DOCK_ID, elapsed, select, shown_line, shown_state, status_icon, target_name};
 use crate::feature::{DockItem, ViewCtx};
 use crate::state::AppState;
 
@@ -71,7 +71,8 @@ fn job_row(s: &AppState, j: &Job, selected: bool, now: f64, vcx: &ViewCtx<'_>) -
         .as_deref()
         .map(|t| target_name(s, t))
         .unwrap_or_default();
-    let line = status_line(j);
+    let line = shown_line(s, j);
+    let state = shown_state(s, j);
     let mut actions = row().gap(4.0).center_y().w(150.0).justify_end();
     if !j.state.is_finished() {
         actions = actions.child(
@@ -114,7 +115,7 @@ fn job_row(s: &AppState, j: &Job, selected: bool, now: f64, vcx: &ViewCtx<'_>) -
     let r = row()
         .key(format!("jobs/row/{}", id.0))
         .role("row")
-        .label(format!("{}: {}", j.spec.title, j.state.key()))
+        .label(format!("{}: {}", j.spec.title, state.key()))
         .description(line.clone())
         .focus_selected(selected)
         .w_full()
@@ -124,7 +125,7 @@ fn job_row(s: &AppState, j: &Job, selected: bool, now: f64, vcx: &ViewCtx<'_>) -
         .center_y()
         .radius(k.radius.md)
         .on_press(move |s: &mut AppState| select(s, id))
-        .child(status_icon(th, &j.state))
+        .child(status_icon(th, &state))
         .child(
             text(j.spec.title.clone())
                 .font(k.ty.ui_medium)

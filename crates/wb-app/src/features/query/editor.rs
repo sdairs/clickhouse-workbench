@@ -228,6 +228,31 @@ pub fn line_col(text: &str, byte: usize) -> (usize, usize) {
     (line, col)
 }
 
+/// Where a server error points, in editor lines: "At line 3, column 11". The server counts from
+/// the start of the statement it was sent; the statement's offset in the editor (`range`) is
+/// added once, so the Messages tab and the status bar's "Error at Ln 3, Col 11" agree. Without a
+/// range the server's own line and column are all there is.
+pub fn error_position(
+    text: &str,
+    range: Option<&std::ops::Range<usize>>,
+    p: &wb_query::error::ErrorPosition,
+) -> String {
+    if let Some(r) = range
+        && r.end <= text.len()
+    {
+        let mut abs = (r.start + p.byte).min(r.end);
+        while !text.is_char_boundary(abs) {
+            abs -= 1;
+        }
+        let (l, c) = line_col(text, abs);
+        return format!("At line {l}, column {c}");
+    }
+    match (p.line, p.col) {
+        (Some(l), Some(c)) => format!("At line {l}, column {c}"),
+        _ => format!("At byte {}", p.byte + 1),
+    }
+}
+
 /// The status bar: `Ln 12, Col 5 · statement 2/3 · UTF-8 · HTTP`, or a flash.
 pub fn status_bar(tab: &QueryTab, now: f64, route: Option<Route>, k: &Kit) -> El {
     let t = &tab.edit.text;
@@ -363,5 +388,26 @@ mod tests {
     fn line_and_column() {
         assert_eq!(line_col("ab\ncé d", 7), (2, 4));
         assert_eq!(line_col("", 0), (1, 1));
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn a_server_error_position_reads_in_editor_lines() {
+        // `query-error-mark`: the second statement starts on line 2; the server says line 2,
+        // column 11 of that statement, which is line 3, column 11 of the editor.
+        let text = "SELECT 1;\nSELECT 1,\nFROM t AS 2 2;";
+        let start = text.find("SELECT 1,").unwrap();
+        let range = start..text.len() - 1;
+        let p = wb_query::error::ErrorPosition {
+            byte: text[start..].find("2 2").unwrap(),
+            line: Some(2),
+            col: Some(11),
+        };
+        let at = error_position(text, Some(&range), &p);
+        assert_eq!(at, "At line 3, column 11");
+        let abs = range.start + p.byte;
+        assert_eq!(line_col(text, abs), (3, 11), "the status bar's Ln/Col");
+        // No statement range: the server's own numbers.
+        assert_eq!(error_position(text, None, &p), "At line 2, column 11");
     }
 }

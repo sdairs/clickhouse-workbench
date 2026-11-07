@@ -335,9 +335,17 @@ fn invalid_scale_values_are_field_errors() {
     assert_eq!(errs(|f| f.replicas = TextEdit::new("51")), ["replicas"]);
     assert_eq!(errs(|f| f.replicas = TextEdit::new("two")), ["replicas"]);
     assert_eq!(
-        errs(|f| f.idle_timeout = TextEdit::new("3")),
+        errs(|f| {
+            f.idle = true;
+            f.idle_timeout = TextEdit::new("3");
+        }),
         ["idle-timeout"]
     );
+    // With scale-to-zero off the timeout is disabled and never checked or sent.
+    let mut off = form(&cur);
+    off.idle = false;
+    off.idle_timeout = TextEdit::new("3");
+    assert_eq!(scale_flags(&cur, &off), Ok(Vec::new()));
 }
 
 #[test]

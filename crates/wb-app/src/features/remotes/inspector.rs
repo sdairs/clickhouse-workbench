@@ -6,7 +6,7 @@
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use rune::{Tx, col, row, text};
+use rune::{Tx, col, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use wb_core::TargetId;
 use wb_core::command_log::utc_hms;
@@ -14,9 +14,7 @@ use wb_core::remotes::{HealthState, PROBE_SQL, age_text, status_for, uptime_text
 use wb_core::secrets::Backend;
 
 use crate::feature::{Inspector, Selection, ViewCtx};
-use crate::features::env_tags::badge;
 use crate::state::AppState;
-use crate::theme;
 
 use super::sidebar;
 
@@ -54,28 +52,16 @@ pub fn inspect(s: &AppState, sel: &Selection, vcx: &mut ViewCtx<'_>) -> Option<I
     let now = super::now(s);
     let k = vcx.th.kit;
     let c = &k.c;
-    let line = |t: String| text(t).font(k.ty.ui).color(c.text_base).wrap();
     let faint = |t: String| text(t).font(k.ty.small).color(c.text_faint).wrap();
+    use crate::features::cloud_services::inspector as grid;
+    // The shared label/value grid (local, Cloud, Postgres, Remote).
     let kv = |key: &str, label: &str, value: String| {
-        row()
-            .key(format!("remotes/inspector/{key}"))
-            .w_full()
-            .gap(8.0)
-            .child(
-                text(label.to_owned())
-                    .font(k.ty.small_medium)
-                    .color(c.text_muted)
-                    .w(80.0),
-            )
-            .child(
-                text(value.clone())
-                    .font(k.ty.ui)
-                    .color(c.text_base)
-                    .grow(1.0)
-                    .shrink()
-                    .truncate()
-                    .help_when_truncated(value),
-            )
+        grid::field(
+            vcx,
+            format!("remotes/inspector/{key}"),
+            label,
+            grid::value(vcx, value.clone()).help_when_truncated(value),
+        )
     };
     let status = match status_for(h) {
         wb_core::Status::Running => "running",
@@ -87,77 +73,22 @@ pub fn inspect(s: &AppState, sel: &Selection, vcx: &mut ViewCtx<'_>) -> Option<I
     if let HealthState::Ok { version, .. } = h {
         status_line = format!("{status} · {version}");
     }
-    let mut status_row = row()
-        .gap(6.0)
-        .center_y()
-        .child(theme::status_dot(vcx.th.t, sidebar::status_hue(h), false))
-        .child(line(status_line));
     let env = s
         .inventory
         .store
         .get(&r.target_id())
         .and_then(|t| t.env.as_ref());
-    if let Some(b) = badge::env_badge(env, vcx.th) {
-        status_row = status_row.child(b);
-    }
     let mut body = col()
         .key("remotes/inspector")
         .w_full()
         .gap(8.0)
-        .child(status_row)
-        .child(line(format!("Remote · {}", r.group)));
-    if let HealthState::Failing { class, message, .. } = h {
-        body = body.child(
-            col()
-                .key("remotes/inspector/failure")
-                .role("alert")
-                .label(format!("{}: {message}", class.label()))
-                .w_full()
-                .padding(10.0)
-                .gap(4.0)
-                .radius(6.0)
-                .fill(c.danger.bg)
-                .border(1.0, c.danger.border)
-                .child(
-                    text(class.label())
-                        .font(k.ty.ui_medium)
-                        .color(c.danger.fg)
-                        .a11y_hidden(),
-                )
-                .child(
-                    text(message.clone())
-                        .font(k.ty.small)
-                        .color(c.danger.fg)
-                        .wrap()
-                        .a11y_hidden(),
-                ),
-        );
-    }
-    let (retry_id, edit_id) = (id, id);
-    body = body.child(
-        row()
-            .key("remotes/inspector/actions")
-            .gap(6.0)
-            .wrap()
-            .child(
-                Button::new("Retry")
-                    .variant(ButtonVariant::Outline)
-                    .control_size(ControlSize::Small)
-                    .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                        super::retry(s, retry_id);
-                        tx.wake_after(Duration::ZERO);
-                    })
-                    .build(k)
-                    .key("remotes/retry"),
-            )
-            .child(
-                Button::new("Edit…")
-                    .control_size(ControlSize::Small)
-                    .on_press(move |s: &mut AppState| super::dialog::open_edit(s, edit_id))
-                    .build(k)
-                    .key("remotes/inspector/edit"),
-            ),
-    );
+        .child(grid::field(
+            vcx,
+            "remotes/inspector/status".to_owned(),
+            "Status",
+            grid::status_value(vcx, sidebar::status_hue(h), false, status_line, env),
+        ))
+        .child(kv("group", "Group", r.group.clone()));
     body = body.child(kv("host", "Host", wb_core::remotes::url_host(&r.host)));
     let ports = match r.native_port {
         Some(n) => format!("{} {} · native {n}", proto(r.tls), r.http_port),
@@ -210,6 +141,58 @@ pub fn inspect(s: &AppState, sel: &Selection, vcx: &mut ViewCtx<'_>) -> Option<I
     if let Some(t) = s.remotes.probes.last_probe(id) {
         body = body.child(kv("last-probe", "Last probe", when(t, now)));
     }
+    if let HealthState::Failing { class, message, .. } = h {
+        body = body.child(
+            col()
+                .key("remotes/inspector/failure")
+                .role("alert")
+                .label(format!("{}: {message}", class.label()))
+                .w_full()
+                .mt(4.0)
+                .padding(10.0)
+                .gap(4.0)
+                .radius(6.0)
+                .fill(c.danger.bg)
+                .border(1.0, c.danger.border)
+                .child(
+                    text(class.label())
+                        .font(k.ty.ui_medium)
+                        .color(c.danger.fg)
+                        .a11y_hidden(),
+                )
+                .child(
+                    text(message.clone())
+                        .font(k.ty.small)
+                        .color(c.danger.fg)
+                        .wrap()
+                        .a11y_hidden(),
+                ),
+        );
+    }
+    let (retry_id, edit_id) = (id, id);
+    body = body.child(
+        grid::action_row(
+            "remotes/inspector/actions",
+            [
+                Button::new("Retry")
+                    .variant(ButtonVariant::Neutral)
+                    .control_size(ControlSize::Small)
+                    .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                        super::retry(s, retry_id);
+                        tx.wake_after(Duration::ZERO);
+                    })
+                    .build(k)
+                    .key("remotes/retry"),
+                Button::new("Edit…")
+                    .variant(ButtonVariant::Neutral)
+                    .control_size(ControlSize::Small)
+                    .on_press(move |s: &mut AppState| super::dialog::open_edit(s, edit_id))
+                    .build(k)
+                    .key("remotes/inspector/edit"),
+            ],
+        )
+        .mt(4.0),
+    );
     body = body
         .child(
             text("Health probe, every 30 s")

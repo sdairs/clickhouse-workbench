@@ -223,10 +223,11 @@ fn messages(s: &AppState, id: TabId, e: &ResultEntry, vcx: &mut ViewCtx<'_>) -> 
             if let QueryError::Server(se) = err
                 && let Some(p) = se.position
             {
-                let at = match (p.line, p.col) {
-                    (Some(l), Some(c)) => format!("At line {l}, column {c}"),
-                    _ => format!("At byte {}", p.byte + 1),
-                };
+                let at = crate::features::query::editor::error_position(
+                    &s.query.tabs[&id].edit.text,
+                    e.range.as_ref(),
+                    &p,
+                );
                 let mut b = row()
                     .gap(8.0)
                     .center_y()
@@ -264,7 +265,11 @@ fn messages(s: &AppState, id: TabId, e: &ResultEntry, vcx: &mut ViewCtx<'_>) -> 
         }
         (EntryState::Done(RunOutcome::Cancelled), _) => {
             let may = matches!(e.error, Some(QueryError::Cancelled { may_complete: true }));
-            let words = if may {
+            // The server hasn't confirmed the stop yet (the status line's "still stopping").
+            let pending = crate::features::query::cancel::unconfirmed(e);
+            let words = if pending {
+                "Cancelling… the server hasn't confirmed the stop yet."
+            } else if may {
                 "Cancelled. The server may still complete the statement."
             } else {
                 "Cancelled."

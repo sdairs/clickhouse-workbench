@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
+use wb_query::complete::ItemKind;
 use wb_query::fake::{Cassette, FakeClickHouse, cassette};
 use wb_query::http::{HttpDirect, HttpEndpoint};
 use wb_query::transport::{Resolved, Route};
@@ -180,6 +181,20 @@ fn typing_after_from_offers_the_tab_databases_tables_and_return_accepts() {
     });
     assert!(r.popup_shown(), "the popup is drawn");
     assert!(r.rt.find("completion/popup-option-0").is_some());
+    // After FROM only row sources: tables, table functions (`eval` is one) and databases.
+    let kinds: Vec<ItemKind> = r.rt.state.completion.items.iter().map(|c| c.kind).collect();
+    assert!(
+        kinds.iter().all(|k| matches!(
+            k,
+            ItemKind::Table | ItemKind::TableFunction | ItemKind::Database
+        )),
+        "{kinds:?}"
+    );
+    for c in &r.rt.state.completion.items {
+        if c.kind == ItemKind::TableFunction {
+            assert_eq!(super::popup::badge_word(c.kind), "tf", "{}", c.label);
+        }
+    }
     assert_eq!(r.focused_key(), focus, "the popup takes no focus");
     // The version-level index loaded once through the transport, marked as completion.
     let target = r.rt.state.query.tabs[&r.tab].target.clone().unwrap();

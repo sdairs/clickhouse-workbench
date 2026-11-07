@@ -167,10 +167,16 @@ impl Verb {
 
     pub fn title(self) -> &'static str {
         match self {
-            Verb::Restart => "Restart",
-            Verb::ResetPassword => "Reset password",
-            Verb::Delete => "Delete",
+            // Each asks first, so each ends in "…", as the ClickHouse service actions do.
+            Verb::Restart => "Restart…",
+            Verb::ResetPassword => "Reset password…",
+            Verb::Delete => "Delete…",
         }
+    }
+
+    /// Reset password and Delete: drawn last and outlined.
+    pub fn destructive(self) -> bool {
+        matches!(self, Verb::ResetPassword | Verb::Delete)
     }
 
     /// The key part: `cloud_postgres/<part>`.
@@ -228,11 +234,13 @@ pub fn buttons(s: &AppState, id: &TargetId, prefix: &str, vcx: &ViewCtx<'_>) -> 
             let v = *v;
             let why = enabled_for(s, v, id).err();
             let target = id.clone();
+            // The ClickHouse service style: destructive ones outlined, never red (the confirm
+            // dialog carries the warning), the rest neutral.
             let mut b = Button::new(v.title())
-                .variant(if v == Verb::Delete {
-                    ButtonVariant::Danger
-                } else {
+                .variant(if v.destructive() {
                     ButtonVariant::Outline
+                } else {
+                    ButtonVariant::Neutral
                 })
                 .control_size(ControlSize::Small)
                 .disabled(why.is_some());
@@ -538,7 +546,8 @@ fn ended(s: &mut AppState, f: &Followed, now: f64) {
             s.toasts.push(ToastSpec {
                 key,
                 title: format!("Restart {}: accepted", f.name),
-                body: Some(RESTART_NOTE.to_owned()),
+                // The page's note says how to check it; the toast doesn't say it twice.
+                body: Some("How to check it is on its page.".to_owned()),
                 kind: ToastKind::Success,
                 action: None,
             });

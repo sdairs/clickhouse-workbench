@@ -72,10 +72,9 @@ pub fn ask(s: &mut AppState, target: &TargetId, query_id: &str) {
     if let Some(r) = row.replica.as_deref().filter(|r| !r.is_empty()) {
         body.push(format!("Replica: {r}"));
     }
-    body.push(format!(
-        "Query: {}",
-        preview(row.query.trim(), PREVIEW_CHARS)
-    ));
+    // The query in mono (FU-08), and the kill it sends as the command card.
+    let code = preview(row.query.trim(), PREVIEW_CHARS);
+    let kill = super::sql::kill_statement(is_cloud(target), query_id, false).0;
     if is_cloud(target) {
         body.push("Runs KILL QUERY ON CLUSTER default, so every replica stops it.".into());
     }
@@ -86,6 +85,8 @@ pub fn ask(s: &mut AppState, target: &TargetId, query_id: &str) {
         ConfirmRequest {
             title: format!("Kill this query on {name}?"),
             body,
+            code: Some(code),
+            commands: vec![kill],
             confirm_label: "Kill query".into(),
             ..ConfirmRequest::new(level(s, target), name, move |s, ok| {
                 if ok {

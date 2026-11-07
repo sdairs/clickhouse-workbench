@@ -563,7 +563,17 @@ pub fn overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
                 .shrink()
                 .gap(6.0)
                 .child(label(vcx, "Environment"))
-                .child(env),
+                // Boxed like the fields beside it (WB-022's picker is a bare menu button).
+                .child(
+                    row()
+                        .w_full()
+                        .h(36.0)
+                        .px(4.0)
+                        .center_y()
+                        .radius(k.radius.md)
+                        .border(1.0, c.border_muted)
+                        .child(env),
+                ),
             database,
         ))
         .child(test_line(f, vcx));

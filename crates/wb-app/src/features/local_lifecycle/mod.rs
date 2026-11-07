@@ -21,7 +21,7 @@
 //! Keys: `local_lifecycle/start` (dialog body; `…/name`, `…/version`, `…/http-port`,
 //! `…/tcp-port`, `…/config`, `…/args`, each a field group with `…/input` and `…/error`;
 //! `…/version/combo`, `…/version/command`, `…/http-port/auto`, `…/config/select`,
-//! `…/advanced`, `…/preview`, `…/running`, `…/cancel`, `…/submit`), `local_lifecycle/dotenv`
+//! `…/advanced` (`…/advanced/toggle`), `…/preview`, `…/running`, `…/cancel`, `…/submit`), `local_lifecycle/dotenv`
 //! (`…/file`, `…/file/select`, `…/user/input`, `…/database/input`, `…/preview`,
 //! `…/not-running`, `…/start-first`, `…/submit`), `local_lifecycle/inspector` (`…/vars`,
 //! `…/var/<KEY>`, `…/last-config`). Remove, Stop and Stop all confirm through WB-022's
@@ -454,6 +454,16 @@ fn succeeded(s: &mut AppState, id: JobId, t: &Tracked, name: &str) {
                     None,
                 );
             } else {
+                let names: Vec<&str> = all.failed().map(|e| e.name.as_str()).collect();
+                crate::features::jobs::mark_partly_failed(
+                    s,
+                    id,
+                    format!(
+                        "Partly failed · {} did not stop · {n} stopped",
+                        names.join(", ")
+                    ),
+                    Some(failed.join("\n")),
+                );
                 toast(
                     s,
                     id,

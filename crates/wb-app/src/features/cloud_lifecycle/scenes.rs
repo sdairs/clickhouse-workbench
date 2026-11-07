@@ -90,7 +90,8 @@ pub fn readonly(s: &mut AppState) {
     menu_on(s, "cloud-lifecycle-readonly", PROD_EU);
 }
 
-/// Scale… on `prod-eu`, asking for 32 GiB per replica (before → after shown on Apply).
+/// Scale… on `prod-eu`: primed from its `get` (3 × 8–16 GiB), the max raised to 32 GiB (before →
+/// after shown on Apply).
 pub fn scale_dialog(s: &mut AppState) {
     on(s, "cloud-scale-ok");
     select(s, PROD_EU);
@@ -102,7 +103,7 @@ pub fn scale_dialog(s: &mut AppState) {
         .as_mut()
         .and_then(|d| d.form.as_mut())
     {
-        f.min_mem = TextEdit::new("32");
+        f.max_mem = TextEdit::new("32");
     }
 }
 

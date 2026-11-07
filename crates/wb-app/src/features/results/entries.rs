@@ -1,5 +1,5 @@
 //! The entry strip (WB-026 "Result entries"): one chip per executed statement when a run has
-//! more than one (`1 SELECT ✓ 24 rows`, `2 INSERT ✓ 1.2k written`, `3 ✕ Code 60`), ⌥⌘← / ⌥⌘→
+//! more than one (`1 SELECT ✓ 24 rows`, `2 INSERT ✓ 1.2k written`, `3 SELECT ✕ Code 60`), ⌥⌘← / ⌥⌘→
 //! to move between them, and picking one re-selects its statement in the editor.
 
 use rune::{Cursor, El, row, text};
@@ -87,11 +87,8 @@ pub fn strip(s: &AppState, id: TabId, vcx: &mut ViewCtx<'_>) -> El {
             "✓" => k.c.success.fg,
             _ => k.c.text_muted,
         };
-        let label = if e.is_error() {
-            format!("{} {glyph} {what}", i + 1)
-        } else {
-            format!("{} {} {glyph} {what}", i + 1, kind_word(e))
-        };
+        // One shape for every chip: "2 SELECT ✕ Code 62" as "1 SELECT ✓ OK".
+        let label = format!("{} {} {glyph} {what}", i + 1, kind_word(e));
         let chip = row()
             .key(format!("results/entry/{i}"))
             .role("radio")

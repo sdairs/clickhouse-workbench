@@ -116,8 +116,9 @@ fn postgres_rows_follow_clickhouse_and_the_replica_is_apart() {
     let at = order.iter().position(|k| *k == replicas).expect("group");
     assert_eq!(order[at + 1], row(REPLICA));
     assert_eq!(order.len(), at + 2, "the group is last: {order:?}");
+    // The whole name wins over a detail no word of which would fit (FU-08).
     let r = shown(&els, &row(REPLICA)).unwrap_or_default();
-    assert!(r.contains("primary unknown"), "{r}");
+    assert!(r.contains("pg-prod-replica") && r.contains("PG"), "{r}");
     let p = shown(&els, &row(PROD)).unwrap_or_default();
     assert!(p.contains("pg17") && p.contains("PG"), "{p}");
     let _ = std::fs::remove_dir_all(&dir);
@@ -187,10 +188,13 @@ fn create_walkthrough_reveal_then_running_and_no_connection_string_logged() {
         &dir,
     );
     assert!(find(&els, "secret_reveal").is_none(), "Done closed it");
+    // The row keeps its whole name (FU-08: no word of "provisioning" fits beside it and the
+    // spinner); the selected row's inspector says the state.
+    assert!(find(&els, &row(NEW)).is_some());
     assert!(
-        shown(&els, &row(NEW))
+        shown(&els, "cloud_postgres/inspector/status")
             .unwrap_or_default()
-            .contains("creating")
+            .contains("provisioning")
     );
 
     let els = tree(

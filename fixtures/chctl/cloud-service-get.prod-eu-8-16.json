@@ -1,0 +1,88 @@
+{
+  "id": "00000000-0000-4000-8000-000000000005",
+  "name": "prod-eu",
+  "provider": "aws",
+  "region": "eu-west-1",
+  "state": "running",
+  "clickhouseVersion": "25.8.1.8909",
+  "endpoints": [
+    {
+      "protocol": "https",
+      "host": "prod-eu.eu-west-1.aws.example.invalid",
+      "port": 8443,
+      "username": "default"
+    },
+    {
+      "protocol": "nativesecure",
+      "host": "prod-eu.eu-west-1.aws.example.invalid",
+      "port": 9440,
+      "username": "default"
+    },
+    {
+      "protocol": "mysql",
+      "host": "prod-eu.eu-west-1.aws.example.invalid",
+      "port": 3306,
+      "username": "mysql4default"
+    }
+  ],
+  "autoscalingMode": "vertical",
+  "minReplicaMemoryGb": 8,
+  "maxReplicaMemoryGb": 16,
+  "replicaMemoryGb": 8,
+  "numReplicas": 3,
+  "minReplicas": 3,
+  "maxReplicas": 3,
+  "idleScaling": false,
+  "idleTimeoutMinutes": 15,
+  "ipAccessList": [
+    {
+      "source": "0.0.0.0/0",
+      "description": "Anywhere"
+    },
+    {
+      "source": "203.0.113.0/24",
+      "description": "Office"
+    }
+  ],
+  "createdAt": "2026-03-04T09:30:00Z",
+  "isPrimary": true,
+  "isReadonly": false,
+  "releaseChannel": "fast",
+  "dataWarehouseId": "00000000-0000-4000-8000-000000000005",
+  "privateEndpointIds": [
+    "vpce-0example0000000001",
+    "vpce-0example0000000002"
+  ],
+  "tags": [
+    {
+      "key": "env",
+      "value": "prod"
+    },
+    {
+      "key": "team",
+      "value": "data"
+    }
+  ],
+  "profile": "v1-default",
+  "currentScaling": {
+    "effectiveAutoscalingMode": "vertical",
+    "effectiveMinReplicas": 3,
+    "effectiveMaxReplicas": 3,
+    "effectiveMinReplicaMemoryGb": 8,
+    "effectiveMaxReplicaMemoryGb": 16,
+    "effectiveIdleScaling": false
+  },
+  "scalingSchedule": {
+    "entries": [
+      {
+        "cron": "0 8 * * 1-5",
+        "minReplicaMemoryGb": 12
+      }
+    ]
+  },
+  "hasTransparentDataEncryption": true,
+  "complianceType": "hipaa",
+  "futureField": {
+    "nested": true
+  }
+}

@@ -59,13 +59,13 @@ fn has_text(els: &[serde_json::Value], f: impl Fn(&str) -> bool) -> bool {
 const DEV_ROW: &str = "local_servers/row/local-clickhouse:%2Ffixture%2Facme:dev";
 
 #[test]
-fn starting_dev_on_stable_walks_from_the_dialog_to_a_green_row() {
+fn starting_dev_on_latest_walks_from_the_dialog_to_a_green_row() {
     let script = "local-start-ok.json";
     let typed = tree("local-start-ok", Some((script, "typed")));
     let preview = find(&typed, "local_lifecycle/start/preview").expect("preview");
     assert_eq!(
         shown(preview),
-        "clickhousectl local clickhouse start dev --version stable --json"
+        "clickhousectl local clickhouse start dev --version latest --json"
     );
     assert!(find(&typed, DEV_ROW).is_none(), "no dev yet");
 

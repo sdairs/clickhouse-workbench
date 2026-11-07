@@ -14,32 +14,31 @@ use crate::feature::ViewCtx;
 use crate::shell::{self, TabId};
 use crate::state::AppState;
 
-fn error_view(k: &Kit, key: &str, e: &ErrorView) -> El {
-    let mut c = col()
-        .key(key.to_owned())
-        .w_full()
-        .gap(4.0)
-        .padding(8.0)
-        .radius(k.radius.md)
-        .fill(k.c.layer_02)
-        .child(
-            text(e.message.clone())
-                .font(k.ty.small)
-                .color(k.c.danger.fg)
-                .wrap()
-                .w_full(),
-        );
+/// The error envelope (02-ux; as Connections draws it): ✕ and a title, the message, the
+/// expandable details, the guidance, and Retry where a read can run again.
+fn envelope(k: &Kit, key: &str, title: &str, e: &ErrorView, open: bool, retry: Option<El>) -> El {
+    let mut card = rune_kit::Card::new()
+        .title(title.to_owned(), Some(k.glyph.close))
+        .description(e.message.clone());
     if let Some(d) = &e.details {
-        c = c.child(
-            text(d.clone())
-                .font(k.ty.small)
-                .color(k.c.text_muted)
-                .wrap()
-                .w_full(),
+        card = card.child(
+            rune_kit::Collapsible::new("Details", open)
+                .child(
+                    text(d.clone())
+                        .key(format!("{key}/details"))
+                        .font(k.ty.mono)
+                        .color(k.c.text_muted)
+                        .wrap()
+                        .selectable(true),
+                )
+                .on_toggle(|s: &mut AppState| {
+                    s.history.saved.details_open = !s.history.saved.details_open;
+                })
+                .build(k),
         );
     }
     for g in &e.guidance {
-        c = c.child(
+        card = card.child(
             text(g.clone())
                 .font(k.ty.small)
                 .color(k.c.text_muted)
@@ -47,7 +46,15 @@ fn error_view(k: &Kit, key: &str, e: &ErrorView) -> El {
                 .w_full(),
         );
     }
-    c
+    if let Some(r) = retry {
+        card = card.action(r);
+    }
+    rune::el()
+        .key(key.to_owned())
+        .role("alert")
+        .label(format!("{title}: {}", e.message))
+        .w_full()
+        .child(card.accent(k.c.danger.fg).build(k))
 }
 
 /// The pane.
@@ -113,17 +120,39 @@ pub fn view(s: &AppState, tab: TabId, vcx: &mut ViewCtx<'_>) -> El {
         .child(header)
         .child(save.build(k).key("history/saved/save"));
     if let Some(why) = block {
+        // The reason once, and the way out (as the Cloud service inspector offers it).
+        let use_key = crate::features::cloud_auth::USE_API_KEY.run;
         out = out.child(
-            text(why)
-                .key("history/saved/readonly")
-                .font(k.ty.small)
-                .color(k.c.text_muted)
-                .wrap()
-                .w_full(),
+            col()
+                .w_full()
+                .gap(6.0)
+                .child(
+                    text(why)
+                        .key("history/saved/readonly")
+                        .font(k.ty.small)
+                        .color(k.c.text_muted)
+                        .wrap()
+                        .w_full(),
+                )
+                .child(
+                    Button::new("Use API key…")
+                        .variant(ButtonVariant::Outline)
+                        .control_size(ControlSize::Small)
+                        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| use_key(s, tx))
+                        .build(k)
+                        .key("history/saved/use-key"),
+                ),
         );
     }
     if let Some(e) = &st.error {
-        out = out.child(error_view(k, "history/saved/error", e));
+        out = out.child(envelope(
+            k,
+            "history/saved/error",
+            "Couldn't open or delete it",
+            e,
+            st.details_open,
+            None,
+        ));
     }
     let body = match st.lists.get(&service) {
         None | Some(ListState::Loading) => shell::empty_state(
@@ -132,11 +161,24 @@ pub fn view(s: &AppState, tab: TabId, vcx: &mut ViewCtx<'_>) -> El {
             "Loading saved queries…",
             shell::empty_detail(k, &format!("Reading {name}'s saved queries.")),
         ),
-        Some(ListState::Failed(e)) => col().key("history/saved/state").w_full().child(error_view(
-            k,
-            "history/saved/list-error",
-            e,
-        )),
+        Some(ListState::Failed(e)) => {
+            let (o, sv) = (org.clone(), service.clone());
+            let retry = Button::new("Retry")
+                .variant(ButtonVariant::Neutral)
+                .control_size(ControlSize::Small)
+                .disabled(st.fetch.is_some())
+                .on_press(move |s: &mut AppState| refresh(s, &o, &sv))
+                .build(k)
+                .key("history/saved/retry");
+            col().key("history/saved/state").w_full().child(envelope(
+                k,
+                "history/saved/list-error",
+                "Couldn't read saved queries",
+                e,
+                st.details_open,
+                Some(retry),
+            ))
+        }
         Some(ListState::Ready { items, .. }) if items.is_empty() => shell::empty_state(
             k,
             "history/saved/state",
@@ -162,6 +204,8 @@ pub fn view(s: &AppState, tab: TabId, vcx: &mut ViewCtx<'_>) -> El {
                 .scroll(rune::ScrollSpec {
                     stick_bottom: false,
                 })
+                // A row cut at the pane's edge fades, so it reads as more below (FU-08).
+                .scroll_edge_fade(24.0)
                 .children(rows)
         }
     };
@@ -355,7 +399,14 @@ fn dialog(s: &AppState, vcx: &mut ViewCtx<'_>) {
             );
     }
     if let Some(e) = &d.error {
-        body = body.child(error_view(k, "history/saved/dialog/error", e));
+        body = body.child(envelope(
+            k,
+            "history/saved/dialog/error",
+            "Couldn't save",
+            e,
+            s.history.saved.details_open,
+            None,
+        ));
     }
     if let Some(why) = block {
         body = body.child(

@@ -90,13 +90,29 @@ fn section(s: &AppState, org: &str, name: &str, vcx: &mut ViewCtx<'_>) -> Sideba
         let sel_id = t.id.key();
         let is_sel = selected(s, &sel_id);
         let (hue, pulse) = rows::status_hue(t);
+        let detail = rows::row_detail_at(t, *depth);
+        let fit = rows::fit_detail(
+            k,
+            s.shell.sidebar.width(),
+            *depth,
+            &t.display_name,
+            &detail,
+            row_extras(s, t, k),
+        );
         let mut r = SidebarRow::new(t.display_name.clone())
             .avatar(theme::status_dot(th.t, hue, pulse))
-            .detail(rows::row_detail_at(t, *depth))
             .depth(*depth)
             .selected(is_sel);
         let mut trailing = row().gap(4.0).center_y();
         let mut any = false;
+        match fit {
+            rows::DetailFit::Full => r = r.detail(detail.clone()),
+            rows::DetailFit::Cut(w) => {
+                trailing = trailing.child(rows::cut_detail(k, &detail, w));
+                any = true;
+            }
+            rows::DetailFit::Drop => {}
+        }
         if let Some(b) = badge::row_badge(&key, t.env.as_ref(), th) {
             trailing = trailing.child(b);
             any = true;
@@ -126,7 +142,17 @@ fn section(s: &AppState, org: &str, name: &str, vcx: &mut ViewCtx<'_>) -> Sideba
                 page::open(s, &on_dbl);
                 tx.wake_after(Duration::ZERO);
             });
-        let mut el = shell::sidebar_row(th, r.build(k), is_sel)
+        let mut built = r.build(k);
+        if fit != rows::DetailFit::Full && !detail.is_empty() {
+            // The row still says its whole detail to screen readers and `--tree`.
+            let busy = if rows::transitional(t) {
+                ", Working"
+            } else {
+                ""
+            };
+            built = built.description(format!("{detail}{busy}"));
+        }
+        let mut el = shell::sidebar_row(th, built, is_sel)
             .key(key)
             .on_secondary_press(crate::features::cloud_lifecycle::actions::open_menu(
                 t.id.clone(),
@@ -144,6 +170,24 @@ fn section(s: &AppState, org: &str, name: &str, vcx: &mut ViewCtx<'_>) -> Sideba
         sec = sec.row(stale_row(s, org, *since, code, vcx));
     }
     sec
+}
+
+/// The width of what follows a row's detail: its env chip (or suggestion) and busy mark.
+fn row_extras(s: &AppState, t: &wb_core::Target, k: &rune_kit::Kit) -> f32 {
+    let chip = match (
+        &t.env,
+        crate::features::env_tags::suggest_ui::suggestion(s, t),
+    ) {
+        (Some(e), _) => rows::chip_w(k, e.label()),
+        (None, Some(sg)) => rows::chip_w(k, &format!("{}?", sg.tag.label())),
+        (None, None) => 0.0,
+    };
+    let busy = if rows::transitional(t) {
+        rows::BUSY_W
+    } else {
+        0.0
+    };
+    chip + busy
 }
 
 fn empty_row(s: &AppState, org: &str, vcx: &ViewCtx<'_>) -> El {

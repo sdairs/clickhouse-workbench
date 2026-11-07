@@ -333,3 +333,26 @@ fn cmd_dot_over_http_kills_the_query_and_confirms_it_gone() {
     assert_eq!(kill.param("session_id"), None, "the kill is sessionless");
     assert!(kill.body.ends_with("ASYNC"));
 }
+
+#[test]
+fn messages_say_cancelling_until_the_server_confirms_the_stop() {
+    let words = |scene: fn(&mut AppState)| {
+        let mut s = AppState::default();
+        scene(&mut s);
+        // The Messages sub-tab, whichever the scene opened.
+        for t in s.query.tabs.values_mut() {
+            for e in &mut t.results.entries {
+                e.pane = Some("messages");
+            }
+        }
+        let mut rt = runtime(s);
+        for _ in 0..10 {
+            rt.frame(DT);
+        }
+        text_of(&rt, "results/messages/text").unwrap_or_default()
+    };
+    let still = words(super::status_scenes::still_running);
+    assert!(still.starts_with("Cancelling"), "{still}");
+    let done = words(super::status_scenes::cancelled);
+    assert!(done.starts_with("Cancelled"), "{done}");
+}

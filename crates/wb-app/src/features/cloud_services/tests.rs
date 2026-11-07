@@ -53,7 +53,7 @@ fn row_detail_follows_the_table() {
     let d = |st: Status, s: Option<&str>| rows::row_detail(&target(st, s));
     assert_eq!(d(Status::Running, Some("running")), "25.8");
     assert_eq!(d(Status::Idle, Some("idle")), "idle");
-    assert_eq!(d(Status::Awaking, Some("awaking")), "waking");
+    assert_eq!(d(Status::Awaking, Some("awaking")), "awaking");
     assert_eq!(d(Status::Starting, Some("starting")), "starting");
     assert_eq!(d(Status::Stopping, Some("stopping")), "stopping");
     assert_eq!(

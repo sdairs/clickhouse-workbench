@@ -36,10 +36,19 @@ pub fn is_replica(t: &Target) -> bool {
     t.facts.primary == Some(false)
 }
 
-/// The detail column of WB-020's table.
+/// The detail column of WB-020's table. A Postgres `creating` reads "provisioning", the word
+/// ClickHouse services and 02-ux use for the same state.
 pub fn row_detail(t: &Target) -> String {
     let (_, d) = pg_status(state(t), t.version.as_deref());
-    d
+    same_word(&d).to_owned()
+}
+
+/// The shared word for a Postgres state that ClickHouse services name differently.
+pub fn same_word(state: &str) -> &str {
+    match state {
+        "creating" => "provisioning",
+        other => other,
+    }
 }
 
 /// [`row_detail`] for a replica: under its primary, `replica · <detail>`; in the "Read replicas"

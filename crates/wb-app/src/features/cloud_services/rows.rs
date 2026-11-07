@@ -55,7 +55,8 @@ pub fn row_detail(t: &Target) -> String {
     match t.status {
         Status::Running => t.version.as_deref().map(short_version).unwrap_or_default(),
         Status::Idle => "idle".to_owned(),
-        Status::Awaking => "waking".to_owned(),
+        // 02-ux's word (and chctl's state), everywhere: "awaking", never "waking".
+        Status::Awaking => "awaking".to_owned(),
         Status::Stopping if t.facts.lifecycle.is_some() => "deleting".to_owned(),
         Status::Starting => "starting".to_owned(),
         Status::Stopping => "stopping".to_owned(),
@@ -139,4 +140,81 @@ pub fn ordered<'a>(targets: impl Iterator<Item = &'a Target>, org: &str) -> Vec<
         }
     }
     out
+}
+
+// ── names win in sidebar rows (FU-08) ────────────────────────────────────────
+
+/// How a row's detail fits beside its name.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum DetailFit {
+    /// Name and detail both fit.
+    Full,
+    /// The detail is cut to this width (at least its first word shows); the name is whole.
+    Cut(f32),
+    /// Not even the detail's first word fits beside the whole name: no detail.
+    Drop,
+}
+
+/// The kit row's fixed horizontal parts: the list's 8 pt inset each side, the row's 8 pt
+/// padding each side, the 16 pt avatar and its 6 pt gap.
+const ROW_FIXED: f32 = 8.0 * 2.0 + 8.0 * 2.0 + 16.0 + 6.0;
+/// The kit row's indent per depth level.
+const ROW_INDENT: f32 = 16.0;
+/// The gap between a row's children.
+const ROW_GAP: f32 = 6.0;
+/// The busy spinner's slot.
+pub const BUSY_W: f32 = 20.0 + ROW_GAP;
+
+/// The width of a tag chip (`prod`, `staging?`, `PG`): its text plus 6 pt each side, and the
+/// row gap before it.
+pub fn chip_w(k: &rune_kit::Kit, label: &str) -> f32 {
+    let font = rune::TextStyle {
+        line_height: 12.0,
+        ..k.ty.small_medium
+    };
+    rune::text::measure(label, &[], font, None).0 + 12.0 + ROW_GAP
+}
+
+/// Whether `detail` fits beside `name` in a sidebar `sidebar_w` wide at `depth`, with
+/// `extras` points of chips and marks after it. The name always shows whole when it can; the
+/// detail gives way first, and goes when not even its first word would show.
+pub fn fit_detail(
+    k: &rune_kit::Kit,
+    sidebar_w: f32,
+    depth: u8,
+    name: &str,
+    detail: &str,
+    extras: f32,
+) -> DetailFit {
+    if detail.is_empty() {
+        return DetailFit::Full;
+    }
+    let room = sidebar_w - ROW_FIXED - f32::from(depth) * ROW_INDENT - extras;
+    let name_w = rune::text::measure(name, &[], k.ty.ui, None).0;
+    let detail_w = rune::text::measure(detail, &[], k.ty.small, None).0;
+    let left = room - name_w - ROW_GAP;
+    if detail_w <= left {
+        return DetailFit::Full;
+    }
+    let first = detail
+        .split([' ', '·'])
+        .find(|w| !w.is_empty())
+        .unwrap_or(detail);
+    let first_w = rune::text::measure(&format!("{first}…"), &[], k.ty.small, None).0;
+    if first_w <= left {
+        DetailFit::Cut(left.floor())
+    } else {
+        DetailFit::Drop
+    }
+}
+
+/// The detail as a trailing text cut to `w`, for [`DetailFit::Cut`].
+pub fn cut_detail(k: &rune_kit::Kit, detail: &str, w: f32) -> rune::El {
+    rune::text(detail.to_owned())
+        .key("detail")
+        .font(k.ty.small)
+        .color(k.c.text_faint)
+        .truncate()
+        .w(w)
+        .a11y_hidden()
 }

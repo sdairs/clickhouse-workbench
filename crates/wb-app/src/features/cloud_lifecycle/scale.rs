@@ -225,7 +225,13 @@ pub fn scale_flags(current: &Service, form: &ScaleForm) -> Result<Vec<String>, V
     if Some(form.idle) != current.idle_scaling {
         flag(&mut out, "--idle-scaling", form.idle);
     }
-    match parse(&form.idle_timeout.text) {
+    // With scale-to-zero off the timeout means nothing: the dialog disables it, no flag goes.
+    let timeout = if form.idle {
+        form.idle_timeout.text.as_str()
+    } else {
+        ""
+    };
+    match parse(timeout) {
         Ok(Some(t)) if t < 5 => errs.push(FieldError::new("idle-timeout", "At least 5")),
         Ok(Some(t)) if Some(t) != round(current.idle_timeout_minutes) => {
             flag(&mut out, "--idle-timeout-minutes", t);
@@ -393,10 +399,26 @@ fn input(
     hint: &str,
     access: fn(&mut ScaleForm) -> &mut TextEdit,
 ) -> El {
+    input_if(vcx, edit, key, title, errs, hint, access, true)
+}
+
+/// [`input`], disabled when `enabled` is false (Idle after, with scale-to-zero off).
+#[allow(clippy::too_many_arguments)]
+fn input_if(
+    vcx: &ViewCtx<'_>,
+    edit: &TextEdit,
+    key: &str,
+    title: &str,
+    errs: &[FieldError],
+    hint: &str,
+    access: fn(&mut ScaleForm) -> &mut TextEdit,
+    enabled: bool,
+) -> El {
     let err = ui::error_of(errs, key);
     let control = TextInput::new(edit)
         .placeholder("Unchanged")
         .label(title)
+        .disabled(!enabled)
         .invalid(err.is_some())
         .on_edit(move |s: &mut AppState| ed(s, access))
         .build(vcx.th.kit)
@@ -522,14 +544,20 @@ pub fn overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
         .on_toggle(|s: &mut AppState| edit(s, |f| f.idle = !f.idle))
         .build(k)
         .key(format!("{KEY}/idle"));
-    body = body.child(idle).child(col().w(260.0).child(input(
+    let idle_hint = if f.idle {
+        "At least 5."
+    } else {
+        "Turn on scale to zero to set it."
+    };
+    body = body.child(idle).child(col().w(260.0).child(input_if(
         vcx,
         &f.idle_timeout,
         "idle-timeout",
         "Idle after (minutes)",
         &errs,
-        "At least 5.",
+        idle_hint,
         |f| &mut f.idle_timeout,
+        f.idle,
     )));
     if let Some(p) = cur.profile.as_deref().filter(|p| !p.is_empty()) {
         body = body.child(

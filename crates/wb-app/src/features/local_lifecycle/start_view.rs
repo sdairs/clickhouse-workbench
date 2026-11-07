@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use rune::{El, TextEdit, Tx, col, row, text};
 use rune_kit::{
-    Button, ButtonVariant, Collapsible, Combobox, ComboboxOption, ComboboxState, ControlSize,
+    Button, ButtonVariant, Combobox, ComboboxOption, ComboboxState, ControlSize,
     Dialog as KitDialog, IconButton, IconButtonVariant, Select, SelectAppearance, Spinner,
     TextInput,
 };
@@ -266,8 +266,9 @@ pub fn recovery(vcx: &ViewCtx<'_>, key: String, cmd: &str) -> El {
 
 fn auto_port(vcx: &ViewCtx<'_>, f: FieldKey) -> El {
     let part = f.part();
+    // A visible control (a ghost button read as plain text under the error).
     let b = Button::new("Use automatic port")
-        .variant(ButtonVariant::GhostMuted)
+        .variant(ButtonVariant::Outline)
         .control_size(ControlSize::Small)
         .on_press(move |s: &mut AppState| {
             if let Some(d) = s.local_lifecycle.start.as_mut() {
@@ -447,15 +448,45 @@ pub fn overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
         None,
         Some("Passed to clickhouse-server after --, split like a shell".to_owned()),
     );
-    let advanced = Collapsible::new("Advanced", d.advanced || args_err.is_some())
-        .on_toggle(|s: &mut AppState| {
+    // A visible ▸/▾ disclosure (the kit's Collapsible shows its arrow only on hover, so it read
+    // as a heading), like `connections-error`'s "Details ▾".
+    let open = d.advanced || args_err.is_some();
+    let trigger = row()
+        .key(key("advanced/toggle"))
+        .role("button")
+        .label("Advanced")
+        .expanded(open)
+        .focusable(true)
+        .h(28.0)
+        .gap(6.0)
+        .center_y()
+        .on_press(|s: &mut AppState| {
             if let Some(d) = s.local_lifecycle.start.as_mut() {
                 d.advanced = !d.advanced;
             }
         })
-        .child(col().w_full().pt(4.0).child(args_field))
-        .build(k)
-        .key(key("advanced"));
+        .child(
+            rune::icon(
+                if open {
+                    k.glyph.triangle_down
+                } else {
+                    k.glyph.triangle_right
+                },
+                12.0,
+            )
+            .color(k.c.text_muted)
+            .a11y_hidden(),
+        )
+        .child(
+            text("Advanced")
+                .font(k.ty.text_small_medium)
+                .color(k.c.text_base)
+                .a11y_hidden(),
+        );
+    let mut advanced = col().key(key("advanced")).w_full().child(trigger);
+    if open {
+        advanced = advanced.child(col().w_full().pt(4.0).child(args_field));
+    }
 
     let preview = match &built {
         Ok(argv) => command_card(
@@ -473,8 +504,10 @@ pub fn overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
     let job = d.job.and_then(|id| s.jobs.runner.job(id));
     let mut buttons = row().w_full().gap(8.0).center_y();
     if let Some(j) = job {
-        let step = j.step_label().unwrap_or("Starting");
-        let line = format!("{} · {step}…", j.spec.title);
+        // The dialog already names the server: the step and "in progress" (02-ux's job word),
+        // short enough to stay whole beside the buttons.
+        let step = j.step_label().unwrap_or("Start");
+        let line = format!("{step} · in progress");
         buttons = buttons.child(
             row()
                 .key(key("running"))

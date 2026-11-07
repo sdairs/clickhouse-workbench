@@ -154,13 +154,28 @@ pub(super) fn history_section(
     c.child(body)
 }
 
-/// The time for the newest date in the list, else just the date (`11-05`); the inspector has
-/// the full timestamp.
+/// The time for the newest date in the list, else just the date (`Nov 5`, not `11-05`); the
+/// inspector has the full timestamp.
 fn seen(last: &str, newest_date: &str) -> String {
     match last.split_once(' ') {
         Some((d, time)) if d == newest_date => time.to_owned(),
-        Some((d, _)) => d.get(5..).unwrap_or(d).to_owned(),
+        Some((d, _)) => short_date(d),
         None => last.to_owned(),
+    }
+}
+
+/// `2026-11-05` → `Nov 5`; anything else as it is.
+fn short_date(d: &str) -> String {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let mut parts = d.split('-');
+    let (Some(_), Some(m), Some(day)) = (parts.next(), parts.next(), parts.next()) else {
+        return d.to_owned();
+    };
+    match (m.parse::<usize>(), day.parse::<u32>()) {
+        (Ok(m @ 1..=12), Ok(day)) => format!("{} {day}", MONTHS[m - 1]),
+        _ => d.to_owned(),
     }
 }
 
@@ -211,6 +226,8 @@ fn history_table(s: &AppState, vcx: &ViewCtx<'_>) -> El {
     })
     .on_select(|s: &mut AppState, id: &str, _: &mut Tx| select_group(s, Some(id.to_owned())))
     .style(table_style(vcx))
+    // Striped like the results grid: the many-column rows read across.
+    .zebra(true)
     .build(s, k)
 }
 
@@ -296,4 +313,14 @@ pub fn thousands(n: u64) -> String {
         out.push(c);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn older_days_read_as_month_and_day() {
+        assert_eq!(super::seen("2026-11-05 09:12:44", "2026-11-06"), "Nov 5");
+        assert_eq!(super::seen("2026-11-06 09:12:44", "2026-11-06"), "09:12:44");
+        assert_eq!(super::short_date("garbage"), "garbage");
+    }
 }
