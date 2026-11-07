@@ -36,7 +36,8 @@ needs Docker on `PATH` for local Postgres.
   4. `--zip`: `ditto -c -k --keepParent` the installed bundle to `target/bundle/ClickHouse-Workbench.zip` and
      print the Gatekeeper note (right-click → Open, or `xattr -dr com.apple.quarantine`).
 - **App-side Mac hooks** (`wb-app/src/platform/mac.rs`, no `cfg(target_os)` elsewhere per D-09):
-  `rune_mac::launch()` first in `main` (after `rune::prewarm_gpu()`); `AppSpec::size` from
+  `rune_mac::launch()` first in `main`, then `rune::prewarm_gpu()` (launch removes an environment variable, so it
+  must run before prewarm starts its thread; both skipped or no-ops headless); `AppSpec::size` from
   `rune_mac::saved_size("main")`; `rune_mac::remember_frame("main")` called from `poll` until it returns true;
   `rune_mac::busy(true)` while any job is running so a dev relaunch doesn't cut it (WB-010).
 - **Icon placeholder**: scene `app-icon` draws a rounded square in the ClickHouse yellow with the four-bar
@@ -51,7 +52,7 @@ needs Docker on `PATH` for local Postgres.
   de-duplicated in that order; set through `base_env` so `local postgres` finds `docker`. The terminal dock
   (WB-042) should reuse the same resolved PATH.
   This runs in `on_ready` off the UI thread; inventory refresh starts when it resolves (typically < 300 ms).
-- **No chctl page** (`shell::Page`, full window, keys `nochctl/*`): what was searched (paths list), the install
+- **No chctl page** (full window: the root view returns `features::nochctl::page` in place of the shell, keys `nochctl/*`): what was searched (paths list), the install
   command `curl -fsSL https://clickhouse.com/cli | sh` (the root README's install line; also mention
   `npm install -g clickhousectl` and `pip install clickhousectl`), a copy button, "Locate…" (Rune's native file dialog, `native-file-dialog` feature) which validates the
   pick with `--version` and saves `settings.chctl_path` (WB-007), and "Try again". **Too old** shows the found
@@ -73,7 +74,12 @@ pub fn parse_marked_path(output: &str) -> Option<String>;
 ## UI
 
 Keys: `nochctl/page`, `nochctl/searched`, `nochctl/install-command`, `nochctl/copy`, `nochctl/locate`,
-`nochctl/retry`, `nochctl/update`. Scenes: `app-icon`, `nochctl-missing`, `nochctl-too-old`.
+`nochctl/retry`, `nochctl/update` (plus `nochctl/locate-error`, `nochctl/update-output`, `nochctl/update-status`).
+Scenes: `app-icon`, `nochctl-missing`, `nochctl-too-old`, `nochctl-updating`, `nochctl-update-failed`,
+`nochctl-broken` (`--version` can't run: FU-13's "Couldn't run clickhousectl" headline).
+
+`--version` runs with the resolved child PATH too (an npm or pip install is a script whose interpreter is only on
+the login PATH), so the app does its own version check with WB-004's `parse_version` and `MIN_VERSION`.
 
 ## Acceptance criteria
 
@@ -95,8 +101,12 @@ available in mac-app when the bridge or deep links need it).
 
 ## Files
 
-`workbench/scripts/bundle-mac.sh`, `wb-app/src/platform/{mod,mac}.rs`, `wb-app/src/features/nochctl/`,
-`wb-app/src/scenes/app_icon.rs`. Registration points: `features/mod.rs` (+2), `scenes.rs` (+3).
+`workbench/scripts/bundle-mac.sh`, `wb-app/src/platform/{mod,mac,tests}.rs`, `wb-app/src/features/nochctl/`,
+`wb-app/src/scenes/app_icon.rs`. Registration points: `features/mod.rs` (+3: `nochctl` mod and FEATURE, and
+`platform::mac::FEATURE` with the app-level features), `scenes.rs` (+7: `app_icon` mod, `app-icon`, five
+`nochctl-*`), `state.rs` (+1), `view.rs` (the `app-icon` and page hooks), `main.rs` (the Mac hooks). `services.rs`
+hands its `locate` call to `nochctl::start` and keeps the runner wiring as `attach_runner`; wb-app's tokio gains
+the `process` feature.
 
 ## Notes
 
