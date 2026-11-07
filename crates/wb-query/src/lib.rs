@@ -29,5 +29,6 @@ pub mod result;
 pub mod scripted;
 pub mod session;
 pub mod split;
+pub mod sql_class;
 pub mod transport;
 pub mod types;

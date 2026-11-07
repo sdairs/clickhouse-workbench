@@ -46,7 +46,7 @@ queries next to prod all day; the agent supervisor rolls back what an agent did 
   | `Read` | `SELECT`, `WITH…SELECT`, `SHOW`, `DESCRIBE`/`DESC`, `EXPLAIN` (any), `EXISTS`, `USE`, `VALUES` |
   | `Write(Data)` | `INSERT`, `UPDATE`, `DELETE FROM … WHERE …`, `ALTER … UPDATE`, `OPTIMIZE` |
   | `Write(Ddl)` | `CREATE`, `ALTER` (other), `RENAME`, `EXCHANGE`, `ATTACH`, `MOVE` |
-  | `Destructive` | `DROP`, `TRUNCATE`, `DETACH`, `ALTER … DELETE / DROP / CLEAR / DETACH / REPLACE …`, `DELETE FROM` without `WHERE` |
+  | `Destructive` | `DROP`, `TRUNCATE`, `DETACH`, `REPLACE` / `CREATE OR REPLACE` (they swap out the old table's data), `ALTER … DELETE / DROP / CLEAR / DETACH / REPLACE …`, `DELETE FROM` without `WHERE` |
   | `Admin` | `SYSTEM`, `KILL`, `GRANT`, `REVOKE`, `SET` (session settings), `BACKUP`, `RESTORE`, `UNDROP` |
   | `Unknown` | anything else, and any statement containing a `readonly` setting override |
 
@@ -54,7 +54,8 @@ queries next to prod all day; the agent supervisor rolls back what an agent did 
   aid, not a security boundary; the server's `readonly` is the boundary.
 - **Warning before run** on any prod tab: a non-`Read` statement shows an inline banner over the editor
   (`prodsafety/warning`) "This looks like a write (DROP) on prod-eu" with Run anyway / Cancel when unlocked, or
-  "Unlock to run" when locked. `Destructive` on an unlocked prod tab additionally needs WB-022's dialog
+  "Unlock to run" when locked (over HTTP also "Run read-only", which sends it with `readonly=2` so the server
+  refuses a write with code 164; over the Query API only "Unlock to run"). `Destructive` on an unlocked prod tab additionally needs WB-022's dialog
   (`confirm::request`) at `Confirmation::TypedName`, with the statement in place of the command list.
   Non-prod tabs: `Destructive` gets `Confirmation::Simple`.
 - **Red frame**: prod query editors draw a 2 pt `editor.prod_frame` top edge and a "read-only" chip while
@@ -144,3 +145,13 @@ bridge redaction (WB-044/WB-048), server-side users or roles.
 - 2026-11-06 snapshot review after waves 3–4: no scene shows the prod editor's red top edge and "read-only" chip.
   Add one (`query-prod-locked`, plus `query-prod-unlocked`), and make sure the yellow rule under the query toolbar is
   not mistaken for it.
+
+## Log
+
+
+- 2026-11-07 — merged. Landed: `wb-core/safety/query.rs` (`StatementClass`, `check_run`, full prod × unlock × class ×
+  transport matrix test), `wb-query/sql_class.rs` (classifier on WB-024's lexer, with proptests),
+  `features/prodsafety/` (per-tab unlock, never persisted; run gate called from WB-025's `run::start_plan`; prod
+  frame, lock chip and write banner; TypedName confirm for destructive statements on unlocked prod tabs). Drift fixed
+  in the issue: `REPLACE`/`CREATE OR REPLACE` count as destructive; a locked HTTP tab also offers "Run read-only".
+  Passed round 1.
