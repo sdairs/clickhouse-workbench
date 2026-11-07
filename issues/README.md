@@ -110,6 +110,9 @@ Small fixes from the post-wave snapshot reviews, built in the next wave like any
 | [FU-07](FU-07-wave6-integration-seams.md) | Wire the wave-6 seams together (unknown job outcomes, `jobs.recheck`, query parameters, query/mod.rs seams) | wb-core, wb-app | S | 010, 019, 025, 027, 028 | done |
 | [FU-08](FU-08-wave6-consistency-and-bugs.md) | Consistency and behaviour fixes after wave 6 (inspectors, state words, read-only, scale dialog, stop-all) | wb-app | M | 013, 018, 019, 020, 021, 027, 028, 030, 037, FU-05, FU-07 | done |
 | [FU-09](FU-09-decode-proptest-seed.md) | A wb-query decode property test failed once (saved seed, empty cuts) | wb-query | S | 024-a, 024-b | done |
+| [FU-10](FU-10-wave7-new-views.md) | Consistency and bugs in the wave-7 views (agents, compare, lineage metrics, prod safety) | wb-app | M | 038, 039, 045, 049, FU-08 | todo |
+| [FU-11](FU-11-wave7-data-views.md) | Consistency and bugs in the data views (fleet, table page, results, chart, explain, export) | wb-app | M | 023, 031, 032, 033, FU-08 | todo |
+| [FU-12](FU-12-wave7-services-and-leftovers.md) | Service views and FU-08 leftovers (Cloud, local, connections, history, scale bug) | wb-app | M | FU-08 | todo |
 
 ## clickhousectl gaps
 
