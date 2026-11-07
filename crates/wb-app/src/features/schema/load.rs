@@ -11,7 +11,7 @@ use wb_core::TargetId;
 use wb_query::catalog::{Catalog, ColumnInfo, DatabaseInfo, DbObjects, ObjectKind};
 use wb_query::error::QueryError;
 
-use super::state::{Job, Msg, Payload};
+use super::state::{Job, LoadError, Msg, Payload};
 use crate::state::AppState;
 
 /// Loads running at once per target.
@@ -85,8 +85,8 @@ pub fn pump(s: &mut AppState) -> bool {
                 let result = match resolver(&target) {
                     Ok(r) => run(r.transport.as_ref(), &job)
                         .await
-                        .map_err(|e| message(&e)),
-                    Err(e) => Err(e.to_string()),
+                        .map_err(|e| load_error(&e)),
+                    Err(e) => Err(e.to_string().into()),
                 };
                 let _ = tx.send(Msg {
                     target: tid,
@@ -111,6 +111,20 @@ pub fn message(e: &QueryError) -> String {
         },
         e => e.to_string(),
     }
+}
+
+/// The placeholder's line and the inspector's Details for `e`: a server exception's full text,
+/// or what chctl left on stderr (its envelope `details`, or the redacted tail; FU-14).
+pub fn load_error(e: &QueryError) -> LoadError {
+    use wb_chctl::ChctlError;
+    let details = match e {
+        QueryError::Server(se) => Some(se.raw.clone()),
+        QueryError::Chctl(ChctlError::Runtime { details, .. }) => details.clone(),
+        QueryError::Chctl(ChctlError::Crashed { stderr_tail, .. }) => Some(stderr_tail.clone()),
+        QueryError::Chctl(ChctlError::Usage { stderr }) => Some(stderr.clone()),
+        _ => None,
+    };
+    LoadError::new(message(e), details)
 }
 
 async fn run(
@@ -150,7 +164,7 @@ pub fn land(
     s: &mut AppState,
     target: &TargetId,
     job: Job,
-    result: Result<Payload, String>,
+    result: Result<Payload, LoadError>,
 ) -> bool {
     let now = s.schema.now;
     let t = s.schema.target_mut(target);
@@ -173,7 +187,8 @@ pub fn land(
                 r.map(|p| match p {
                     Payload::Ddl(d) => d,
                     _ => String::new(),
-                }),
+                })
+                .map_err(|e| e.message),
             );
             return true;
         }

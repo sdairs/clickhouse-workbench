@@ -456,3 +456,78 @@ fn schema_50k_scrolls() {
     );
     assert!(p95 <= 4.0, "p95 {p95:.3} ms");
 }
+
+/// FU-14: a load that chctl refuses with 497 ACCESS_DENIED and then its update notice shows the
+/// 497 in the Schema pane, Details open the inspector on the full exception, and Retry reloads.
+#[test]
+fn a_refused_load_shows_the_real_error_not_chctls_update_notice() {
+    use wb_chctl::fake::{Scenario, scenarios_dir};
+    use wb_chctl::{Chctl, FakeChctl};
+    use wb_query::chctl::ChctlQueryApi;
+
+    let mut r = rig();
+    let sc = Scenario::load(&scenarios_dir().join("schema-error-notice.toml")).unwrap();
+    let fake = Arc::new(FakeChctl::new(sc, crate::services::sink(&r.rt.state)));
+    let chctl: Arc<dyn Chctl> = fake.clone();
+    // From here on every load goes to the Query API on the refusing chctl.
+    r.rt.update(move |s, _| {
+        let api = Arc::new(ChctlQueryApi::new(
+            chctl.clone(),
+            "00000000-0000-4000-8000-0000000000aa",
+            "00000000-0000-4000-8000-000000000002",
+        ));
+        s.query.resolver = Arc::new(move |_t| {
+            Ok(Resolved {
+                transport: api.clone(),
+                route: Route::Http,
+                wakes: false,
+            })
+        });
+    });
+    r.expand("db/logs");
+    let failed = |s: &AppState| {
+        s.schema.cur().and_then(|t| match t.db_marks.get("logs") {
+            Some(super::tree::LoadMark::Failed(e)) => Some(e.clone()),
+            _ => None,
+        })
+    };
+    r.until("the logs load to fail", |s| failed(s).is_some());
+    let e = failed(&r.rt.state).unwrap();
+    assert!(e.message.starts_with("ACCESS_DENIED: "), "{}", e.message);
+    assert!(!e.message.contains("new version"), "{}", e.message);
+    assert!(
+        e.details
+            .as_deref()
+            .is_some_and(|d| d.contains("Code: 497."))
+    );
+    let label =
+        r.rt.state
+            .schema
+            .model()
+            .get("load/db/logs")
+            .map(|n| n.label.clone());
+    assert_eq!(label.as_deref(), Some(e.message.as_str()));
+    let calls = fake.calls().len();
+    assert!(calls > 0);
+
+    r.click("details");
+    assert!(
+        r.rt.find("schema/inspector/error").is_some(),
+        "no error card"
+    );
+    let details =
+        r.rt.elements()
+            .into_iter()
+            .find(|el| el.key.as_deref() == Some("schema/inspector/error/details"))
+            .and_then(|el| el.text.clone())
+            .unwrap_or_default();
+    assert!(details.contains("(ACCESS_DENIED)"), "{details}");
+
+    // Let the inspector finish sliding in before clicking inside it.
+    for i in 0..60 {
+        r.rt.frame(1.0 + i as f64 * DT);
+    }
+    r.click("schema/inspector/error/retry");
+    r.until("the retry to fail again", |s| failed(s).is_some());
+    assert!(fake.calls().len() > calls, "Retry ran the load again");
+}

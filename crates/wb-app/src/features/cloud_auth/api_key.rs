@@ -184,7 +184,7 @@ impl Run {
         self.transcript
             .lines()
             .map(|l| l.trim_matches(['\r', ' ']))
-            .rfind(|l| !l.is_empty())
+            .rfind(|l| !l.is_empty() && !wb_chctl::notice::is_notice(l))
             .unwrap_or_default()
             .to_owned()
     }

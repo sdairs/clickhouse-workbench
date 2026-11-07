@@ -36,6 +36,7 @@ Commands run with `--json` where they accept it (the exception is `cloud service
 | `cloud postgres reset-password --generate --json` | `{password}`, shown once; no endpoint (use `get`) |
 | `cloud service create … --json` | `{password?, service?}` (the Cloud API's `ServicePostResponse`); `password` is shown once. No `--dotenv`; `--region` is checked by chctl against its own list |
 | Error envelopes | Cloud: `code`, `message`, `host?`, `port?`, `command?`, `api_key_id?`, `ip_access_list?`. Local: `code`, `message`, `command?`, `details?`, `guidance?`, `project_scope?`, `server?`. Recovery commands may be spelled `local server …` (hidden alias), so allowlists accept both |
+| Update notice | Without `--json`, chctl ends every command with a blank line and "There is a new version of clickhousectl. Update with `clickhousectl update`." on stderr when its cached update check found a newer release. `wb_chctl::notice::strip` removes it before `map_exit` reads stderr, so it never becomes the error message; a failure with nothing else on stderr reads "clickhousectl exited N with no error message" (FU-14). Fixture `fixtures/chctl/cloud-service-query-access-denied-notice.stderr` |
 
 ## Local
 

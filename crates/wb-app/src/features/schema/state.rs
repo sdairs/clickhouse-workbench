@@ -48,12 +48,41 @@ pub enum Payload {
     Fingerprint(u64, String),
 }
 
+/// A failed load: the line its placeholder shows and, for the inspector's Details, the full
+/// exception or chctl's redacted stderr tail (FU-14).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LoadError {
+    pub message: String,
+    pub details: Option<String>,
+}
+
+impl LoadError {
+    pub fn new(message: impl Into<String>, details: Option<String>) -> LoadError {
+        let message = message.into();
+        // Details that only repeat the message add nothing.
+        let details = details.filter(|d| !d.trim().is_empty() && d.trim() != message.trim());
+        LoadError { message, details }
+    }
+}
+
+impl From<String> for LoadError {
+    fn from(message: String) -> LoadError {
+        LoadError::new(message, None)
+    }
+}
+
+impl From<&str> for LoadError {
+    fn from(message: &str) -> LoadError {
+        LoadError::new(message, None)
+    }
+}
+
 /// A worker's answer.
 #[derive(Debug)]
 pub struct Msg {
     pub target: TargetId,
     pub job: Job,
-    pub result: Result<Payload, String>,
+    pub result: Result<Payload, LoadError>,
 }
 
 /// The key DDL is cached under.
@@ -67,7 +96,7 @@ pub fn ddl_key(kind: Option<ObjectKind>, db: &str, name: Option<&str>) -> String
 /// One target's schema as loaded so far, and its tree.
 pub struct TargetSchema {
     pub catalog: CatalogSnapshot,
-    pub databases_failed: Option<String>,
+    pub databases_failed: Option<LoadError>,
     pub db_marks: BTreeMap<String, LoadMark>,
     pub col_marks: BTreeMap<(String, String), LoadMark>,
     /// Server search hits under databases not loaded yet (partially loaded).
@@ -176,6 +205,8 @@ pub struct SchemaState {
     pub empty: TreeModel<Node>,
     /// The waker was handed to the `Latest`s.
     pub waker_set: bool,
+    /// The failed load's Details in the inspector are open.
+    pub error_details_open: bool,
 }
 
 impl Default for SchemaState {
@@ -200,6 +231,7 @@ impl Default for SchemaState {
             rx,
             empty: TreeModel::new().key(TREE_KEY),
             waker_set: false,
+            error_details_open: false,
         }
     }
 }

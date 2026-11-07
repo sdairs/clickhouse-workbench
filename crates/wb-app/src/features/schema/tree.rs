@@ -229,7 +229,7 @@ pub fn bytes(n: u64) -> String {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LoadMark {
     Loading,
-    Failed(String),
+    Failed(super::state::LoadError),
 }
 
 /// Everything a build reads. Owned and cheap to clone (the catalog's parts are `Arc`s), so it
@@ -238,7 +238,7 @@ pub enum LoadMark {
 pub struct BuildInput {
     pub catalog: CatalogSnapshot,
     /// The database list failed to load.
-    pub databases_failed: Option<String>,
+    pub databases_failed: Option<super::state::LoadError>,
     /// Per database: a running or failed object load.
     pub db_marks: BTreeMap<String, LoadMark>,
     /// Per `(db, table)`: a running or failed column load.
@@ -256,7 +256,7 @@ pub struct BuildInput {
 fn placeholder(m: &mut TreeModel<Node>, parent: &NodeId, mark: Option<&LoadMark>) {
     let pid = parent.id();
     let node = match mark {
-        Some(LoadMark::Failed(e)) => Node::new(NodeKind::Failed, e.clone()),
+        Some(LoadMark::Failed(e)) => Node::new(NodeKind::Failed, e.message.clone()),
         _ => Node::new(NodeKind::Loading, "Loading…"),
     };
     m.insert(
@@ -395,7 +395,7 @@ pub fn build(b: &BuildInput) -> TreeModel<Node> {
     let mut m = TreeModel::new().key(b.key.clone());
     let Some(dbs) = b.catalog.databases() else {
         let node = match &b.databases_failed {
-            Some(e) => Node::new(NodeKind::Failed, e.clone()),
+            Some(e) => Node::new(NodeKind::Failed, e.message.clone()),
             None => Node::new(NodeKind::Loading, "Loading…"),
         };
         m.insert(None, "load/root", node);

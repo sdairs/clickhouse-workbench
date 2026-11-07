@@ -50,3 +50,14 @@ clickhousectl itself is out of scope (it is not changed from `workbench/`); the 
 `wb-core` command log only if it stores raw stderr, fixtures under `fixtures/scenarios/`.
 
 ## Log
+
+## Log
+
+
+- 2026-11-07 — merged. Found by the user in the real app: a failed Schema-pane load on a Cloud service showed only
+  chctl's "There is a new version…" notice, because `map_exit` took the last stderr line. Landed: `wb-chctl/notice.rs`
+  (the one place that knows the notice; `strip` before `map_exit` for every exit code), "clickhousectl exited N with
+  no error message" fallback with the stderr tail in details, PTY login last line skips it; `--json` audit (all data
+  invocations already pass it; query paths can't, stripping covers them); Schema pane `LoadError` with Details/Retry
+  and an inspector error card; scene `schema-error-notice`; contract row in 03-chctl-contract.md. Item 5 (optional
+  once-per-session notice) skipped. Passed round 1.
