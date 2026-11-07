@@ -78,3 +78,5 @@ tests.rs}`, `features/lineage/source.rs` (cache use only), `features/fleet` Clou
   `facts_cache` shared with Lineage, 10-minute auto refresh and forced Refresh; background Cloud loops pause after
   60 s unfocused; scenario `cloud-nine-orgs.toml` and the five sidebar/picker/map scenes. Passed round 4 (fixes:
   Postgres page unfocused polling, Read replicas nesting, test file split under 800 lines).
+  Orchestrator, at merge: sidebar header wired to `budget_state()` (the FU-20 hook), ClickPipes fan-out marked
+  `.background()`, and FU-20's load tests expand every org before asserting 150 services (lazy fetch at startup).

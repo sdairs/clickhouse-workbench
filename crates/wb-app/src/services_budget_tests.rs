@@ -116,6 +116,21 @@ impl Load {
             .collect()
     }
 
+    /// Expands every organization in the sidebar (FU-21 fetches and polls only expanded ones):
+    /// the worst case a person can make, every org's lists due at once.
+    fn expand_all(&mut self) {
+        self.rt.update(|s, _| {
+            let orgs: Vec<String> = s.inventory.orgs.iter().map(|o| o.id.clone()).collect();
+            for org in orgs {
+                if !s.inventory.is_expanded(&org) {
+                    crate::features::cloud_services::toggle_expanded(s, &org);
+                }
+            }
+        });
+        self.rt.frame(0.0);
+        self.settle();
+    }
+
     /// Every Cloud list again, as a background burst: services and Postgres per organization.
     fn refresh_all(&mut self) {
         self.rt.update(|s, _| {
@@ -150,18 +165,25 @@ fn assert_bounded(l: &Load, phase: &str) {
 fn cloud_scale_stays_inside_the_budget() {
     let mut l = Load::new();
 
-    // Startup: org list, then every org's services and Postgres.
+    // Startup: org list, then only the active org's services and Postgres (FU-21).
     l.advance(20.0);
     assert_bounded(&l, "startup");
     assert_eq!(l.rt.state.inventory.orgs.len(), ORGS);
-    let services =
+    let services = |l: &Load| {
         l.rt.state
             .inventory
             .store
             .iter()
             .filter(|t| matches!(t.id, TargetId::CloudService { .. }))
-            .count();
-    assert_eq!(services, 150, "every organization's services landed");
+            .count()
+    };
+    assert!(services(&l) < 150, "collapsed organizations stay unfetched");
+
+    // A person expands every organization: all nine orgs' lists come due together.
+    l.expand_all();
+    l.advance(20.0);
+    assert_bounded(&l, "expand all");
+    assert_eq!(services(&l), 150, "every organization's services landed");
 
     // Five virtual minutes idle: the 30 s Cloud polls.
     l.advance_by(300.0, 2.0);
@@ -232,6 +254,8 @@ fn cloud_scale_stays_inside_the_budget() {
 #[test]
 fn a_persons_run_goes_before_queued_background_reads() {
     let mut l = Load::new();
+    l.advance(20.0);
+    l.expand_all();
     l.advance(20.0);
     let svc = TargetId::CloudService {
         org: ORG_1.into(),
