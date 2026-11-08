@@ -174,10 +174,15 @@ fn rows_nest_and_carry_suggestions_like_the_sidebar() {
             > presented_x(&rt, &format!("{}/dot", row("pg-prod")))
     );
     assert!(key_like(&rt, "fleet/card/cloud-", "/group/read-replicas").is_some());
-    for name in ["prod-eu-reader", "pg-prod", "pg-prod-replica"] {
+    // pg-prod's own Cloud env tag makes it confirmed prod (FU-18 item 2): no suggestion there.
+    for name in ["prod-eu-reader", "pg-prod-replica"] {
         let chip = format!("{}/env-suggest", row(name));
         assert!(rt.find(&chip).is_some(), "no suggestion on {name}");
     }
+    assert!(
+        rt.find(&format!("{}/env-suggest", row("pg-prod")))
+            .is_none()
+    );
 }
 
 fn texts(rt: &Runtime<AppState>) -> Vec<String> {

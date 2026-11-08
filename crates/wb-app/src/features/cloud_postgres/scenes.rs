@@ -173,6 +173,8 @@ pub fn restart_done(s: &mut AppState) {
     s.cloud_postgres.secrets = Some(Arc::new(MemoryStore::new()));
     page::open(s, &pg(PG_PROD));
     actions::run_for(s, actions::Verb::Restart, &pg(PG_PROD));
+    // pg-prod's Cloud env tag makes it prod (FU-18 item 2): the restart takes the typed name.
+    s.env_tags.confirm.typed = TextEdit::new("pg-prod");
     confirm::resolve(s, true);
     for i in 0..12 {
         let now = f64::from(i) * 5.0;
