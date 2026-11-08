@@ -22,8 +22,13 @@ use super::chip::{refresh, sign_in, use_key};
 use crate::feature::ViewCtx;
 use crate::state::AppState;
 
-/// The panel's headline when signed out.
-pub const SIGNED_OUT: &str = "Not signed in to ClickHouse Cloud.";
+/// The panel's headline when signed out (FU-18 13: one wording in the popover, sidebar, Fleet).
+pub const SIGNED_OUT: &str = "Not signed in to ClickHouse Cloud";
+/// The heading when Cloud refused the credentials.
+pub const REJECTED: &str = "Cloud needs you to sign in again";
+/// The two sign-in buttons' labels, everywhere ("…": Use API key opens a dialog).
+pub const SIGN_IN: &str = "Sign in to Cloud";
+pub const USE_KEY: &str = "Use API key…";
 /// The line under the sign-in buttons.
 pub const SIGN_IN_NOTE: &str =
     "Browser sign-in is read-only. An API key can also start, stop and create services.";
@@ -36,27 +41,33 @@ pub fn sections(s: &AppState, vcx: &mut ViewCtx<'_>) -> Vec<SidebarSection> {
     let k = vcx.th.kit;
     let section = SidebarSection::new("Cloud").key("cloud_auth/section");
     if let Some(AuthState::NeedsSignIn { message, .. }) = ca.state() {
-        return vec![section.row(banner(k, message))];
+        let key_first = key_rejected(ca.state());
+        return vec![section.row(banner(k, message, key_first, ca.details_open))];
     }
     if let Some(f) = ca.failure() {
+        // clickhousectl never started (FU-18 12): Retry and the nochctl page's Locate…, the
+        // only things that can work; no sign-in, which would need it too.
+        let spawn = f.title == super::state::COULDNT_RUN;
+        let mut row_ = buttons_row().child(
+            Button::new(if ca.checking() {
+                "Checking…"
+            } else {
+                "Retry"
+            })
+            .variant(ButtonVariant::Submit)
+            .control_size(ControlSize::Small)
+            .disabled(ca.checking())
+            .on_press_tx(refresh)
+            .build(k)
+            .key("cloud_auth/section/retry"),
+        );
+        if spawn {
+            row_ = row_.child(locate_button(k, "cloud_auth/section/locate"));
+        }
         let p = panel(k, true)
             .child(headline(k, &f.title, true))
             .child(details(k, &f.details))
-            .child(
-                buttons(k).child(
-                    Button::new(if ca.checking() {
-                        "Checking…"
-                    } else {
-                        "Retry"
-                    })
-                    .variant(ButtonVariant::Neutral)
-                    .control_size(ControlSize::Small)
-                    .disabled(ca.checking())
-                    .on_press_tx(refresh)
-                    .build(k)
-                    .key("cloud_auth/section/retry"),
-                ),
-            );
+            .child(row_);
         return vec![section.row(p.label(f.title.clone()).description(f.details.clone()))];
     }
     if ca.needs_sign_in() {
@@ -86,24 +97,36 @@ pub fn sections(s: &AppState, vcx: &mut ViewCtx<'_>) -> Vec<SidebarSection> {
         && inv.orgs.is_empty()
         && let ScopeHealth::Stale { code, .. } = &inv.orgs_health
     {
-        let p = panel(k, true)
+        // The shared error envelope (FU-18 14): a message, the code behind Details, Retry.
+        let retry = Button::new("Retry")
+            .variant(ButtonVariant::Neutral)
+            .control_size(ControlSize::Small)
+            .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                s.inventory.scheduler.refresh_now(&RefreshKind::CloudOrgs);
+                tx.wake_after(Duration::ZERO);
+            })
+            .build(k)
+            .key("cloud_auth/section/orgs-retry");
+        let message = crate::features::cloud_services::inspector::code_message(code);
+        let env = crate::widgets::error_envelope::build(
+            k,
+            crate::widgets::error_envelope::Envelope {
+                key: "cloud_auth/section/orgs/error",
+                title: ORGS_FAILED,
+                message,
+                details: Some(code),
+                guidance: &[],
+                open: ca.details_open,
+            },
+            toggle_details,
+            vec![retry],
+        );
+        let p = col()
             .key("cloud_auth/section/orgs")
-            .child(headline(k, ORGS_FAILED, true))
-            .child(details(k, code))
-            .child(
-                row().gap(6.0).flex_wrap().child(
-                    Button::new("Retry")
-                        .variant(ButtonVariant::Neutral)
-                        .control_size(ControlSize::Small)
-                        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
-                            s.inventory.scheduler.refresh_now(&RefreshKind::CloudOrgs);
-                            tx.wake_after(Duration::ZERO);
-                        })
-                        .build(k)
-                        .key("cloud_auth/section/orgs-retry"),
-                ),
-            );
-        return vec![section.row(p.label(ORGS_FAILED).description(code.clone()))];
+            .role("group")
+            .mx(8.0)
+            .child(env);
+        return vec![section.row(p.label(ORGS_FAILED).description(message))];
     }
     Vec::new()
 }
@@ -147,32 +170,84 @@ fn details(k: &Kit, s: &str) -> El {
         .wrap()
 }
 
-/// **Sign in to Cloud** and **Use API key…**, wrapping in a narrow sidebar.
-fn buttons(k: &Kit) -> El {
-    row()
-        .gap(6.0)
-        .flex_wrap()
-        .child(
-            Button::new("Sign in to Cloud")
-                .variant(ButtonVariant::Submit)
-                .control_size(ControlSize::Small)
-                .on_press_tx(sign_in)
-                .build(k)
-                .key("cloud_auth/signin"),
-        )
-        .child(
-            Button::new("Use API key…")
-                .variant(ButtonVariant::Neutral)
-                .control_size(ControlSize::Small)
-                .on_press_tx(use_key)
-                .build(k)
-                .key("cloud_auth/use-key"),
-        )
+/// The Details toggle every auth error here shares.
+pub(super) fn toggle_details(s: &mut AppState) {
+    s.cloud_auth.details_open ^= true;
+    s.cloud_auth.changed();
 }
 
-/// The "sign in again" banner: an exit 4 while the credentials looked usable.
-fn banner(k: &Kit, message: &str) -> El {
+fn buttons_row() -> El {
+    row().gap(6.0).flex_wrap()
+}
+
+/// The nochctl page's Locate…: a native file dialog for the binary.
+pub(super) fn locate_button(k: &Kit, key: &str) -> El {
+    Button::new("Locate…")
+        .variant(ButtonVariant::Neutral)
+        .control_size(ControlSize::Small)
+        .help("Point Workbench at a clickhousectl binary")
+        .on_press_tx(crate::features::nochctl::locate_pick)
+        .build(k)
+        .key(key.to_owned())
+}
+
+/// Whether the refused credential was an API key (saved, or from the environment): then the
+/// fix is a new key, not OAuth (FU-18 15).
+pub fn key_rejected(state: Option<&AuthState>) -> bool {
+    use wb_chctl::models::cloud_auth::AuthSource;
+    matches!(
+        state,
+        Some(AuthState::NeedsSignIn {
+            source: Some(AuthSource::ApiKey | AuthSource::EnvFile(_) | AuthSource::EnvVars),
+            ..
+        })
+    )
+}
+
+/// **Sign in to Cloud** and **Use API key…**, wrapping in a narrow sidebar; `key_first` makes
+/// Use API key… the primary one, first.
+pub(super) fn sign_in_buttons(k: &Kit, prefix: &str, key_first: bool) -> El {
+    let sign_in_b = Button::new(SIGN_IN)
+        .variant(if key_first {
+            ButtonVariant::Neutral
+        } else {
+            ButtonVariant::Submit
+        })
+        .control_size(ControlSize::Small)
+        .on_press_tx(sign_in)
+        .build(k)
+        .key(format!("{prefix}signin"));
+    let key_b = Button::new(USE_KEY)
+        .variant(if key_first {
+            ButtonVariant::Submit
+        } else {
+            ButtonVariant::Neutral
+        })
+        .control_size(ControlSize::Small)
+        .on_press_tx(use_key)
+        .build(k)
+        .key(format!("{prefix}use-key"));
+    let r = buttons_row();
+    if key_first {
+        r.child(key_b).child(sign_in_b)
+    } else {
+        r.child(sign_in_b).child(key_b)
+    }
+}
+
+fn buttons(k: &Kit) -> El {
+    sign_in_buttons(k, "cloud_auth/", false)
+}
+
+/// The "sign in again" banner: an exit 4 while the credentials looked usable. A refused API
+/// key makes "Use API key…" primary; the raw message sits behind Details (FU-18 15).
+fn banner(k: &Kit, message: &str, key_first: bool, open: bool) -> El {
     let c = &k.c;
+    let short = if key_first {
+        "The API key was refused. Enter a new key, or sign in with OAuth (read-only)."
+    } else {
+        "The saved login was refused."
+    };
     col()
         .key("cloud_auth/banner")
         .role("alert")
@@ -185,36 +260,32 @@ fn banner(k: &Kit, message: &str) -> El {
         .fill(c.danger.bg)
         .border(1.0, c.danger.border)
         .child(
-            text("Cloud needs you to sign in again")
+            text(REJECTED)
+                .key("cloud_auth/banner/title")
                 .font(k.ty.ui_medium)
                 .color(c.danger.fg)
                 .wrap(),
         )
         .child(
-            text(message.to_owned())
+            text(short)
+                .key("cloud_auth/banner/message")
                 .font(k.ty.small)
-                .color(c.text_muted)
+                .color(c.text_base)
                 .wrap(),
         )
         .child(
-            row()
-                .gap(6.0)
-                .flex_wrap()
+            rune_kit::Collapsible::new("Details", open)
                 .child(
-                    Button::new("Sign in")
-                        .variant(ButtonVariant::Submit)
-                        .control_size(ControlSize::Small)
-                        .on_press_tx(sign_in)
-                        .build(k)
-                        .key("cloud_auth/banner/signin"),
+                    text(message.to_owned())
+                        .key("cloud_auth/banner/details")
+                        .font(k.ty.mono)
+                        .color(c.text_muted)
+                        .wrap()
+                        .selectable(true)
+                        .selection_color(k.selection()),
                 )
-                .child(
-                    Button::new("Use API key")
-                        .variant(ButtonVariant::Neutral)
-                        .control_size(ControlSize::Small)
-                        .on_press_tx(use_key)
-                        .build(k)
-                        .key("cloud_auth/banner/use-key"),
-                ),
+                .on_toggle(toggle_details)
+                .build(k),
         )
+        .child(sign_in_buttons(k, "cloud_auth/banner/", key_first))
 }

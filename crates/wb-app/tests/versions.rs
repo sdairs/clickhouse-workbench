@@ -107,7 +107,7 @@ fn the_remove_scenes_open_the_guard_steps() {
     assert!(find(&els, "versions/remove-dialog/choose-default").is_some());
     let els = tree("versions-none-installed", None);
     assert!(find(&els, "versions/installed/empty").is_some());
-    assert!(find(&els, "versions/default/use-stable").is_some());
+    assert!(find(&els, "versions/default/use-latest").is_some());
     let els = tree("versions-installing", None);
     assert!(find(&els, "versions/available/26.10/spinner").is_some());
 }
@@ -115,7 +115,7 @@ fn the_remove_scenes_open_the_guard_steps() {
 #[test]
 fn installing_from_available_shows_the_job_then_rereads_installed() {
     let running = tree(
-        "versions-install-ok",
+        "versions-install-start",
         Some(("versions-install-ok.json", "running")),
     );
     assert!(
@@ -127,7 +127,7 @@ fn installing_from_available_shows_the_job_then_rereads_installed() {
     assert_eq!(shown(indicator), "1 job in progress");
 
     let end = tree(
-        "versions-install-ok",
+        "versions-install-start",
         Some(("versions-install-ok.json", "end")),
     );
     assert!(find(&end, "versions/available/26.10/spinner").is_none());

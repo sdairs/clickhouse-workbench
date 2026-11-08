@@ -12,6 +12,7 @@ use wb_chctl::fake::{Call, FakeChctl, Scenario, scenarios_dir};
 use wb_core::secrets::{MemoryStore, SecretKind, SecretStore};
 use wb_core::{JobState, Status};
 
+use super::close as close_wizard;
 use super::form::{Access, Step};
 use super::scenes::{self, ORG, PROJECT, SENTINEL, new_service};
 use super::*;
@@ -136,6 +137,17 @@ fn tree_text(rt: &Runtime<AppState>) -> String {
         .join("\n")
 }
 
+/// The element keyed `key`, or whose path ends with it (a rune-kit part such as
+/// `cloud_create/steps/segment5`).
+fn element(rt: &Runtime<AppState>, key: &str) -> rune::ElementInfo {
+    let tail = format!("/{key}");
+    rt.elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .find(|e| e.key.as_deref() == Some(key) || e.path.ends_with(&tail))
+        .unwrap_or_else(|| panic!("no {key}"))
+}
+
 fn step(rt: &Runtime<AppState>) -> Option<Step> {
     rt.state.cloud_create.wizard.as_ref().map(|w| w.step)
 }
@@ -152,17 +164,21 @@ fn anywhere_needs_the_acknowledgement_and_only_needs_an_address() {
         rt.state.cloud_create.wizard.as_ref().unwrap().form.access,
         Access::Anywhere
     );
+    // FU-18 4: Next is disabled, saying why, and the red hint waits for a Next attempt.
+    let next = element(&rt, "cloud_create/next");
+    assert!(!next.focusable, "Next disabled without the box ticked");
+    assert_eq!(next.help.as_deref(), Some(super::form::TICK_FIRST));
+    assert!(rt.find("cloud_create/ip-anywhere-ack/error").is_none());
     click(&mut rt, "cloud_create/next");
-    assert_eq!(
-        step(&rt),
-        Some(Step::Network),
-        "Next without the box ticked"
-    );
-    assert!(rt.find("cloud_create/ip-anywhere-ack/error").is_some());
-    // The step strip can't jump past it either.
+    assert_eq!(step(&rt), Some(Step::Network));
+    // The step strip's Options and Review are disabled too.
+    for seg in ["cloud_create/steps/segment4", "cloud_create/steps/segment5"] {
+        assert!(!element(&rt, seg).focusable, "{seg} disabled");
+    }
     click(&mut rt, "cloud_create/steps/segment5");
     assert_eq!(step(&rt), Some(Step::Network));
     click(&mut rt, "cloud_create/ip-anywhere-ack");
+    assert!(element(&rt, "cloud_create/next").focusable);
     assert!(rt.find("cloud_create/ip-anywhere-ack/error").is_none());
     click(&mut rt, "cloud_create/steps/segment5");
     assert_eq!(step(&rt), Some(Step::Review));
@@ -336,9 +352,19 @@ fn an_envelope_returns_to_review_with_its_message_and_the_form() {
     assert_eq!(w.form.name(), "analytics-staging");
     assert_eq!(w.form.region, "eu-west-1");
     assert_eq!(w.form.ip_rows[0].description.text, "office");
-    assert!(shown(&rt, "cloud_create/error").contains("already exists"));
+    // FU-18 8: the shared envelope: the short reason, the raw text behind Details, the
+    // command to copy, and "Edit name" back to Basics with the Name field marked.
+    let env = shown(&rt, "cloud_create/error");
+    assert!(env.contains("already exists"), "{env}");
+    assert!(
+        !env.contains("API error (400"),
+        "the raw text waits behind Details: {env}"
+    );
+    assert!(rt.find("cloud_create/error/copy").is_some());
+    click(&mut rt, "cloud_create/error/edit-name");
+    assert_eq!(step(&rt), Some(Step::Basics));
+    assert!(shown(&rt, "cloud_create/name/error").contains("already exists"));
     // The person edits and creates again: a second create, with the new name.
-    click(&mut rt, "cloud_create/steps/segment0");
     click(&mut rt, "cloud_create/name");
     type_text(&mut rt, "-2");
     click(&mut rt, "cloud_create/steps/segment5");
@@ -514,5 +540,52 @@ fn the_action_preselects_the_selected_services_org() {
             .org
             .as_deref(),
         Some(ORG)
+    );
+}
+
+/// FU-18 9: while the create is in flight, Back, the step tabs and ✕ are disabled, and nothing
+/// closes or moves the wizard.
+#[test]
+fn the_wizard_is_locked_while_creating() {
+    let mut s = AppState::default();
+    scenes::creating(&mut s);
+    let mut rt = runtime(s);
+    for key in [
+        "cloud_create/back",
+        "cloud_create/cancel",
+        "cloud_create/create",
+        "cloud_create/steps/segment0",
+        "cloud_create/steps/segment3",
+    ] {
+        assert!(!element(&rt, key).focusable, "{key} disabled");
+    }
+    let close = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("close") && e.path.contains("cloud_create-dialog"))
+        .expect("the ✕");
+    assert!(!close.focusable, "✕ disabled");
+    click(&mut rt, "cloud_create/steps/segment0");
+    super::steps::goto(&mut rt.state, Step::Basics);
+    close_wizard(&mut rt.state);
+    let w = rt.state.cloud_create.wizard.as_ref().expect("still open");
+    assert_eq!(w.step, Step::Review);
+}
+
+/// FU-18 7: the size scene defaults inside what unpaid organizations allow, the hints say GiB,
+/// and above 120 GiB the warning says it may be rejected.
+#[test]
+fn size_defaults_within_the_unpaid_limit() {
+    let mut s = AppState::default();
+    scenes::size_profiles(&mut s);
+    let w = s.cloud_create.wizard.as_ref().unwrap();
+    let max: u32 = w.form.max_mem.text.parse().unwrap();
+    assert!(max <= args::UNPAID_MEMORY_GB, "{max}");
+    let rt = runtime(s);
+    let size = shown(&rt, "cloud_create/step/size");
+    assert!(size.contains("GiB") && !size.contains(" GB"), "{size}");
+    assert!(
+        args::memory_hint("128")
+            .is_some_and(|h| h.contains("May be rejected") && h.contains("GiB"))
     );
 }

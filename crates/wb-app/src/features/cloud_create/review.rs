@@ -44,15 +44,15 @@ pub fn summary(s: &AppState, w: &Wizard) -> Vec<(&'static str, String)> {
         }
     };
     let mem = |lo: &TextEdit, hi: &TextEdit| match (lo.text.trim(), hi.text.trim()) {
-        ("", "") => "server-default memory".to_owned(),
-        (a, b) if a == b => format!("{a} GB each"),
-        (a, b) => format!("{}–{} GB each", or_empty(a), or_empty(b)),
+        ("", "") => "memory: Cloud default".to_owned(),
+        (a, b) if a == b => format!("{a} GiB each"),
+        (a, b) => format!("{}–{} GiB each", or_empty(a), or_empty(b)),
     };
     let size = match f.mode {
         Mode::Vertical => format!(
             "Vertical · {} · {}",
             match f.replicas.text.trim() {
-                "" => "server-default replicas".to_owned(),
+                "" => "replicas: Cloud default".to_owned(),
                 n => format!("{n} replicas"),
             },
             mem(&f.min_mem, &f.max_mem)
@@ -156,19 +156,51 @@ pub(super) fn review(s: &AppState, w: &Wizard, vcx: &ViewCtx<'_>) -> El {
     let Some(cmd) = preview(w) else {
         return out.child(hint(vcx, "Fix the steps marked above to see the command."));
     };
-    // The shell's one-line card (FU-12 5): the whole command in its tooltip and copy.
+    // Review is where the user checks what will run, so the command wraps here instead of the
+    // shell's one-line card (FU-18 27); flags never break inside themselves.
     out.child(label(vcx, "Command")).child(
         col()
             .key("cloud_create/preview")
             .role("group")
             .label(cmd.clone())
             .w_full()
-            .child(crate::shell::command_card(
-                k,
-                &cmd,
-                "cloud_create/preview/copy",
-            )),
+            .child(wrapped_command(k, &cmd, "cloud_create/preview/copy")),
     )
+}
+
+/// A command card whose text wraps, with its copy button top-right.
+fn wrapped_command(k: &rune_kit::Kit, cmd: &str, copy_key: &str) -> El {
+    let copy = cmd.to_owned();
+    row()
+        .w_full()
+        .gap(6.0)
+        .items_start()
+        .padding(8.0)
+        .radius(6.0)
+        .fill(k.c.layer_01)
+        .border(1.0, k.c.border_muted)
+        .child(
+            text(format!("$ {}", crate::shell::no_break(cmd)))
+                .key("cloud_create/preview/text")
+                .font(k.ty.mono)
+                .color(k.c.text_base)
+                .selectable(true)
+                .selection_color(k.selection())
+                .wrap()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0),
+        )
+        .child(
+            rune_kit::IconButton::new(k.glyph.copy)
+                .variant(rune_kit::IconButtonVariant::GhostMuted)
+                .control_size(rune_kit::ControlSize::Small)
+                .label("Copy command")
+                .help("Copy command")
+                .on_press_tx(move |_: &mut AppState, tx: &mut Tx| tx.copy(copy.clone()))
+                .build(k)
+                .key(copy_key.to_owned()),
+        )
 }
 
 pub(super) fn footer(s: &AppState, w: &Wizard, busy: bool, vcx: &ViewCtx<'_>) -> El {
@@ -206,18 +238,23 @@ pub(super) fn footer(s: &AppState, w: &Wizard, busy: bool, vcx: &ViewCtx<'_>) ->
         );
     }
     if w.step != Step::Review {
+        let blocked = super::form::ack_blocks(w, w.step.next());
+        let mut next = Button::new("Next")
+            .variant(ButtonVariant::Submit)
+            .disabled(blocked);
+        if blocked {
+            next = next.help(super::form::TICK_FIRST);
+        }
         return f.child(
-            Button::new("Next")
-                .variant(ButtonVariant::Submit)
-                .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
-                    let to = s.cloud_create.wizard.as_ref().map(|w| w.step.next());
-                    if let Some(to) = to {
-                        goto(s, to);
-                    }
-                    tx.wake_after(Duration::ZERO);
-                })
-                .build(k)
-                .key("cloud_create/next"),
+            next.on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                let to = s.cloud_create.wizard.as_ref().map(|w| w.step.next());
+                if let Some(to) = to {
+                    goto(s, to);
+                }
+                tx.wake_after(Duration::ZERO);
+            })
+            .build(k)
+            .key("cloud_create/next"),
         );
     }
     if w.uncertain {

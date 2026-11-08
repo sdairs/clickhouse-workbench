@@ -227,8 +227,16 @@ fn a_failed_update_keeps_the_page_with_chctls_message() {
     frames_until(&mut rt, |s| {
         s.nochctl.update.as_ref().is_some_and(|u| !u.running)
     });
-    let status = label(&rt, "nochctl/update-status").expect("a status line");
-    assert!(status.contains("no network"), "{status}");
+    // FU-18 26: the shared envelope, chctl's message behind Details, and Retry.
+    assert!(rt.find("nochctl/update-error").is_some(), "the envelope");
+    assert!(rt.find("nochctl/update-retry").is_some(), "Retry");
+    let e = rt
+        .state
+        .nochctl
+        .update
+        .as_ref()
+        .and_then(|u| u.error.clone());
+    assert!(e.is_some_and(|e| e.contains("no network")));
     assert!(rt.find("nochctl/page").is_some());
     assert!(rt.find("nochctl/retry").is_some());
 }
@@ -318,4 +326,27 @@ fn update_output_decodes_to_a_summary() {
         Some("Updated 0.4.2 → 0.5.1.")
     );
     assert_eq!(update_summary(&lines("not json")), None);
+}
+
+/// FU-18 26: a binary that ran but printed no version says so after its path, with the output
+/// behind Details; once a binary was found, the Searched list is collapsed.
+#[test]
+fn broken_names_the_path_and_keeps_the_output_behind_details() {
+    let mut s = AppState::default();
+    super::scenes::broken(&mut s);
+    let rt = runtime(s);
+    let all: String = rt
+        .elements()
+        .iter()
+        .flat_map(|e| [e.label.clone(), e.text.clone()])
+        .flatten()
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        all.contains("/usr/local/bin/clickhousectl ran but didn't print a version"),
+        "{all}"
+    );
+    assert!(rt.find("nochctl/broken-details").is_some());
+    assert!(rt.find("nochctl/searched-toggle").is_some());
+    assert!(rt.find("nochctl/searched").is_none(), "collapsed");
 }

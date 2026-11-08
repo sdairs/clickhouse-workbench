@@ -141,9 +141,12 @@ fn error_keeps_the_rows_dimmed_with_a_footer() {
         let o = e["opacity"].as_f64().unwrap_or(1.0);
         assert!(o < 0.6, "{name} not dimmed: {o}");
     }
-    assert_eq!(
-        label(&t, "local_servers/inspector/error").as_deref(),
-        Some("Local I/O operation failed")
+    // FU-18 11: the human message in the stale note's envelope.
+    assert!(element(&t, "local_servers/inspector/stale").is_some());
+    let texts = texts_in(&t, "local_servers/inspector/stale");
+    assert!(
+        texts.iter().any(|x| x == "Local I/O operation failed"),
+        "{texts:?}"
     );
 }
 

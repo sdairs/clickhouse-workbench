@@ -167,16 +167,17 @@ fn line(k: &Kit, s: impl Into<String>) -> El {
     text(s.into()).font(k.ty.ui).color(k.c.text_base).wrap()
 }
 
-/// "OAuth, all projects", "API key saved in ~/acme", "Env vars from ~/acme/.env".
+/// The credential source (FU-18 16): "OAuth · all projects", "API key (saved) · ~/acme",
+/// "API key (environment) · ~/acme/.env", so a saved key and an environment one read apart.
 pub fn stored(s: &AppState, src: &AuthSource) -> String {
     match src {
-        AuthSource::OAuth => "OAuth, all projects".to_owned(),
+        AuthSource::OAuth => "OAuth · all projects".to_owned(),
         AuthSource::ApiKey => match s.projects.active_path() {
-            Some(p) => format!("API key saved in {}", display_path(p)),
-            None => "API key saved in Workbench's home folder".to_owned(),
+            Some(p) => format!("API key (saved) · {}", display_path(p)),
+            None => "API key (saved) · Workbench's home folder".to_owned(),
         },
-        AuthSource::EnvFile(p) => format!("Env vars from {}", display_path(p)),
-        AuthSource::EnvVars => "Env vars from the environment".to_owned(),
+        AuthSource::EnvFile(p) => format!("API key (environment) · {}", display_path(p)),
+        AuthSource::EnvVars => "API key (environment)".to_owned(),
         AuthSource::CliFlags => "CLI flags".to_owned(),
         AuthSource::Unknown(u) => u.clone(),
     }
@@ -231,7 +232,17 @@ fn popover_body(s: &AppState, k: &Kit, t: &theme::WbTokens) -> El {
         body = body.child(rate_limited_note(t, k, secs));
     }
     match &ca.check {
-        Check::Unchecked => body = body.child(line(k, "Checking credentials…")),
+        // One spinner line, no disabled button under it (FU-18 13).
+        Check::Unchecked => {
+            body = body.child(
+                row()
+                    .key("cloud_auth/popover/checking")
+                    .gap(8.0)
+                    .center_y()
+                    .child(rune_kit::Spinner::new().size(14.0).build(k))
+                    .child(line(k, "Checking credentials…")),
+            )
+        }
         Check::Failed(f) => {
             body = body.child(
                 field(
@@ -255,21 +266,34 @@ fn popover_body(s: &AppState, k: &Kit, t: &theme::WbTokens) -> El {
             ));
         }
         Check::Known(AuthState::SignedOut) => {
-            body = body.child(line(k, "Not signed in to ClickHouse Cloud."));
+            body = body.child(line(k, super::section::SIGNED_OUT));
         }
         Check::Known(AuthState::LoginRequired { message }) => {
             body = body.child(line(k, message.clone()));
         }
         Check::Known(AuthState::NeedsSignIn { message, source }) => {
+            body = body.child(
+                text(super::section::REJECTED)
+                    .key("cloud_auth/popover/error")
+                    .font(k.ty.ui_medium)
+                    .color(c.danger.fg)
+                    .wrap(),
+            );
             if let Some(src) = source {
                 body = body.child(field(k, "Source", line(k, stored(s, src))));
             }
+            // The raw message behind Details (FU-18 15).
             body = body.child(
-                text(message.clone())
-                    .key("cloud_auth/popover/error")
-                    .font(k.ty.ui)
-                    .color(c.danger.fg)
-                    .wrap(),
+                rune_kit::Collapsible::new("Details", ca.details_open)
+                    .child(
+                        text(message.clone())
+                            .key("cloud_auth/popover/details")
+                            .font(k.ty.mono)
+                            .color(c.text_muted)
+                            .wrap(),
+                    )
+                    .on_toggle(super::section::toggle_details)
+                    .build(k),
             );
         }
         Check::Known(AuthState::Active(a)) => {
@@ -302,43 +326,70 @@ fn popover_body(s: &AppState, k: &Kit, t: &theme::WbTokens) -> El {
     }
     let mut actions = row().gap(6.0).flex_wrap();
     let signed_in = matches!(ca.state(), Some(AuthState::Active(_)));
+    // clickhousectl never started (FU-18 12): Retry and Locate…, no sign-in.
+    let spawn = ca
+        .failure()
+        .is_some_and(|f| f.title == super::state::COULDNT_RUN);
     // A failed check can't say who is signed in: offer the sign-ins too.
     let known = ca.state().is_some() || ca.failure().is_some();
-    if known && (!signed_in || ca.write_ability() == super::WriteAbility::NeedsApiKey) {
-        if !signed_in {
-            actions = actions.child(
-                Button::new("Sign in")
-                    .variant(ButtonVariant::Submit)
-                    .control_size(ControlSize::Small)
-                    .on_press_tx(sign_in)
-                    .build(k)
-                    .key("cloud_auth/popover/signin"),
-            );
+    let key_first = super::section::key_rejected(ca.state());
+    if spawn {
+        actions = actions
+            .child(
+                Button::new(if ca.checking() {
+                    "Checking…"
+                } else {
+                    "Retry"
+                })
+                .variant(ButtonVariant::Submit)
+                .control_size(ControlSize::Small)
+                .disabled(ca.checking())
+                .on_press_tx(refresh)
+                .build(k)
+                .key("cloud_auth/popover/refresh"),
+            )
+            .child(super::section::locate_button(
+                k,
+                "cloud_auth/popover/locate",
+            ));
+    } else {
+        if known && (!signed_in || ca.write_ability() == super::WriteAbility::NeedsApiKey) {
+            if signed_in {
+                actions = actions.child(
+                    Button::new(super::section::USE_KEY)
+                        .variant(ButtonVariant::Neutral)
+                        .control_size(ControlSize::Small)
+                        .on_press_tx(use_key)
+                        .build(k)
+                        .key("cloud_auth/popover/use-key"),
+                );
+            } else {
+                actions = actions.child(super::section::sign_in_buttons(
+                    k,
+                    "cloud_auth/popover/",
+                    key_first,
+                ));
+            }
         }
-        actions = actions.child(
-            Button::new("Use API key")
+        // Unchecked: the spinner line says it; no disabled button under it.
+        if !matches!(ca.check, Check::Unchecked) {
+            actions = actions.child(
+                Button::new(if ca.checking() {
+                    "Checking…"
+                } else if ca.failure().is_some() {
+                    "Retry"
+                } else {
+                    "Refresh"
+                })
                 .variant(ButtonVariant::Neutral)
                 .control_size(ControlSize::Small)
-                .on_press_tx(use_key)
+                .disabled(ca.checking())
+                .on_press_tx(refresh)
                 .build(k)
-                .key("cloud_auth/popover/use-key"),
-        );
+                .key("cloud_auth/popover/refresh"),
+            );
+        }
     }
-    actions = actions.child(
-        Button::new(if ca.checking() {
-            "Checking…"
-        } else if ca.failure().is_some() {
-            "Retry"
-        } else {
-            "Refresh"
-        })
-        .variant(ButtonVariant::Neutral)
-        .control_size(ControlSize::Small)
-        .disabled(ca.checking())
-        .on_press_tx(refresh)
-        .build(k)
-        .key("cloud_auth/popover/refresh"),
-    );
     let can_sign_out = matches!(
         ca.state(),
         Some(AuthState::Active(_))

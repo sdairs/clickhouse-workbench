@@ -106,9 +106,19 @@ pub fn gone(s: &mut AppState) {
     page::open(s, &service(STAGING));
 }
 
-/// `staging`'s page on the waking scenario (the scripted walkthrough starts here).
-pub fn awaking(s: &mut AppState) {
+/// `staging`'s page on the waking scenario before its first `get` (the walkthrough's start).
+pub fn awaking_start(s: &mut AppState) {
     on(s, "cloud-service-awaking");
     select(s, STAGING);
     page::open(s, &service(STAGING));
+}
+
+/// `staging`'s page on the waking scenario, driven to its second `get` (FU-18 6): `awaking` in
+/// the header badge and the inspector, Wake gone while it runs.
+pub fn awaking(s: &mut AppState) {
+    awaking_start(s);
+    let mut tx = rune::Tx::default();
+    // The first `get` answers idle, the second awaking.
+    page::poll(s, 0.0, &mut tx);
+    page::poll(s, page::SLOW_POLL + 1.0, &mut tx);
 }

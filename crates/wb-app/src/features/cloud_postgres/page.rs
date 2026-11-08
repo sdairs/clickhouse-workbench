@@ -93,6 +93,8 @@ pub fn page_key(id: &TargetId) -> String {
 
 /// Opens `id`'s page (WB-017's shell), or re-focuses it.
 pub fn open(s: &mut AppState, id: &TargetId) -> TabId {
+    // Selected as soon as its page opens: the row highlighted, the inspector filled (FU-18 31).
+    super::select(s, id);
     let tab = shell_page::open(s, id);
     s.cloud_postgres
         .pages
@@ -409,6 +411,13 @@ pub fn view(s: &AppState, tab: TabId, vcx: &mut ViewCtx<'_>) -> El {
         );
     }
     out = out.child(action_bar(s, p, vcx));
+    // Read-only: why the header's writes are greyed, and the fix (FU-18 30, FU-08 4).
+    if super::can_write(s).is_err() {
+        out = out.child(crate::features::cloud_lifecycle::actions::use_key_note(
+            vcx,
+            "cloud_postgres/page/use-key",
+        ));
+    }
     if let Some(n) = s.cloud_postgres.notes.get(&p.target.key()) {
         out = out.child(
             col()
@@ -448,21 +457,20 @@ pub fn view(s: &AppState, tab: TabId, vcx: &mut ViewCtx<'_>) -> El {
             )
             .child(command_card(vcx, &cmd));
     };
-    let state = state_of(s, p);
-    let mut st = vec![kv(vcx, "State", or_dash(Some(state)))];
-    st.push(kv(
+    // The header's pill says the state: no repeated "State" line (FU-18 31).
+    let mut st = vec![kv(
         vcx,
         "Version",
         svc.postgres_version
             .as_deref()
             .map_or("—".to_owned(), |v| format!("Postgres {v}")),
-    ));
+    )];
     st.push(kv(vcx, "Size", or_dash(svc.size.as_deref())));
     st.push(kv(
         vcx,
         "Storage",
         svc.storage_size
-            .map_or("—".to_owned(), |g| format!("{g} GB")),
+            .map_or("—".to_owned(), |g| format!("{g} GiB")),
     ));
     st.push(kv(vcx, "HA", or_dash(svc.ha_type.as_deref())));
     st.push(kv(
@@ -474,6 +482,9 @@ pub fn view(s: &AppState, tab: TabId, vcx: &mut ViewCtx<'_>) -> El {
             None => "not reported",
         },
     ));
+    if svc.is_primary != Some(false) {
+        st.push(kv(vcx, "Replicas", replicas_line(s, &p.target)));
+    }
     if let Some(at) = &svc.created_at {
         st.push(kv(vcx, "Created", created_line(at)));
     }
@@ -510,6 +521,36 @@ pub fn view(s: &AppState, tab: TabId, vcx: &mut ViewCtx<'_>) -> El {
         .child(command_card(vcx, &cmd))
 }
 
+/// The primary's read replicas (FU-18 31): the ones linked to it, else the org's unlinked
+/// replicas, said as such (chctl doesn't name a replica's primary).
+fn replicas_line(s: &AppState, primary: &TargetId) -> String {
+    let TargetId::CloudPostgres { org, id } = primary else {
+        return "—".to_owned();
+    };
+    let list = super::rows::ordered(s.inventory.store.iter(), org, &s.cloud_postgres.replica_of);
+    let linked: Vec<&str> = list
+        .iter()
+        .filter(|(_, t)| match &t.id {
+            TargetId::CloudPostgres { id: r, .. } => s.cloud_postgres.replica_of.get(r) == Some(id),
+            _ => false,
+        })
+        .map(|(_, t)| t.display_name.as_str())
+        .collect();
+    if !linked.is_empty() {
+        return linked.join(", ");
+    }
+    let unlinked: Vec<&str> = list
+        .iter()
+        .filter(|(place, _)| *place == super::rows::Place::Unlinked)
+        .map(|(_, t)| t.display_name.as_str())
+        .collect();
+    if unlinked.is_empty() {
+        "none".to_owned()
+    } else {
+        format!("{} (not linked)", unlinked.join(", "))
+    }
+}
+
 fn command_card(vcx: &ViewCtx<'_>, cmd: &str) -> El {
     col()
         .key("cloud_postgres/page/command")
@@ -543,8 +584,11 @@ fn action_bar(s: &AppState, p: &PgPage, vcx: &ViewCtx<'_>) -> El {
                 .color(k.c.text_muted),
         );
     }
-    for b in actions::buttons(s, &p.target, "cloud_postgres", vcx) {
-        bar = bar.child(b);
+    // No header actions until the first `get` lands, as on the ClickHouse page (FU-18 31).
+    if p.service.is_some() {
+        for b in actions::buttons(s, &p.target, "cloud_postgres", vcx) {
+            bar = bar.child(b);
+        }
     }
     bar
 }

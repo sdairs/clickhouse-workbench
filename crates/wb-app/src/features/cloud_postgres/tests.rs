@@ -43,12 +43,18 @@ pub(super) fn run_for(rt: &mut Runtime<AppState>, secs: f64) {
     }
 }
 
-fn click(rt: &mut Runtime<AppState>, key: &str) {
+pub(super) fn click(rt: &mut Runtime<AppState>, key: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
     rt.pointer_move(x, y);
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     settle(rt);
+}
+
+/// Types `name` into the typed confirmation (prod targets, FU-18 2).
+fn type_name(rt: &mut Runtime<AppState>, name: &str) {
+    click(rt, "env_tags/confirm/typed");
+    type_text(rt, name);
 }
 
 fn type_text(rt: &mut Runtime<AppState>, s: &str) {
@@ -61,11 +67,11 @@ fn type_text(rt: &mut Runtime<AppState>, s: &str) {
     settle(rt);
 }
 
-fn has(rt: &Runtime<AppState>, key: &str) -> bool {
+pub(super) fn has(rt: &Runtime<AppState>, key: &str) -> bool {
     rt.elements().iter().any(|e| e.key.as_deref() == Some(key))
 }
 
-fn shown(rt: &Runtime<AppState>, key: &str) -> String {
+pub(super) fn shown(rt: &Runtime<AppState>, key: &str) -> String {
     let els = rt.elements();
     let Some(root) = els.iter().find(|e| e.key.as_deref() == Some(key)) else {
         panic!("no {key}");
@@ -456,18 +462,22 @@ fn a_read_replica_row_shows_its_whole_name_and_version_and_drops_a_detail_that_c
         name[0] + name[2] <= row[0] + row[2] + 0.5,
         "{name:?} {row:?}"
     );
-    // Like the primary above it, the unlinked running replica shows "pg17" (FU-12).
+    // The PG badge on every Postgres row (FU-18 34): beside the replica's long name and its
+    // suggestion the version gives way (names win, FU-08); the primary keeps "pg17".
     let text = shown(&rt, &key);
-    assert!(text.contains("pg17"), "{text}");
-    // One Postgres marker (FU-11 item 4): the whole `pg17`, so no PG chip.
-    assert!(!text.contains("PG"), "{text}");
+    assert!(text.contains("PG"), "{text}");
+    let primary = shown(&rt, &rows::row_key(&pg(PG_PROD)));
+    assert!(
+        primary.contains("PG") && primary.contains("pg17"),
+        "{primary}"
+    );
     assert!(shown(&rt, &rows::row_key(&pg(PG_PROD))).contains("pg17"));
-    // With the PG chip gone, "pg17" fits beside its "prod?" suggestion, as on the primary.
     let suggest = |rt: &Runtime<AppState>, k: &str| has(rt, &format!("{k}/env-suggest"));
     assert!(suggest(&rt, &key));
-    assert!(suggest(&rt, &rows::row_key(&pg(PG_PROD))));
-    // Narrower, "pg17" goes whole (never a cut "pg1…") and the PG chip takes its place as the
-    // marker; the suggestion stays. (Near the narrowest widths the two chips alone can crowd the
+    // pg-prod's Cloud tag `env=prod` is a confirmed tag (FU-18 2): the solid badge.
+    assert!(has(&rt, &format!("{}/env", rows::row_key(&pg(PG_PROD)))));
+    // Narrower, "pg17" goes whole (never a cut "pg1…") and the PG badge stays as the marker;
+    // the suggestion stays. (Near the narrowest widths the two chips alone can crowd the
     // name; that is the fixed chips', not the detail's.)
     let dropped = (180..260).rev().step_by(4).find_map(|w| {
         let (mut s, _fake, _) = app("cloud-pg-mixed", "x");
@@ -548,6 +558,8 @@ fn restart_ends_with_the_note_that_running_proves_nothing() {
     click(&mut rt, "cloud_postgres/restart");
     assert!(rt.state.env_tags.confirm.is_open());
     assert!(calls(&fake, &["cloud", "postgres", "restart"]).is_empty());
+    // pg-prod is prod by its Cloud tag (FU-18 2): its name typed first.
+    type_name(&mut rt, "pg-prod");
     click(&mut rt, "env_tags/confirm/ok");
     assert!(actions::job_running(&rt.state, &pg(PG_PROD)));
     assert!(
@@ -621,6 +633,23 @@ fn create_reveals_the_password_offers_the_uri_and_follows_to_running() {
     );
     assert!(rt.state.inventory.store.get(&pg(PG_NEW)).is_some());
     assert!(has(&rt, "secret_reveal"));
+    // FU-18 1: the new row is in the sidebar behind the dialog, provisioning, and its job runs.
+    assert!(
+        has(&rt, &rows::row_key(&pg(PG_NEW))),
+        "the row behind the dialog"
+    );
+    assert_eq!(
+        rt.state.inventory.store.get(&pg(PG_NEW)).unwrap().status,
+        wb_core::Status::Provisioning
+    );
+    assert!(
+        rt.state
+            .jobs
+            .runner
+            .jobs()
+            .any(|j| !j.state.is_finished() && j.spec.title.contains("pg-analytics")),
+        "the wait job runs"
+    );
     assert!(has(&rt, "secret_reveal/copy-also"));
     let r = rt.state.cloud_postgres.reveal.as_ref().unwrap();
     assert_eq!(r.secret().expose(), SENTINEL);
@@ -676,12 +705,13 @@ fn reset_password_confirms_then_reveals_with_replace() {
     let mut rt = runtime(s);
     click(&mut rt, "cloud_postgres/inspector/reset-password");
     assert!(calls(&fake, &["cloud", "postgres", "reset-password"]).is_empty());
+    type_name(&mut rt, "pg-prod");
     click(&mut rt, "env_tags/confirm/ok");
     let c = calls(&fake, &["cloud", "postgres", "reset-password"]);
     assert_eq!(c.len(), 1);
     assert!(c[0].args.contains(&"--generate".to_owned()));
     assert!(!c[0].args.iter().any(|a| a == "--password"));
-    assert!(shown(&rt, "secret_reveal/keychain").contains("Replace saved password"));
+    assert!(shown(&rt, "secret_reveal/keychain").contains("Replace keychain entry"));
     assert_eq!(
         rt.state
             .cloud_postgres

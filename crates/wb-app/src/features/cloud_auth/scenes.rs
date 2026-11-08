@@ -41,12 +41,16 @@ pub fn oauth(s: &mut AppState) {
     on(s, "cloud-auth-oauth");
 }
 
+/// The popover open, so the source reads "API key (saved)" (FU-18 16).
 pub fn api_key(s: &mut AppState) {
-    on(s, "cloud-auth-api-key");
+    checked(s, "cloud-auth-api-key");
+    s.cloud_auth.popover_open = true;
 }
 
+/// The popover open, so the source reads "API key (environment)" (FU-18 16).
 pub fn env(s: &mut AppState) {
-    on(s, "cloud-auth-env");
+    checked(s, "cloud-auth-env");
+    s.cloud_auth.popover_open = true;
 }
 
 pub fn rejected(s: &mut AppState) {

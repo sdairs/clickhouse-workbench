@@ -109,16 +109,16 @@ fn memory(text: &str) -> Result<Option<u32>, String> {
         return Ok(None);
     }
     let Ok(n) = t.parse::<u32>() else {
-        return Err("A whole number of GB".into());
+        return Err("A whole number of GiB".into());
     };
     if n < MIN_MEMORY_GB {
-        return Err(format!("At least {MIN_MEMORY_GB} GB"));
+        return Err(format!("At least {MIN_MEMORY_GB} GiB"));
     }
     if n % 4 != 0 {
-        return Err("A multiple of 4 GB".into());
+        return Err("A multiple of 4 GiB".into());
     }
     if n > MAX_MEMORY_GB {
-        return Err(format!("At most {MAX_MEMORY_GB} GB"));
+        return Err(format!("At most {MAX_MEMORY_GB} GiB"));
     }
     Ok(Some(n))
 }
@@ -139,11 +139,13 @@ pub fn valid_cidr(s: &str) -> bool {
     }
 }
 
-/// The memory hint shown under a memory field above 120 GB.
+/// The warning under a memory field above 120 GiB (FU-18 7): the value is valid, but unpaid
+/// organizations refuse it.
+pub const UNPAID_WARNING: &str = "May be rejected on unpaid organizations (up to 120 GiB)";
+
 pub fn memory_hint(text: &str) -> Option<&'static str> {
     let n: u32 = text.trim().parse().ok()?;
-    (n > UNPAID_MEMORY_GB && n <= MAX_MEMORY_GB)
-        .then_some("Unpaid organizations allow up to 120 GB")
+    (n > UNPAID_MEMORY_GB && n <= MAX_MEMORY_GB).then_some(UNPAID_WARNING)
 }
 
 /// Every field error in the form.
@@ -445,10 +447,7 @@ mod tests {
                 "--json"
             ]
         );
-        assert_eq!(
-            memory_hint("128"),
-            Some("Unpaid organizations allow up to 120 GB")
-        );
+        assert_eq!(memory_hint("128"), Some(UNPAID_WARNING));
         assert_eq!(memory_hint("120"), None);
     }
 

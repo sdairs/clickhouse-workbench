@@ -121,6 +121,8 @@ pub struct State {
     pub boosted: BTreeSet<String>,
     /// Open Service pages, by tab.
     pub pages: BTreeMap<TabId, page::Page>,
+    /// Stale-list inspector notes whose Details is open, by key (FU-18 11; local servers too).
+    pub stale_details: BTreeSet<String>,
     generation: u64,
     seen: u64,
 }

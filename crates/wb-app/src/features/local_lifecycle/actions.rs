@@ -160,7 +160,7 @@ pub static STOP_ALL: Action = Action {
 /// `local.stop-all-global`.
 pub static STOP_ALL_GLOBAL: Action = Action {
     id: "local.stop-all-global",
-    title: "Stop all on this machine…",
+    title: "Stop all on this Mac…",
     section: SECTION,
     keywords: &["local", "server", "stop", "all", "global", "everywhere"],
     command_preview: Some(|_| Some(InvocationSpec::read(stop::stop_all_args(true)).display())),

@@ -11,7 +11,7 @@
 //! - Guards come from chctl: `version_is_default` and `server_running` open the matching step
 //!   of the remove dialog ([`remove`]); only its explicit "force" button adds `--force`.
 //!
-//! Keys: `versions/tab`, `versions/default` (`…/use-stable`), `versions/installed`,
+//! Keys: `versions/tab`, `versions/default` (`…/use-latest`), `versions/installed`,
 //! `versions/installed/<version>` (`…/use`, `…/reinstall`, `…/remove`, `…/default-badge`,
 //! `…/in-use`, `…/spinner`), `versions/use-popover` (`…/global`, `…/confirm`),
 //! `versions/available`, `versions/available/<minor>` (`…/install`, `…/use`),
@@ -161,7 +161,7 @@ impl<T: serde::de::DeserializeOwned> Loaded<T> {
     }
 }
 
-/// `which` failed because nothing is the default: "No default version" + "Use stable".
+/// `which` failed because nothing is the default: "No default version" + "Use latest".
 pub fn no_default(e: &ReadError) -> bool {
     matches!(
         e.code.as_str(),

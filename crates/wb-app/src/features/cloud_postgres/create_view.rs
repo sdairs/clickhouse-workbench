@@ -146,7 +146,7 @@ fn select(
     col().key(format!("{KEY}/{which}")).child(sel)
 }
 
-pub fn overlay(s: &AppState, d: &Dialog, _cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) {
+pub fn overlay(s: &AppState, d: &Dialog, cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) {
     let k = vcx.th.kit;
     let c = &k.c;
     let mut popups: Vec<El> = Vec::new();
@@ -278,7 +278,9 @@ pub fn overlay(s: &AppState, d: &Dialog, _cx: &mut Cx<AppState>, vcx: &mut ViewC
             Vec::new(),
         ));
     }
-    body = body.child(footer(d, busy, readonly, vcx));
+    // The fields scroll and the footer stays pinned, so Create is in the window however long the
+    // form grows (FU-18 3).
+    let body = crate::widgets::modal::scroll_body(cx, format!("{KEY}/scroll"), body);
     KitDialog::new(KEY, "Create a Cloud Postgres service")
         .open(true)
         .fit()
@@ -286,6 +288,12 @@ pub fn overlay(s: &AppState, d: &Dialog, _cx: &mut Cx<AppState>, vcx: &mut ViewC
         .click_outside(false)
         .on_close(close)
         .child(body)
+        .child(
+            footer(d, busy, readonly, vcx)
+                .key(format!("{KEY}/footer"))
+                .px(16.0)
+                .pb(16.0),
+        )
         .mount(k, vcx.layer);
     vcx.layer.extend(popups);
 }
@@ -314,7 +322,7 @@ fn footer(d: &Dialog, busy: bool, readonly: Option<&'static str>, vcx: &ViewCtx<
     }
     r = r.child(spacer()).child(
         Button::new("Cancel")
-            .variant(ButtonVariant::Ghost)
+            .variant(ButtonVariant::Outline)
             .disabled(busy)
             .on_press(close)
             .build(k)
@@ -390,21 +398,30 @@ fn fields(d: &Dialog, errs: &[FieldError], vcx: &mut ViewCtx<'_>) -> El {
             }
         },
     );
-    let region = field(
+    // A select, as in the ClickHouse wizard (FU-18 32): the provider's regions, plus what the
+    // form holds if it isn't one of them.
+    let mut regions: Vec<&str> =
+        crate::features::cloud_create::regions::Provider::parse(f.provider.as_str())
+            .map_or(&[][..], |p| p.regions())
+            .to_vec();
+    let current_region = f.region.text.trim().to_owned();
+    if !current_region.is_empty() && !regions.contains(&current_region.as_str()) {
+        regions.insert(0, current_region.as_str());
+    }
+    let region = select(
         vcx,
+        d,
+        "region",
         "Region",
-        input(
-            vcx,
-            &f.region,
-            format!("{KEY}/region"),
-            "us-east-1",
-            e(Field::Region).is_some(),
-            |d| Some(&mut d.form.region),
-        ),
-        e(Field::Region),
-        // The Size hint says it for both: a quarter-width hint would wrap (FU-12 6).
-        "",
+        &regions,
+        if current_region.is_empty() {
+            "Choose a region"
+        } else {
+            current_region.as_str()
+        },
+        |d, v| d.form.region = TextEdit::new(v),
     );
+    let region = field(vcx, "Region", region, e(Field::Region), "");
     let size = field(
         vcx,
         "Size",
@@ -477,100 +494,40 @@ fn access(d: &Dialog, errs: &[FieldError], vcx: &ViewCtx<'_>) -> El {
             .build(k)
             .key(format!("{KEY}/access/{key}"))
     };
-    let mut out = col().w_full().gap(10.0).child(
-        col()
-            .key(format!("{KEY}/access"))
-            .role("radiogroup")
-            .label("Access")
-            .focus_group()
-            .gap(8.0)
-            .child(label(vcx, "Access"))
-            .child(item(
-                "Only these rules",
-                "IPv4 addresses or CIDRs with their ports (--ip-allow).",
-                Access::Only,
-                "only",
-            ))
-            .child(item(
-                "Allow all on 5432 and 6432",
-                "What clickhousectl does without --ip-allow: any address may connect.",
-                Access::AllowAll,
-                "all",
-            ))
-            .child(item(
-                "Block public access",
-                "No access rules at all (--block-public-access).",
-                Access::Block,
-                "block",
-            )),
-    );
+    // The rule rows hang under "Only these rules", indented, with column labels (FU-18 32).
+    let rules = (f.access == Access::Only).then(|| rule_rows(f, errs, vcx));
+    let mut group = col()
+        .key(format!("{KEY}/access"))
+        .role("radiogroup")
+        .label("Access")
+        .focus_group()
+        .gap(8.0)
+        .child(label(vcx, "Access"))
+        .child(item(
+            "Only these rules",
+            "IPv4 addresses or CIDRs with their ports (--ip-allow).",
+            Access::Only,
+            "only",
+        ));
+    if let Some(r) = rules {
+        group = group.child(r.pl(28.0).pb(4.0));
+    }
+    group = group
+        .child(item(
+            "Allow all on 5432 and 6432",
+            "What clickhousectl does without --ip-allow: any address may connect.",
+            Access::AllowAll,
+            "all",
+        ))
+        .child(item(
+            "Block public access",
+            "No access rules at all (--block-public-access).",
+            Access::Block,
+            "block",
+        ));
+    let mut out = col().w_full().gap(10.0).child(group);
     match f.access {
-        Access::Only => {
-            let mut rows = col().w_full().gap(8.0);
-            for (i, r) in f.rules.iter().enumerate() {
-                let se = error_of(errs, Field::Source(i));
-                let pe = error_of(errs, Field::Ports(i));
-                rows = rows.child(
-                    row()
-                        .w_full()
-                        .gap(8.0)
-                        .center_y()
-                        .child(col().w(170.0).child(input(
-                            vcx,
-                            &r.source,
-                            format!("{KEY}/rule/{i}"),
-                            "203.0.113.0/24",
-                            se.is_some(),
-                            move |d| d.form.rules.get_mut(i).map(|r| &mut r.source),
-                        )))
-                        .child(col().w(110.0).child(input(
-                            vcx,
-                            &r.ports,
-                            format!("{KEY}/rule/{i}/ports"),
-                            "5432",
-                            pe.is_some(),
-                            move |d| d.form.rules.get_mut(i).map(|r| &mut r.ports),
-                        )))
-                        .child(col().grow(1.0).shrink().child(input(
-                            vcx,
-                            &r.description,
-                            format!("{KEY}/rule/{i}/description"),
-                            "Description (optional)",
-                            false,
-                            move |d| d.form.rules.get_mut(i).map(|r| &mut r.description),
-                        )))
-                        .child(remove(
-                            vcx,
-                            format!("{KEY}/rule/{i}/remove"),
-                            "rule",
-                            move |d| {
-                                if i < d.form.rules.len() {
-                                    d.form.rules.remove(i);
-                                }
-                            },
-                        )),
-                );
-                if let Some(m) = se {
-                    rows = rows.child(error_text(vcx, Field::Source(i), m));
-                }
-                if let Some(m) = pe {
-                    rows = rows.child(error_text(vcx, Field::Ports(i), m));
-                }
-            }
-            rows = rows.child(
-                row()
-                    .gap(8.0)
-                    .center_y()
-                    .child(add(vcx, format!("{KEY}/rule/add"), "Add rule", |d| {
-                        d.form.rules.push(RuleRow::new("", "5432", ""))
-                    }))
-                    .child(hint(vcx, &format!("Ports: {PORT_HINT}"))),
-            );
-            if let Some(m) = error_of(errs, Field::Rules) {
-                rows = rows.child(error_text(vcx, Field::Rules, m));
-            }
-            out = out.child(rows);
-        }
+        Access::Only => {}
         Access::AllowAll => {
             // Neutral, with no line repeating the checkbox: Create stays disabled until it is
             // ticked and says why in its tooltip (FU-12 6).
@@ -598,6 +555,88 @@ fn access(d: &Dialog, errs: &[FieldError], vcx: &ViewCtx<'_>) -> El {
         }
     }
     out
+}
+
+/// The rule rows under "Only these rules": Source / Ports / Description labels, then a row per
+/// rule with its errors, then Add rule with the ports hint.
+fn rule_rows(f: &super::create::PgCreateForm, errs: &[FieldError], vcx: &ViewCtx<'_>) -> El {
+    let k = vcx.th.kit;
+    let head = |t: &str| text(t.to_owned()).font(k.ty.small).color(k.c.text_muted);
+    let mut rows = col().key(format!("{KEY}/rules")).w_full().gap(8.0);
+    if !f.rules.is_empty() {
+        rows = rows.child(
+            row()
+                .key(format!("{KEY}/rules/head"))
+                .w_full()
+                .gap(8.0)
+                .child(col().w(170.0).child(head("Source")))
+                .child(col().w(110.0).child(head("Ports")))
+                .child(col().grow(1.0).shrink().child(head("Description"))),
+        );
+    }
+    for (i, r) in f.rules.iter().enumerate() {
+        let se = error_of(errs, Field::Source(i));
+        let pe = error_of(errs, Field::Ports(i));
+        rows = rows.child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(col().w(170.0).child(input(
+                    vcx,
+                    &r.source,
+                    format!("{KEY}/rule/{i}"),
+                    "203.0.113.0/24",
+                    se.is_some(),
+                    move |d| d.form.rules.get_mut(i).map(|r| &mut r.source),
+                )))
+                .child(col().w(110.0).child(input(
+                    vcx,
+                    &r.ports,
+                    format!("{KEY}/rule/{i}/ports"),
+                    "5432",
+                    pe.is_some(),
+                    move |d| d.form.rules.get_mut(i).map(|r| &mut r.ports),
+                )))
+                .child(col().grow(1.0).shrink().child(input(
+                    vcx,
+                    &r.description,
+                    format!("{KEY}/rule/{i}/description"),
+                    "Description (optional)",
+                    false,
+                    move |d| d.form.rules.get_mut(i).map(|r| &mut r.description),
+                )))
+                .child(remove(
+                    vcx,
+                    format!("{KEY}/rule/{i}/remove"),
+                    "rule",
+                    move |d| {
+                        if i < d.form.rules.len() {
+                            d.form.rules.remove(i);
+                        }
+                    },
+                )),
+        );
+        if let Some(m) = se {
+            rows = rows.child(error_text(vcx, Field::Source(i), m));
+        }
+        if let Some(m) = pe {
+            rows = rows.child(error_text(vcx, Field::Ports(i), m));
+        }
+    }
+    rows = rows.child(
+        row()
+            .gap(8.0)
+            .center_y()
+            .child(add(vcx, format!("{KEY}/rule/add"), "Add rule", |d| {
+                d.form.rules.push(RuleRow::new("", "5432", ""))
+            }))
+            .child(hint(vcx, &format!("Ports: {PORT_HINT}"))),
+    );
+    if let Some(m) = error_of(errs, Field::Rules) {
+        rows = rows.child(error_text(vcx, Field::Rules, m));
+    }
+    rows
 }
 
 fn remove(vcx: &ViewCtx<'_>, key: String, what: &str, f: impl Fn(&mut Dialog) + 'static) -> El {

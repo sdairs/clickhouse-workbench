@@ -321,7 +321,8 @@ fn a_destructive_statement_off_prod_asks_simply() {
     let t = transport();
     let (mut rt, id) = setup(&t, "TRUNCATE TABLE t");
     let prod = prod_id(&rt);
-    rt.state.env_tags.tags.clear(&prod);
+    // Staging, not cleared: its Cloud tag `env=prod` would keep it prod (FU-18 2).
+    rt.state.env_tags.tags.set(&prod, EnvTag::Staging);
     retag(&mut rt);
     frames(&mut rt, 3);
     assert!(shown(&rt, "prodsafety/frame").is_none());
@@ -372,7 +373,8 @@ fn a_tag_or_target_change_relocks() {
     unlock_by_chip(&mut rt, id);
     let prod = prod_id(&rt);
     // No longer prod: relocked, no frame; prod again: still locked.
-    rt.state.env_tags.tags.clear(&prod);
+    // Staging, not cleared: its Cloud tag `env=prod` would keep it prod (FU-18 2).
+    rt.state.env_tags.tags.set(&prod, EnvTag::Staging);
     retag(&mut rt);
     frames(&mut rt, 3);
     assert_eq!(rt.state.prodsafety.unlock(id), Unlock::Locked);

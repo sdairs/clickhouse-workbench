@@ -1,7 +1,7 @@
 #![allow(clippy::expect_used)]
 //! WB-017's `--tree` assertions through the built `chwb` binary: the mixed rows (details and
 //! warehouse indentation), the stale org (rows kept, dimmed, the footer), the Overview's
-//! endpoints, open IPs and command, and the scripted wake (`cloud-service-awaking`: the pill
+//! endpoints, open IPs and command, and the scripted wake (`cloud-service-awaking-start`: the pill
 //! goes idle → awaking → running while the page is open).
 
 use std::path::{Path, PathBuf};
@@ -114,13 +114,14 @@ fn mixed_rows_details_and_warehouse_indentation() {
         left_of_label(&els, &row("5"))
     );
     // The provisioning row is busy: its dot is the shared transition glyph, with no trailing
-    // spinner (FU-11 item 15); the suggestion shows on the prod-looking one.
+    // spinner (FU-11 item 15); prod-eu's Cloud tag `env=prod` is its badge, solid (FU-18 2).
     let busy = shown(&els, &row("9")).unwrap_or_default();
     assert!(
         busy.contains("transition") && !busy.contains("Loading"),
         "{busy}"
     );
-    assert!(find(&els, &format!("{}/env-suggest", row("5"))).is_some());
+    assert!(find(&els, &format!("{}/env", row("5"))).is_some());
+    assert!(find(&els, &format!("{}/env-suggest", row("5"))).is_none());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -168,7 +169,7 @@ fn waking_walkthrough_goes_idle_awaking_running() {
     let dir = out_dir("awaking");
     let pill = |at: &str| {
         let els = tree(
-            "cloud-service-awaking",
+            "cloud-service-awaking-start",
             Some("cloud-service-awaking.json"),
             at,
             &dir,

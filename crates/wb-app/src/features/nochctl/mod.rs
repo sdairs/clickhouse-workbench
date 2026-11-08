@@ -76,6 +76,8 @@ pub enum Phase {
     Broken {
         bin: Option<PathBuf>,
         reason: String,
+        /// What `--version` printed when it named no version: the tail behind Details.
+        output: Option<String>,
     },
 }
 
@@ -111,6 +113,10 @@ pub struct State {
     pub home: Option<PathBuf>,
     pub pick: Pick,
     pub update: Option<UpdateRun>,
+    /// The page's Details (broken output, update failure) is open (FU-18 26).
+    pub details_open: bool,
+    /// The Searched list is open once a binary was found (FU-18 26: collapsed by default).
+    pub searched_open: bool,
     tx: Option<mpsc::Sender<Msg>>,
     rx: Option<mpsc::Receiver<Msg>>,
 }
@@ -147,6 +153,7 @@ pub enum Outcome {
     Broken {
         bin: Option<PathBuf>,
         reason: String,
+        output: Option<String>,
     },
 }
 
@@ -238,6 +245,10 @@ async fn search(se: SearchEnv) -> Msg {
             Err(e) => Outcome::Broken {
                 bin: Some(bin),
                 reason: reason(&e),
+                output: match &e {
+                    LocateError::BadVersion { stdout } => Some(output_tail(stdout)),
+                    _ => None,
+                },
             },
         },
     };
@@ -281,10 +292,25 @@ pub async fn check(bin: &Path, path_var: Option<&str>) -> Result<semver::Version
     Ok(found)
 }
 
+/// [`reason`] for a `--version` that named no version; the page puts the path before it.
+pub const BAD_VERSION: &str = "ran but didn't print a version";
+
+/// The last lines of what `--version` printed, for Details (FU-18 26).
+pub fn output_tail(stdout: &str) -> String {
+    let lines: Vec<&str> = stdout.lines().collect();
+    let from = lines.len().saturating_sub(page::UPDATE_LINES);
+    let tail = lines[from..].join("\n");
+    if tail.trim().is_empty() {
+        "(no output)".to_owned()
+    } else {
+        tail
+    }
+}
+
 /// Why a found binary can't be used, in the page's words.
 fn reason(e: &LocateError) -> String {
     match e {
-        LocateError::BadVersion { .. } => "--version printed no clickhousectl version".to_owned(),
+        LocateError::BadVersion { .. } => BAD_VERSION.to_owned(),
         LocateError::Spawn(e) => e.to_string(),
         other => other.to_string(),
     }
@@ -335,7 +361,18 @@ pub fn land(s: &mut AppState, msg: Msg) {
                 Outcome::Ready(located) => ready(s, located),
                 Outcome::Missing => fail(s, Phase::Missing),
                 Outcome::TooOld { bin, found } => fail(s, Phase::TooOld { bin, found }),
-                Outcome::Broken { bin, reason } => fail(s, Phase::Broken { bin, reason }),
+                Outcome::Broken {
+                    bin,
+                    reason,
+                    output,
+                } => fail(
+                    s,
+                    Phase::Broken {
+                        bin,
+                        reason,
+                        output,
+                    },
+                ),
             }
         }
         Msg::Picked { path, result } => match result {
@@ -429,7 +466,7 @@ fn check_pick(s: &mut AppState, path: PathBuf) {
 
 /// Update clickhousectl: `clickhousectl update --json` on the too-old binary, streamed into
 /// the page (and the command log), then a fresh search.
-fn update(s: &mut AppState, _tx: &mut Tx) {
+pub(super) fn update(s: &mut AppState, _tx: &mut Tx) {
     let Phase::TooOld { bin, found } = &s.nochctl.phase else {
         return;
     };

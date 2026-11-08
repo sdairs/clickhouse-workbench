@@ -157,7 +157,8 @@ Size L: if it doesn't fit one branch, build Parts A–B and C–D as two branche
 23. **Docker-down Postgres rows distinguishable (low).** In `local-pg-docker-down`, the two rows read "default ·
     Docker? · PG · dev?" twice. Keep the last-known version or port in the detail. `features/local_postgres`.
 24. **projects-none buttons grouped (low).** The three CTAs sit far left, centre and right, and the command card sits
-    under only one of them. Centre them as one group, or give each its command. `features/projects`.
+    under only one of them. Centre them as one group, or give each its command. `features/projects`. (Correction:
+    that empty state is the Fleet's first-run card, `features/fleet/empty.rs`, which FU-17 owns, so it moves there.)
 25. **Dock bar shortcut legible (low).** In every collapsed-dock scene, the bottom-right "⌃`" hint now reads as a bare
     "^" beside a tilted tick that looks like a broken icon. Keep FU-11 item 15's faint text, not the old filled
     keycaps, but render the backtick so it reads (mono font, or "Ctrl+`"). `shell/dock.rs`. The palette's shortcut

@@ -256,7 +256,7 @@ pub struct BuildInput {
 fn placeholder(m: &mut TreeModel<Node>, parent: &NodeId, mark: Option<&LoadMark>) {
     let pid = parent.id();
     let node = match mark {
-        Some(LoadMark::Failed(e)) => Node::new(NodeKind::Failed, e.message.clone()),
+        Some(LoadMark::Failed(e)) => Node::new(NodeKind::Failed, e.short_label()),
         _ => Node::new(NodeKind::Loading, "Loading…"),
     };
     m.insert(
@@ -395,7 +395,7 @@ pub fn build(b: &BuildInput) -> TreeModel<Node> {
     let mut m = TreeModel::new().key(b.key.clone());
     let Some(dbs) = b.catalog.databases() else {
         let node = match &b.databases_failed {
-            Some(e) => Node::new(NodeKind::Failed, e.message.clone()),
+            Some(e) => Node::new(NodeKind::Failed, e.short_label()),
             None => Node::new(NodeKind::Loading, "Loading…"),
         };
         m.insert(None, "load/root", node);

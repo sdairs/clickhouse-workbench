@@ -80,13 +80,14 @@ pub fn update_failed(s: &mut AppState) {
     });
 }
 
-/// `nochctl-broken`: a `clickhousectl` that can't run (`--version` printed no version).
+/// `nochctl-broken`: a `clickhousectl` that ran but printed no version; its output in Details.
 pub fn broken(s: &mut AppState) {
     base(
         s,
         Phase::Broken {
             bin: Some(PathBuf::from("/usr/local/bin/clickhousectl")),
-            reason: "--version printed no clickhousectl version".to_owned(),
+            reason: super::BAD_VERSION.to_owned(),
+            output: Some("usage: clickhousectl [OPTIONS] <COMMAND>".to_owned()),
         },
     );
 }

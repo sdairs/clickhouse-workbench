@@ -124,14 +124,14 @@ impl Item<'_> {
                 .shrink(),
         );
         if let Some(d) = self.detail {
-            content =
-                content
-                    .child(el().grow(1.0))
-                    .child(text(d.to_owned()).font(k.ty.small).color(if self.disabled {
-                        k.c.warning.fg
-                    } else {
-                        k.c.text_faint
-                    }));
+            content = content
+                .child(el().grow(1.0))
+                // A missing recent is the red status treatment, never amber (FU-18 22).
+                .child(text(d.to_owned()).font(k.ty.small).color(if self.disabled {
+                    k.c.danger.fg
+                } else {
+                    k.c.text_faint
+                }));
         }
         let mut r = row()
             .key(self.key)

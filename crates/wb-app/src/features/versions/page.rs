@@ -166,23 +166,24 @@ fn header(s: &AppState, vcx: &ViewCtx<'_>) -> El {
                 );
         }
         (None, Some(e)) if no_default(e) => {
-            let busy = jobs::running_on(s, "stable").is_some();
+            // `latest`, the project's convention for local versions (FU-18 22).
+            let busy = jobs::running_on(s, "latest").is_some();
             line = line
                 .role("status")
                 .label("No default version")
                 .child(
                     text("No default version")
                         .font(k.ty.ui_medium)
-                        .color(k.c.warning.fg)
+                        .color(k.c.text_base)
                         .a11y_hidden(),
                 )
                 .child(action(
-                    "Use stable",
-                    "versions/default/use-stable".into(),
+                    "Use latest",
+                    "versions/default/use-latest".into(),
                     busy,
                     |s| {
                         s.versions.use_global = true;
-                        jobs::use_version(s, "stable");
+                        jobs::use_version(s, "latest");
                     },
                 ));
             if busy {

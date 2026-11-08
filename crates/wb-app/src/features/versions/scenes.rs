@@ -3,8 +3,9 @@
 //!
 //! `versions-populated`, `versions-none-installed`, `versions-installing` (26.10 mid-install),
 //! `versions-remote-offline`, `versions-remove-default`, `versions-remove-in-use`, and
-//! `versions-install-ok` (the start of the scripted install walkthrough, with mutating answers
-//! paced by 2 s so the running row shows).
+//! `versions-install-ok` (the install finished: 26.10 installed, its toast) and
+//! `versions-install-start` (the start of the scripted install walkthrough, with mutating
+//! answers paced by 2 s so the running row shows).
 //!
 //! Everything is read and landed before the first frame, so `--tree` is the same on every run.
 
@@ -60,7 +61,7 @@ pub fn populated(s: &mut AppState) {
     scene(s, "versions-basic", &[]);
 }
 
-/// Nothing installed, no default: the empty state and "Use stable".
+/// Nothing installed, no default: the empty state and "Use latest".
 pub fn none_installed(s: &mut AppState) {
     scene(s, "versions-basic", &["none-installed"]);
 }
@@ -73,10 +74,21 @@ pub fn installing(s: &mut AppState) {
     run_jobs(s, 0.0);
 }
 
-/// The scripted walkthrough's start: 26.10's install answers 2 s after it is issued.
-pub fn install_ok(s: &mut AppState) {
+/// The scripted walkthrough's start (`versions-install-start`): 26.10's install answers 2 s
+/// after it is issued.
+pub fn install_start(s: &mut AppState) {
     s.versions.reads.pace = Some(2.0);
     scene(s, "versions-install-ok", &[]);
+}
+
+/// The install driven to its end (FU-18 19): 26.10 shows installed, the toast says so, and the
+/// build count includes it.
+pub fn install_ok(s: &mut AppState) {
+    install_start(s);
+    jobs::install(s, "26.10", false, false);
+    for now in [0.0, 2.5, 2.6, 2.7] {
+        run_jobs(s, now);
+    }
 }
 
 /// `local list --remote` fails with `network_error`; Installed still renders.

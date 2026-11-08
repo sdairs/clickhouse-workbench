@@ -19,7 +19,6 @@ use super::{FEATURE_ID, actions, can_write, page, source, status};
 use crate::feature::{Inspector, Selection, ViewCtx};
 use crate::features::cloud_services::{overview, rows as ch_rows};
 use crate::features::env_tags::{badge, suggest_ui};
-use crate::features::local_postgres;
 use crate::shell;
 use crate::state::AppState;
 use crate::theme;
@@ -139,7 +138,57 @@ pub fn org_rows(s: &AppState, org: &str, vcx: &mut ViewCtx<'_>) -> (usize, Vec<E
     if let ScopeHealth::Stale { since, code } = &health {
         out.push(stale_row(s, org, *since, code, vcx));
     }
+    if list.is_empty() && !stale && listed_once(s, org) {
+        out.extend(empty_rows(s, org, vcx));
+    }
     (list.len(), out)
+}
+
+/// The org's Postgres list answered at least once.
+fn listed_once(s: &AppState, org: &str) -> bool {
+    s.inventory.scheduler.completed_once(&wb_core::Lane {
+        kind: wb_core::RefreshKind::CloudPostgres {
+            org: org.to_owned(),
+        },
+        engine: None,
+    })
+}
+
+/// A quiet "No Postgres services" line and "+ Create Postgres…" (FU-18 10), after the org's
+/// services, so an org without Postgres still offers to create one. Create is disabled, saying
+/// why, when read-only.
+fn empty_rows(s: &AppState, org: &str, vcx: &ViewCtx<'_>) -> [El; 2] {
+    let th = vcx.th;
+    let k = th.kit;
+    let key = empty_key(org);
+    let note = shell::sidebar_row(
+        th,
+        rune_kit::SidebarRow::new("No Postgres services")
+            .depth(1)
+            .build(k),
+        false,
+    )
+    .key(format!("{key}/note"))
+    .opacity(0.7);
+    let writable = can_write(s);
+    let mut r = rune_kit::SidebarRow::new("+ Create Postgres…").depth(1);
+    if writable.is_ok() {
+        let org = org.to_owned();
+        r = r.on_select(move |s: &mut AppState, tx: &mut Tx| {
+            super::create::open(s, Some(org.clone()));
+            tx.wake_after(Duration::ZERO);
+        });
+    }
+    let mut create = shell::sidebar_row(th, r.build(k), false).key(key);
+    if let Err(why) = writable {
+        create = create.opacity(0.55).help(why).disabled(true);
+    }
+    [note, create]
+}
+
+/// The empty row's key.
+pub fn empty_key(org: &str) -> String {
+    format!("cloud_postgres/empty/{}", ch_rows::org_key(org))
 }
 
 fn row_el(s: &AppState, place: Place, t: &Target, stale: bool, vcx: &mut ViewCtx<'_>) -> El {
@@ -185,20 +234,14 @@ fn row_el(s: &AppState, place: Place, t: &Target, stale: bool, vcx: &mut ViewCtx
             extras,
         )
     };
-    // One Postgres marker (FU-11 item 4): a whole `pg17` detail is the marker; otherwise (another
-    // state, or the detail cut or gone) the PG chip is.
-    let mut fit = fit_with(env_w);
-    let chip = fit != ch_rows::DetailFit::Full || local_postgres::rows::needs_pg_chip(&detail);
-    if chip {
-        fit = fit_with(env_w + ch_rows::chip_w(k, "PG"));
-    }
+    // The PG badge on every Postgres row, the version as its detail when known (FU-18 34), so
+    // primaries, replicas and new rows carry the same marker.
+    let fit = fit_with(env_w + ch_rows::chip_w(k, "PG"));
     let shrink_detail = fit != ch_rows::DetailFit::Full;
     match fit {
         ch_rows::DetailFit::Full => {
-            r = r.detail(detail.clone());
-            if chip {
-                r = r.badge("PG");
-            }
+            // The shortened forms draw it in `trailing_detail`.
+            r = r.detail(detail.clone()).badge("PG");
             if let Some(e) = env {
                 r = r.trailing(e);
             }
@@ -226,11 +269,7 @@ fn row_el(s: &AppState, place: Place, t: &Target, stale: bool, vcx: &mut ViewCtx
     let mut built = r.build(k);
     if shrink_detail && !detail.is_empty() {
         // What the kit row says when it draws the detail and badge itself.
-        let mut said = vec![detail.as_str()];
-        if chip {
-            said.push("PG");
-        }
-        built = built.description(said.join(", "));
+        built = built.description(format!("{detail}, PG"));
     }
     let mut el = shell::sidebar_row(th, built, is_sel).key(key);
     if stale {

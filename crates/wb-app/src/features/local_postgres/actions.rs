@@ -278,7 +278,7 @@ fn preview(s: &AppState, f: fn(&str, &str) -> Vec<String>) -> Option<String> {
 /// which chctl resumes).
 pub static START: Action = Action {
     id: "local_pg.start",
-    title: "Start Postgres instance…",
+    title: "Start Postgres…",
     section: crate::features::local_servers::actions::SECTION,
     keywords: &[
         "local", "postgres", "pg", "start", "docker", "new", "instance",

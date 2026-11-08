@@ -10,6 +10,7 @@ use rune_kit::{
 };
 
 use super::args::{self, FieldError, FieldId, memory_hint};
+use super::form::ack_blocks;
 use super::form::{Mode, Step};
 use super::regions::Provider;
 use super::{ErrorKind, NEEDS_KEY, Wizard};
@@ -51,6 +52,11 @@ pub(super) fn edit_form(s: &mut AppState, f: impl FnOnce(&mut Wizard)) {
 /// errors is where it stops, showing them).
 pub fn goto(s: &mut AppState, to: Step) {
     edit_form(s, |w| {
+        // Locked while the create is in flight (FU-18 9); past an unticked Anywhere, nothing
+        // (FU-18 4).
+        if w.creating.is_some() || ack_blocks(w, to) {
+            return;
+        }
         w.open_select = None;
         if to <= w.step {
             w.step = to;
@@ -165,9 +171,14 @@ pub fn overlay(s: &AppState, w: &Wizard, _cx: &mut Cx<AppState>, vcx: &mut ViewC
         body = body.child(b);
     }
     let titles: Vec<&str> = Step::ALL.iter().map(|st| st.title()).collect();
+    let mut tabs = SegmentedControl::new(&titles, Some(w.step.index()));
+    for (i, st) in Step::ALL.iter().enumerate() {
+        if *st != w.step && (busy || ack_blocks(w, *st)) {
+            tabs = tabs.segment_state(i, rune_kit::State::Disabled);
+        }
+    }
     body = body.child(
-        SegmentedControl::new(&titles, Some(w.step.index()))
-            .label("Step")
+        tabs.label("Step")
             .fit()
             .on_pick(|s: &mut AppState, i: usize, tx: &mut Tx| {
                 if let Some(to) = Step::ALL.get(i) {
@@ -202,39 +213,85 @@ pub fn overlay(s: &AppState, w: &Wizard, _cx: &mut Cx<AppState>, vcx: &mut ViewC
     );
     if let Some(e) = w.error.as_ref().filter(|e| e.kind == ErrorKind::Uncertain) {
         body = body.child(uncertain_card(vcx, "cloud_create/error", &e.message));
-    } else if let Some(e) = &w.error {
-        let tone = match e.kind {
-            ErrorKind::Found => (c.layer_02, c.border_muted, c.text_base),
-            _ => (c.danger.bg, c.danger.border, c.danger.fg),
-        };
+    } else if let Some(e) = w.error.as_ref().filter(|e| e.kind == ErrorKind::Found) {
         body = body.child(
             col()
                 .key("cloud_create/error")
-                .role("alert")
+                .role("status")
                 .label(e.message.clone())
                 .w_full()
                 .padding(10.0)
                 .radius(6.0)
-                .fill(tone.0)
-                .border(1.0, tone.1)
+                .fill(c.layer_02)
+                .border(1.0, c.border_muted)
                 .child(
                     text(e.message.clone())
                         .font(k.ty.ui)
-                        .color(tone.2)
+                        .color(c.text_base)
                         .wrap()
                         .a11y_hidden(),
                 ),
         );
+    } else if let Some(e) = &w.error {
+        // The shared error envelope (FU-18 8): the API's reason, the raw text behind Details,
+        // "Edit name" for a taken name, and the command to copy.
+        let (message, details) = crate::widgets::error_envelope::split_api(&e.message);
+        let mut actions = Vec::new();
+        if w.name_conflict() {
+            actions.push(
+                Button::new("Edit name")
+                    .variant(ButtonVariant::Outline)
+                    .control_size(ControlSize::Small)
+                    .on_press(|s: &mut AppState| goto(s, Step::Basics))
+                    .build(k)
+                    .key("cloud_create/error/edit-name"),
+            );
+        }
+        if let Some(cmd) = super::review::preview(w) {
+            actions.push(
+                Button::new("Copy command")
+                    .variant(ButtonVariant::GhostMuted)
+                    .control_size(ControlSize::Small)
+                    .on_press_tx(move |_: &mut AppState, tx: &mut Tx| tx.copy(cmd.clone()))
+                    .build(k)
+                    .key("cloud_create/error/copy"),
+            );
+        }
+        body = body.child(crate::widgets::error_envelope::build(
+            k,
+            crate::widgets::error_envelope::Envelope {
+                key: "cloud_create/error",
+                title: "Couldn't create the service",
+                message: &message,
+                details: details.as_deref(),
+                guidance: &[],
+                open: w.details_open,
+            },
+            |s: &mut AppState| edit_form(s, |w| w.details_open = !w.details_open),
+            actions,
+        ));
     }
     body = body.child(super::review::footer(s, w, busy, vcx));
-    Dialog::new(KEY, "Create a Cloud service")
-        .open(true)
-        .fit()
-        .width(WIDTH)
-        .click_outside(false)
-        .on_close(super::close)
-        .child(body)
-        .mount(k, vcx.layer);
+    if busy {
+        // ✕ disabled too: nothing closes the wizard until the create answers (FU-18 9).
+        crate::widgets::modal::mount_locked(
+            KEY,
+            "Create a Cloud service",
+            WIDTH,
+            vec![body],
+            k,
+            vcx.layer,
+        );
+    } else {
+        Dialog::new(KEY, "Create a Cloud service")
+            .open(true)
+            .fit()
+            .width(WIDTH)
+            .click_outside(false)
+            .on_close(super::close)
+            .child(body)
+            .mount(k, vcx.layer);
+    }
     vcx.layer.extend(popups);
 }
 
@@ -297,7 +354,10 @@ pub(super) fn select_toggle(s: &mut AppState, which: &'static str) {
 fn basics(s: &AppState, w: &Wizard, errs: &[FieldError], vcx: &mut ViewCtx<'_>) -> El {
     let k = vcx.th.kit;
     let f = &w.form;
-    let name_err = error_of(errs, FieldId::Name);
+    let taken = w
+        .name_conflict()
+        .then(|| format!("A service named {} already exists", f.name().trim()));
+    let name_err = error_of(errs, FieldId::Name).or(taken.as_deref());
     let name = input(
         vcx,
         &f.name,
@@ -572,7 +632,7 @@ fn size(s: &AppState, w: &Wizard, errs: &[FieldError], vcx: &mut ViewCtx<'_>) ->
                             FieldId::MaxMem,
                             &f.max_mem,
                             "Server default",
-                            Some("A multiple of 4, at most 356."),
+                            Some("A multiple of 4, at most 356 GiB."),
                             |w| Some(&mut w.form.max_mem),
                         ))),
                 );
@@ -632,6 +692,8 @@ fn size(s: &AppState, w: &Wizard, errs: &[FieldError], vcx: &mut ViewCtx<'_>) ->
             .appearance(SelectAppearance::Field)
             .label("Instance profile")
             .width(360.0)
+            // Anchored to the field's left edge, under it (FU-18 27).
+            .placement(rune_kit::Placement::BottomStart)
             .details(&details)
             .current(Some(f.profile.as_deref().unwrap_or("No profile")))
             .open(w.open_select == Some("profile"))

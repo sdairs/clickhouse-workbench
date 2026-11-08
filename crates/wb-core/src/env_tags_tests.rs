@@ -380,3 +380,41 @@ fn loading_prod_looking_targets_tags_nothing() {
     assert_eq!(tags.generation(), 0);
     assert_eq!(file.writes(), 0, "nothing was written");
 }
+
+#[test]
+fn a_cloud_env_tag_is_a_confirmed_tag_and_prod_for_the_policy() {
+    use crate::safety::{ActionKind, Confirmation, SafetyPolicy};
+    // FU-18 item 2: prod-eu carries `env=prod team=data` in Cloud.
+    let mut t = cloud("a", "prod-eu");
+    t.facts.cloud_tags = vec![
+        ("env".into(), "prod".into()),
+        ("team".into(), "data".into()),
+    ];
+    assert_eq!(cloud_tag(&t), Some(EnvTag::Prod));
+    let mut tags = EnvTags::new();
+    assert_eq!(tags.suggestion(&t), None, "confirmed, not suggested");
+    let mut store = InventoryStore::new();
+    store.apply(Update {
+        scope: Scope::CloudOrg("00000000-0000-4000-8000-000000000001".into()),
+        targets: vec![t.clone()],
+        at: 1.0,
+    });
+    let landed = store.get(&t.id).unwrap().clone();
+    assert_eq!(landed.env, Some(EnvTag::Prod));
+    let policy = SafetyPolicy::new(&tags);
+    assert_eq!(
+        policy.confirmation_for(ActionKind::Stop, &landed),
+        Confirmation::TypedName
+    );
+    assert!(policy.query_readonly_default(&landed));
+    // Re-applying tags keeps it; a stored tag (the user's choice) wins.
+    store.set_env_tags(&tags);
+    assert_eq!(store.get(&t.id).unwrap().env, Some(EnvTag::Prod));
+    tags.set(&t.id, EnvTag::Staging);
+    store.set_env_tags(&tags);
+    assert_eq!(store.get(&t.id).unwrap().env, Some(EnvTag::Staging));
+    // Keys other than env/environment/stage stay out of it.
+    let mut u = cloud("b", "analytics");
+    u.facts.cloud_tags = vec![("team".into(), "prod".into())];
+    assert_eq!(cloud_tag(&u), None);
+}

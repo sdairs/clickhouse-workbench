@@ -28,7 +28,7 @@ pub const MENU: &str = "cloud_lifecycle/menu";
 pub const NO_SERVICE: &str = "Select a Cloud service first";
 pub const BUSY: &str = "A job is running on it";
 /// A change of unknown outcome is pending: Re-check before sending another.
-pub const RECHECK_FIRST: &str = "Re-check the last change first";
+pub const RECHECK_FIRST: &str = "Re-check first";
 pub use crate::features::cloud_services::sidebar::NEEDS_KEY;
 
 /// The selected Cloud service, if `op` can run on it now.
@@ -146,7 +146,8 @@ pub static START: Action = Action {
 
 pub static STOP: Action = Action {
     id: "cloud.stop",
-    title: "Stop",
+    // Always a confirm first (typed on prod, FU-18 2): "…" like every action opening a dialog.
+    title: "Stop…",
     section: SECTION,
     keywords: &["cloud", "service", "stop", "idle", "pause"],
     command_preview: Some(|s| preview(s, "stop")),
@@ -547,7 +548,13 @@ pub fn menu_overlay(s: &AppState, cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) 
     if let Some(h) = model.header {
         menu = menu.group_label(h);
     }
+    let mut seen_destructive = false;
     for (a, enabled) in model.items {
+        // A separator before Stop… / Reset password… / Delete… (FU-18 29).
+        if a.destructive && !seen_destructive {
+            seen_destructive = true;
+            menu = menu.separator();
+        }
         let mut item = MenuItem::new(a.title);
         match enabled {
             Ok(()) => {
@@ -564,6 +571,18 @@ pub fn menu_overlay(s: &AppState, cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) 
             Err(why) => item = item.disabled(true).description(why),
         }
         menu = menu.item(item);
+    }
+    // Read-only: the fix the reason names, as the inspector offers it (FU-18 29).
+    if model.header.is_some() {
+        let use_key = crate::features::cloud_auth::USE_API_KEY.run;
+        menu = menu
+            .separator()
+            .item(MenuItem::new("Use API key…").on_select_tx(
+                move |s: &mut AppState, tx: &mut Tx| {
+                    close_menu(s);
+                    use_key(s, tx);
+                },
+            ));
     }
     let trigger = menu.build(k, vcx.layer);
     vcx.layer.push(trigger);

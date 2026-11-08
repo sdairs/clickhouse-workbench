@@ -137,10 +137,18 @@ fn args(verb: &str, id: &str) -> Vec<String> {
 
 #[test]
 fn stopping_prod_needs_its_name_typed() {
+    // FU-18 2: prod-eu's Cloud tag `env=prod` alone makes it prod (no stored tag).
     let (mut rt, fake, _) = on("cloud-stop-prod", PROD_EU);
-    rt.update(|s, _| crate::features::env_tags::set(s, &service(PROD_EU), Some(EnvTag::Prod)));
-    settle(&mut rt);
-    act(&mut rt, Lifecycle::Stop);
+    assert!(rt.state.env_tags.tags.get(&service(PROD_EU)).is_none());
+    assert_eq!(
+        rt.state.inventory.store.get(&service(PROD_EU)).unwrap().env,
+        Some(EnvTag::Prod)
+    );
+    assert_eq!(
+        label(&rt, "cloud_lifecycle/inspector/stop").as_deref(),
+        Some("Stop…")
+    );
+    click(&mut rt, "cloud_lifecycle/inspector/stop");
     assert!(
         rt.find("env_tags/confirm/typed").is_some(),
         "typed confirmation"
@@ -366,7 +374,7 @@ fn reset_password_reveals_it_and_save_replaces_the_keychain_entry() {
     );
     assert_eq!(
         label(&rt, "secret_reveal/keychain").as_deref(),
-        Some("Replace saved password")
+        Some("Replace keychain entry")
     );
     let tree: String = rt
         .elements()
@@ -509,6 +517,9 @@ fn scaling_runs_only_the_changed_flags_and_ends_on_the_new_size() {
         .unwrap_or_default()
         .to_owned();
     assert!(body.starts_with("Scale prod-eu"), "{body}");
+    // prod-eu is prod by its Cloud tag (FU-18 2): Scale needs its name typed.
+    click(&mut rt, "env_tags/confirm/typed");
+    type_text(&mut rt, "prod-eu");
     click(&mut rt, "env_tags/confirm/ok");
     run_for(&mut rt, 10.0);
     let scales = calls(&fake, "scale");
@@ -592,7 +603,7 @@ fn the_read_only_menu_lists_only_what_applies_and_gives_the_reason_once() {
             "Open service page",
             "Scale…",
             "Update…",
-            "Stop",
+            "Stop…",
             "Reset password…",
             "Delete…"
         ]
@@ -625,7 +636,7 @@ fn a_stopped_service_menu_offers_start_not_stop() {
     let m = actions::menu_items(&rt.state, &service(scenes::ARCHIVE));
     let titles: Vec<&str> = m.items.iter().map(|(a, _)| a.title).collect();
     assert!(
-        titles.contains(&"Start") && !titles.contains(&"Stop") && !titles.contains(&"Wake"),
+        titles.contains(&"Start") && !titles.contains(&"Stop…") && !titles.contains(&"Wake"),
         "{titles:?}"
     );
     assert_eq!(m.header, None);

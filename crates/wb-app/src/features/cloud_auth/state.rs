@@ -120,6 +120,8 @@ pub struct CloudAuthState {
     /// a check the person (or a project switch, focus, logout) asked for comes back usable.
     pub hold: bool,
     pub popover_open: bool,
+    /// A Details under an auth error (section, banner, popover) is open (FU-18 14, 15).
+    pub details_open: bool,
     /// The sign-out choices are showing in the popover.
     pub logout_open: bool,
     pub(super) logout_call: Option<(Logout, Call)>,
