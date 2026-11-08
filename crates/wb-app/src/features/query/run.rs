@@ -102,14 +102,10 @@ pub fn readiness(s: &AppState, tab: TabId) -> Readiness {
     }
 }
 
-/// Whether `tab` is known to be on the Query API route with `{name:Type}` parameters in its SQL
-/// (WB-028's bar): the Query API can't send them, so Run is disabled there with
-/// [`NEEDS_DIRECT`](crate::features::history::params::NEEDS_DIRECT) (FU-07).
-///
-/// Only a route a resolve gave counts (`tab.route`): the inventory's guess is the Query API for
-/// every Cloud service, but one with a saved password resolves to HTTP. Until a run settles the
-/// route, Run goes to the resolver, and the worker fails a parameterised statement with
-/// `NEEDS_DIRECT` if that resolve gives the Query API.
+/// Whether `tab` is known to be on the Query API route with `{name:Type}` parameters, which it
+/// can't send: Run is disabled (FU-07). Only a route a resolve gave counts (`tab.route`): a Cloud
+/// service with a saved password resolves to HTTP; until a run settles it, the worker fails a
+/// parameterised statement if the resolve gives the Query API.
 pub fn params_need_direct(s: &AppState, tab: TabId) -> bool {
     let api = s.query.tabs.get(&tab).and_then(|t| t.route) == Some(Route::QueryApi)
         && matches!(readiness(s, tab), Readiness::Ready { .. });
@@ -550,7 +546,10 @@ fn on_event(s: &mut AppState, tab: TabId, run: u64, index: usize, ev: QueryEvent
         return;
     };
     let outcome = match ev {
-        QueryEvent::Started(_) => None,
+        QueryEvent::Started(h) => {
+            e.server_tz = h.timezone; // for a chart axis whose column names no zone (FU-16)
+            None
+        }
         QueryEvent::Schema(schema) => {
             e.rows = wb_query::result::ResultSet::new(schema);
             None

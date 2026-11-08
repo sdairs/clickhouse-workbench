@@ -142,7 +142,7 @@ pub fn page(s: &AppState, id: TabId, p: &TablePage, vcx: &mut ViewCtx<'_>) -> El
     let mut body = body.child(header(id, p, vcx));
     body = body.child(strip(id, p, vcx));
     let content = match &p.info {
-        Load::Failed(e) => error_box(e, id, vcx),
+        Load::Failed(e) => error_box(e, id, p, vcx),
         Load::Ready(_) => match p.subtab {
             SubTab::Data => super::data::view(s, id, p, vcx),
             SubTab::Columns => super::columns::view(s, id, p, vcx),
@@ -230,52 +230,32 @@ pub fn loading(k: &rune_kit::Kit, words: &str) -> El {
         )
 }
 
-/// A failed read: the shared error envelope (FU-11): the message, the details, Retry (reads
-/// everything again) and "Copy SQL" when there is a statement behind it.
-pub fn error_box(e: &ErrorView, id: TabId, vcx: &ViewCtx<'_>) -> El {
-    error_envelope(e, id, None, vcx)
+/// A failed read: the shared error envelope (FU-11, FU-16 item 7): a ✕ title, the message on
+/// one line, the server's whole text behind Details, Retry (reads everything again) and "Copy
+/// SQL" when there is a statement behind it.
+pub fn error_box(e: &ErrorView, id: TabId, p: &super::TablePage, vcx: &ViewCtx<'_>) -> El {
+    error_envelope(e, id, p, None, vcx)
 }
 
 /// [`error_box`] with the statement that failed, for "Copy SQL".
-pub fn error_envelope(e: &ErrorView, id: TabId, sql: Option<String>, vcx: &ViewCtx<'_>) -> El {
+pub fn error_envelope(
+    e: &ErrorView,
+    id: TabId,
+    p: &super::TablePage,
+    sql: Option<String>,
+    vcx: &ViewCtx<'_>,
+) -> El {
     let k = vcx.th.kit;
-    let mut c = col()
-        .key("table/error")
-        .role("alert")
-        .w_full()
-        .padding(10.0)
-        .gap(6.0)
-        .radius(k.radius.md)
-        .fill(k.c.danger.bg)
-        .border(1.0, k.c.danger.border)
-        .child(
-            text(e.message.clone())
-                .font(k.ty.ui_medium)
-                .color(k.c.danger.fg)
-                .selectable(true)
-                .selection_color(k.selection())
-                .wrap()
-                .w_full(),
-        );
-    if let Some(d) = &e.details {
-        c = c.child(
-            text(d.clone())
-                .font(k.ty.mono)
-                .color(k.c.text_muted)
-                .selectable(true)
-                .wrap()
-                .w_full(),
-        );
-    }
-    let mut actions = row().gap(6.0).center_y().flex_wrap().child(
+    let open = p.details_open;
+    let mut actions = vec![
         Button::new("Retry")
             .control_size(ControlSize::Small)
             .on_press(move |s: &mut AppState| refresh(s, id))
             .build(k)
             .key("table/retry"),
-    );
+    ];
     if let Some(q) = sql.filter(|q| !q.is_empty()) {
-        actions = actions.child(
+        actions.push(
             Button::new("Copy SQL")
                 .control_size(ControlSize::Small)
                 .variant(ButtonVariant::Ghost)
@@ -285,7 +265,23 @@ pub fn error_envelope(e: &ErrorView, id: TabId, sql: Option<String>, vcx: &ViewC
                 .key("table/copy-sql"),
         );
     }
-    c.child(actions)
+    crate::widgets::error_envelope::build(
+        k,
+        crate::widgets::error_envelope::Envelope {
+            key: "table/error",
+            title: "Couldn't read the table",
+            message: &e.message,
+            details: e.details.as_deref(),
+            guidance: &[],
+            open,
+        },
+        move |s: &mut AppState| {
+            if let Some(p) = s.table.pages.get_mut(&id) {
+                p.details_open = !p.details_open;
+            }
+        },
+        actions,
+    )
 }
 
 /// One `label value` fact.
@@ -327,9 +323,9 @@ fn header(id: TabId, p: &TablePage, vcx: &ViewCtx<'_>) -> El {
     let mut keys = row().w_full().gaps(6.0, 14.0).center_y().flex_wrap();
     if let Some(h) = p.info.ready() {
         let t = &h.table;
-        // Badges are the catalog's abbreviations ("MT", "V"); an engine without one ("Kafka")
-        // shows no badge, its full name being the first fact, so badges stay all abbreviated.
-        if t.badge.chars().count() <= 3 {
+        // The catalog's badge for every engine ("MT", "V", "Kafka"), as the schema tree shows
+        // it (FU-16 item 11).
+        if !t.badge.is_empty() {
             top = top.child(Badge::new(t.badge).build(k).key("table/header/badge"));
         }
         facts = facts.child(fact(
@@ -439,19 +435,32 @@ fn strip(id: TabId, p: &TablePage, vcx: &ViewCtx<'_>) -> El {
             continue;
         }
         let selected = p.subtab == sub;
-        r = r.child(
-            Button::new(sub.title())
-                .control_size(ControlSize::Small)
-                .variant(if selected {
-                    ButtonVariant::Neutral
-                } else {
-                    ButtonVariant::GhostMuted
-                })
-                .on_press(move |s: &mut AppState| set_subtab(s, id, sub))
-                .build(k)
-                .role("tab")
-                .key(format!("table/subtab/{}", sub.id())),
-        );
+        // A view or a stream table has no parts and nothing to link to: Parts is disabled with
+        // the reason (FU-16 item 11). A materialized view or Distributed table keeps it, for the
+        // link to the table that holds its rows.
+        let no_parts = (sub == SubTab::Parts)
+            .then(|| p.table().and_then(|t| super::parts::has_parts(t).err()))
+            .flatten()
+            .filter(|(_, link)| link.is_none());
+        let mut b = Button::new(sub.title())
+            .control_size(ControlSize::Small)
+            .variant(if selected {
+                ButtonVariant::Neutral
+            } else {
+                ButtonVariant::GhostMuted
+            })
+            .disabled(no_parts.is_some() && !selected);
+        if no_parts.is_none() || selected {
+            b = b.on_press(move |s: &mut AppState| set_subtab(s, id, sub));
+        }
+        let mut el = b
+            .build(k)
+            .role("tab")
+            .key(format!("table/subtab/{}", sub.id()));
+        if let Some((why, _)) = no_parts {
+            el = el.help(format!("No parts: {why}"));
+        }
+        r = r.child(el);
     }
     r
 }

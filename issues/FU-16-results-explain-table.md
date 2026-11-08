@@ -48,7 +48,9 @@ stays `?`. Amber is not a status colour. Runs in parallel with FU-17, FU-18 and 
    - Condition flexes to the rest, with a full-text tooltip.
    - Fold the trailing column in, or give the table a horizontal scroll with a right-edge fade.
    - Parse the skip index condition from the `Skip` node's `Condition`/`Description`, and add a unit test over the
-     fixture.
+     fixture. (26.9's JSON has neither for a skip index, only `Name` and `Description: bloom_filter GRANULARITY 1`:
+     the condition is read from the statement's WHERE, the terms no other index of the read keys, shown muted with
+     a tooltip saying so.)
 3. **Table columns unreachable (high, FU-11 #8).** `table-columns`:
    - Ratio is cut ("Ra", "1.").
    - Share, default, codec, marks and comment can't be reached, and nothing shows that the grid scrolls.
@@ -78,6 +80,10 @@ stays `?`. Amber is not a status colour. Runs in parallel with FU-17, FU-18 and 
 8. **Run with unbindable parameters (medium).** `history-saved` (and `-error`, `-empty`, `-oauth`): "Parameters need
    a direct connection…" with the inputs disabled, yet Run and Run all stay enabled. Disable both, with a tooltip
    giving the reason (or offer "Save password…"). `features/query` toolbar / `features/history/params.rs`. Test.
+   (These scenes are on the inventory's *guessed* Query API route. FU-07 item 3 keeps Run enabled there, because a
+   saved password resolves to HTTP and only a run's worker reads the keychain: disabling it would stop such a
+   service from ever running parameters. So Run and Run all keep FU-07's rule and carry the bar's reason as their
+   tooltip; they are disabled once a resolve gives the Query API, as before.)
 9. **Palette thinks no query tab is active (low).** `palette-actions`: "Toggle line comment / query history / schema
    pane: Unavailable: no query tab is active" while `orders.sql` is open. Check `query::active` against the focused
    tab (or the scene's focus). `features/query`. Test: with a query tab focused, the three actions are available.

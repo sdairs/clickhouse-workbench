@@ -286,6 +286,8 @@ pub struct TablePage {
     pub columns_table: TableState,
     /// The Columns tab's client-side order.
     pub columns_order: Option<(String, SortDir)>,
+    /// A failed read's Details is open (the shared envelope, FU-16 item 7).
+    pub details_open: bool,
 }
 
 impl TablePage {
@@ -303,6 +305,7 @@ impl TablePage {
             gone: false,
             columns_table: TableState::new().key("table-columns"),
             columns_order: None,
+            details_open: false,
         }
     }
 

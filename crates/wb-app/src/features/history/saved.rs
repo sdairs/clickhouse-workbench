@@ -69,6 +69,16 @@ impl ErrorView {
             ..ErrorView::default()
         };
         if let Some(env) = e.envelope() {
+            // chctl's network failure says only "HTTP request failed"; the reason is the last
+            // part of its details ("… : connection refused (os error 61)") (FU-16 item 14).
+            if let (ChctlError::Runtime { code, .. }, Some(d)) = (e, env.details.as_deref())
+                && code == "network_error"
+            {
+                let reason = d.rsplit(": ").next().unwrap_or(d).trim();
+                if !reason.is_empty() {
+                    v.message = format!("Couldn't reach the Cloud API: {reason}");
+                }
+            }
             v.details = env.details;
             v.guidance = env
                 .guidance

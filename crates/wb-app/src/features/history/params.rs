@@ -25,8 +25,7 @@ use crate::state::AppState;
 /// Shown once a resolve put the tab on the Query API route (Run is disabled).
 pub const NEEDS_DIRECT: &str = "Parameters need a direct connection (add the service password)";
 /// Shown on the inventory's guessed Query API route, before a resolve (Run stays enabled).
-pub const NEEDS_DIRECT_GUESS: &str =
-    "Parameters need a direct connection: save the service password first.";
+pub const NEEDS_DIRECT_GUESS: &str = "Parameters need a direct connection: Run uses the service's saved password, and fails without one.";
 
 /// One tab's parameters.
 #[derive(Default)]

@@ -47,8 +47,8 @@ pub fn badge_word(kind: ItemKind) -> &'static str {
     }
 }
 
-/// The kind badge (`fn`, `tf`, `agg`, `tbl`, `col`, …).
-pub fn badge(th: &Theme, kind: ItemKind) -> El {
+/// The kind badge (`fn`, `tf`, `agg`, `tbl`, `mv`, `col`, …): `kind`'s hue, `word` on it.
+pub fn badge(th: &Theme, kind: ItemKind, word: &str) -> El {
     let colors = th.t.env(hue(kind));
     let font = TextStyle {
         line_height: 12.0,
@@ -61,14 +61,30 @@ pub fn badge(th: &Theme, kind: ItemKind) -> El {
         .radius(3.0)
         .fill(colors.bg)
         .a11y_hidden()
-        .child(text(badge_word(kind)).font(font).color(colors.fg))
+        .child(text(word.to_owned()).font(font).color(colors.fg))
+}
+
+/// A schema object's badge word by what it is: wb-query gives every object `ItemKind::Table`
+/// and names its kind first in the detail ("materialized view · …", from its `ObjectKind`), so
+/// the chip says `mv`, `view` or `dict` as the detail does (FU-16 item 13).
+pub fn object_word(c: &Completion) -> &'static str {
+    if c.kind != ItemKind::Table {
+        return badge_word(c.kind);
+    }
+    let what = c.detail.split(" · ").next().unwrap_or_default();
+    match what {
+        "materialized view" => "mv",
+        "view" => "view",
+        "dictionary" => "dict",
+        _ => badge_word(c.kind),
+    }
 }
 
 /// One popup row.
 pub fn item(th: &Theme, i: usize, c: &Completion) -> PopupItem {
     PopupItem::new(i.to_string(), &c.label)
         .description(&c.detail)
-        .leading(badge(th, c.kind))
+        .leading(badge(th, c.kind, object_word(c)))
 }
 
 fn line_height(style: TextStyle) -> f32 {

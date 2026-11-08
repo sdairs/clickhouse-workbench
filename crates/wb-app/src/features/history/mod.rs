@@ -14,7 +14,7 @@
 //!
 //! Keys: `history/pane`, `history/search`, `history/scope`, `history/outcome`,
 //! `history/pinned-only`, `history/list`, `history/row/<id>` (+ `/pin`, `/open`, `/insert`,
-//! `/run`, `/copy`, `/forget`), `history/menu`, `history/empty`, `history/clear`,
+//! `/run`, `/more`), `history/menu`, `history/empty`, `history/clear`,
 //! `history/confirm-run`, `history/confirm-clear`; [`saved`]'s `history/saved/…` and
 //! [`params`]' `history/params…`.
 

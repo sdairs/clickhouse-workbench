@@ -15,7 +15,7 @@ pub fn view(id: TabId, p: &TablePage, vcx: &ViewCtx<'_>) -> El {
     let k = vcx.th.kit;
     let ddl = match &p.ddl {
         Load::Ready(d) => d.clone(),
-        Load::Failed(e) => return super::header::error_box(e, id, vcx),
+        Load::Failed(e) => return super::header::error_box(e, id, p, vcx),
         _ => return super::header::loading(k, "Reading the DDL…"),
     };
     let spans = crate::features::query::highlight::spans(&ddl, k);

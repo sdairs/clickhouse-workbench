@@ -155,17 +155,30 @@ fn until(rt: &mut Runtime<AppState>, what: &str, done: impl Fn(&AppState) -> boo
     panic!("{what} never happened");
 }
 
-/// The results sub-tab segment for pane `id`.
-fn pane_segment(rt: &Runtime<AppState>, tab: TabId, id: &str) -> String {
+/// Opens results pane `id`: its sub-tab segment, or through "More ▾" when the sub-tab didn't
+/// fit beside the side pane (FU-16 item 1).
+fn open_pane(rt: &mut Runtime<AppState>, tab: TabId, id: &str) {
     let e = rt.state.query.tabs[&tab]
         .results
         .active_entry()
         .unwrap_or_else(|| panic!("no entry"));
-    let i = crate::features::results::panes::tabs(e)
+    let title = crate::features::results::panes::tabs(e)
         .iter()
-        .position(|t| t.0 == id)
-        .unwrap_or_else(|| panic!("no {id} pane"));
-    format!("results/panes/segment{i}")
+        .find(|t| t.0 == id)
+        .unwrap_or_else(|| panic!("no {id} pane"))
+        .1;
+    let shown = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.path.contains("results/panes/segment") && e.label.as_deref() == Some(title))
+        .and_then(|e| e.key);
+    match shown {
+        Some(seg) => click(rt, &format!("results/panes/{seg}")),
+        None => {
+            click(rt, crate::features::results::panes::MORE_KEY);
+            click(rt, &format!("results/panes-more/{id}"));
+        }
+    }
 }
 
 fn explains(t: &Fixtures) -> usize {
@@ -181,8 +194,7 @@ fn explain_runs_once_indexes_reads_the_plan_and_rerun_asks_again() {
         "the schema pane stays open"
     );
     assert_eq!(explains(&t), 0, "nothing until the pane opens");
-    let seg = pane_segment(&rt, tab, "explain");
-    click(&mut rt, &seg);
+    open_pane(&mut rt, tab, "explain");
     until(&mut rt, "the plan", |s| {
         matches!(super::current(s).plan, Load::Ready(_))
     });
@@ -218,8 +230,7 @@ fn stats_on_a_local_target_flushes_then_lands_and_drops_the_approximation() {
             e.status.stats.source = StatsSource::Poll;
         }
     });
-    let seg = pane_segment(&rt, tab, "stats");
-    click(&mut rt, &seg);
+    open_pane(&mut rt, tab, "stats");
     until(&mut rt, "the query_log row", |s| {
         matches!(super::current(s).stats, StatsLoad::Ready { .. })
     });
@@ -246,8 +257,7 @@ fn stats_on_a_local_target_flushes_then_lands_and_drops_the_approximation() {
 fn a_query_api_run_offers_find_by_text() {
     let t = Fixtures::new(Caps::QUERY_API);
     let (mut rt, tab) = setup(t.clone(), Route::QueryApi);
-    let seg = pane_segment(&rt, tab, "stats");
-    click(&mut rt, &seg);
+    open_pane(&mut rt, tab, "stats");
     rt.frame(DT);
     assert_eq!(super::current(&rt.state).stats, StatsLoad::NeedsText);
     assert!(

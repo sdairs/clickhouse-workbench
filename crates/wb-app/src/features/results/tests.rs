@@ -293,9 +293,13 @@ fn index_type_and_keys_are_not_truncated() {
 #[test]
 fn the_header_clips_neither_a_sub_tab_nor_export() {
     let k = crate::theme::kit();
+    // The four-sub-tab scenes FU-11 checked, and the five-sub-tab ones that clipped (FU-16 1).
     for scene in [
         crate::features::explain::scenes::indexes as fn(&mut AppState),
         crate::features::explain::scenes::stats_done,
+        crate::features::query::status_scenes::done,
+        crate::features::query::scenes::results,
+        scenes::hundred_k,
     ] {
         let rt = runtime(scene);
         let els = rt.elements();
@@ -303,7 +307,8 @@ fn the_header_clips_neither_a_sub_tab_nor_export() {
             .iter()
             .filter(|e| e.path.contains("results/panes/segment") && e.path.ends_with("/label"))
             .collect();
-        assert!(labels.len() >= 4, "{} sub-tabs", labels.len());
+        let more = rt.find(super::panes::MORE_KEY).is_some();
+        assert!(labels.len() >= 4 || more, "{} sub-tabs", labels.len());
         for l in labels {
             let t = l.text.clone().unwrap_or_default();
             let need = rune::text::measure(&t, &[], k.ty.ui, None).0;
@@ -319,6 +324,10 @@ fn the_header_clips_neither_a_sub_tab_nor_export() {
             export[0] >= panes[0] + panes[2],
             "Export overlaps the sub-tabs"
         );
+        if more {
+            let m = rect(&rt, super::panes::MORE_KEY);
+            assert!(m[0] >= panes[0] + panes[2] && m[0] + m[2] <= export[0]);
+        }
         assert!(
             export[0] + export[2] <= body + 0.5,
             "Export clipped: {export:?} past {body}"

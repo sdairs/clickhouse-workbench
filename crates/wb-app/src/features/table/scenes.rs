@@ -233,13 +233,20 @@ pub fn empty(s: &mut AppState) {
     );
 }
 
+/// A memory-limit exception in the server's words.
+const MEMORY_LIMIT: &str = "Code: 241. DB::Exception: Query memory limit exceeded: would use 9.31 GiB (attempt to allocate chunk of 4.00 MiB), maximum: 9.31 GiB. OvercommitTracker decision: Query was selected to stop by OvercommitTracker. (MEMORY_LIMIT_EXCEEDED) (version 26.9.1.1312 (official build))";
+
 pub fn error(s: &mut AppState) {
     let tab = events(s, false);
     if let Some(p) = s.table.pages.get_mut(&tab) {
         p.data.stale = false;
-        p.data.status = Load::Failed(ErrorView {
-            message: "Code 241 MEMORY_LIMIT_EXCEEDED: Query memory limit exceeded: would use 9.31 GiB (attempt to allocate chunk of 4.00 MiB), maximum: 9.31 GiB.".into(),
-            details: None,
+        // The server's whole exception, as a read that hit the memory limit returns it: one
+        // short line, the rest behind Details (FU-16 item 7).
+        let se =
+            wb_query::error::parse_exception(MEMORY_LIMIT).map(wb_query::error::QueryError::Server);
+        p.data.status = Load::Failed(match &se {
+            Some(e) => ErrorView::from_query(e),
+            None => ErrorView::plain(MEMORY_LIMIT),
         });
     }
 }

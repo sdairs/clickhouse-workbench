@@ -101,7 +101,14 @@ fn runs(points: &[[f64; 2]]) -> Vec<&[[f64; 2]]> {
 /// Builds the drawing for `e` at `key` (its spec, size and hidden series).
 pub fn drawn(e: &ResultEntry, key: Key, th: Theme) -> Drawn {
     let k = th.kit;
-    let (series, axis) = prepare(&key.spec, &e.rows);
+    let (series, mut axis) = prepare(&key.spec, &e.rows);
+    // A column without its own zone is in the server's: the axis prints the resolved zone, and
+    // the generic wording only when the server sent none (FU-16 item 10).
+    if matches!(axis.x, XKind::Time { tz: None }) && e.server_tz.is_some() {
+        axis.x = XKind::Time {
+            tz: e.server_tz.clone(),
+        };
+    }
     let [w, h] = key.size;
     let rect = [
         LEFT,

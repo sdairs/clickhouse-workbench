@@ -15,6 +15,8 @@ pub mod copy;
 pub mod entries;
 pub mod expand;
 pub mod grid;
+#[cfg(test)]
+pub(crate) mod layout_tests;
 pub mod panes;
 pub mod scenes;
 pub mod sort;
@@ -88,6 +90,10 @@ pub struct ResultEntry {
     pub sort_job: Option<sort::SortJob>,
     /// WB-027: the status line's numbers and cancel outcome.
     pub status: crate::features::query::status::EntryStatus,
+    /// The sub-tab bar's "More ▾" menu is open (FU-16 item 1).
+    pub more_open: bool,
+    /// The server's time zone (`X-ClickHouse-Timezone`), once the statement started.
+    pub server_tz: Option<String>,
 }
 
 impl std::fmt::Debug for ResultEntry {
@@ -131,6 +137,8 @@ impl ResultEntry {
             sort_generation: 0,
             sort_job: None,
             status: Default::default(),
+            more_open: false,
+            server_tz: None,
         }
     }
 

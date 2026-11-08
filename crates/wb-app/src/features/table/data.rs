@@ -27,6 +27,9 @@ use crate::state::AppState;
 
 /// The one label for "Open as query" (Data and DDL).
 pub const OPEN_AS_QUERY: &str = "Open as query";
+/// Why Export ▾ and the page size are disabled while the read fails.
+pub const LOAD_FAILED: &str = "The rows couldn't be read: retry first";
+
 /// The Export menu's anchor on the Data tab.
 pub const EXPORT_KEY: &str = "table/data/export";
 
@@ -296,7 +299,7 @@ pub fn view(s: &AppState, id: TabId, p: &TablePage, vcx: &mut ViewCtx<'_>) -> El
     let body = match (&p.data.status, &p.data.entry) {
         (Load::Failed(e), _) => {
             let sql = unpaged_sql(p).or_else(|| Some(p.data.sql.clone()));
-            super::header::error_envelope(e, id, sql, vcx)
+            super::header::error_envelope(e, id, p, sql, vcx)
         }
         (Load::Ready(()), Some(e)) if e.rows.is_empty() && !p.data.stale => no_rows(id, p, k),
         (_, Some(_)) => {
@@ -372,11 +375,16 @@ pub fn export_source(s: &AppState, p: &TablePage) -> Option<crate::features::exp
 
 /// "Export ▾": WB-032's menu over the generated SELECT without paging.
 fn export_button(s: &AppState, id: TabId, p: &TablePage, k: &'static rune_kit::Kit) -> El {
-    let ready = export_source(s, p).is_some();
+    // Nothing to export while the read is failing (FU-16 item 7).
+    let failed = matches!(p.data.status, Load::Failed(_));
+    let ready = !failed && export_source(s, p).is_some();
     let mut b = Button::new("Export ▾")
         .control_size(ControlSize::Small)
         .variant(ButtonVariant::Ghost)
         .disabled(!ready);
+    if failed {
+        b = b.help(LOAD_FAILED);
+    }
     if ready {
         b = b.on_press(move |s: &mut AppState| {
             let src = s.table.pages.get(&id).and_then(|p| export_source(s, p));
@@ -467,9 +475,17 @@ fn controls(s: &AppState, id: TabId, p: &TablePage, vcx: &mut ViewCtx<'_>) -> El
         .iter()
         .position(|n| *n == p.data.query.page_size)
         .unwrap_or(1);
-    let size = SegmentedControl::new(&labels, Some(sel))
+    let failed = matches!(p.data.status, Load::Failed(_));
+    let mut size = SegmentedControl::new(&labels, Some(sel))
         .label("Page size")
-        .fit()
+        .fit();
+    if failed {
+        // The page size waits for a read that works (FU-16 item 7).
+        for i in 0..labels.len() {
+            size = size.segment_state(i, rune_kit::State::Disabled);
+        }
+    }
+    let size = size
         .on_pick(move |s: &mut AppState, i: usize, _tx: &mut Tx| {
             if let (Some(p), Some(n)) = (s.table.pages.get_mut(&id), PAGE_SIZES.get(i)) {
                 p.data.query.page_size = *n;
