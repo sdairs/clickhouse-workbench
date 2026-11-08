@@ -230,18 +230,25 @@ fn cloud_scale_stays_inside_the_budget() {
     let shown = l.rt.state.services.budget_retry_in();
     assert!(shown.is_some_and(|s| s >= 1), "{shown:?}");
     // The log counts each 429 once: one rate-limited record per spawn, none for the queue.
-    let limited_records = l
-        .rt
-        .state
-        .commandlog
-        .log
-        .records()
-        .iter()
-        .filter(
-            |r| matches!(&r.outcome, Outcome::Failed { code: Some(c), .. } if c == "rate_limited"),
-        )
-        .count();
-    assert_eq!(limited_records, limited.len());
+    // Records land from worker threads; under a loaded test run give them a moment to arrive.
+    let limited_records = |l: &Load| {
+        l.rt.state
+            .commandlog
+            .log
+            .records()
+            .iter()
+            .filter(
+                |r| matches!(&r.outcome, Outcome::Failed { code: Some(c), .. } if c == "rate_limited"),
+            )
+            .count()
+    };
+    for _ in 0..200 {
+        if limited_records(&l) >= limited.len() {
+            break;
+        }
+        l.settle();
+    }
+    assert_eq!(limited_records(&l), limited.len());
 
     // The limit lifts: the queue drains, still inside the bound, and nothing failed for it.
     l.fake.clear_flag("limited");
