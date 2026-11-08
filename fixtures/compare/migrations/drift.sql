@@ -1,12 +1,17 @@
 -- ClickHouse Workbench migration (generated, not run)
--- Runs on:  prod-eu · database shop         (LEFT)
--- Matches:  local default · database shop   (RIGHT, read only)
--- Compared: 2026-11-06T12:04:51Z · 19 objects · 17 differences · 2 expected differences ignored
--- Nothing in this file has been run. Review every statement, then run it yourself in the query tab.
--- Commented lines (UNSAFE, DROP, MANUAL, REVIEW) are deliberate. Renamed columns show as add + drop.
+-- Runs on: prod-eu · database shop       (LEFT)
+-- Matches: local default · database shop (RIGHT, read only)
+-- Compared: 2026-11-06T12:04:51Z · 19 objects · 17
+--   differences · 1 expected difference + database engine
+--   ignored
+-- Nothing in this file has been run. Review every
+--   statement, then run it yourself in the query tab.
+-- Commented lines (UNSAFE, DROP, MANUAL, REVIEW) are
+--   deliberate. Renamed columns show as add + drop.
 -- Ignored as expected:
+--   geo: engine: SharedMergeTree vs MergeTree, default
+--     settings (expected)
 --   database engine: Replicated vs Atomic
---   geo: engine: SharedMergeTree vs MergeTree, default settings (expected)
 
 -- ---- Tables ----
 

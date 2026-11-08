@@ -51,11 +51,20 @@ fn toast(s: &mut AppState, label: &str, did: &str, body: Option<String>, undo: b
     s.bridge.toast_seq += 1;
     s.toasts.push(ToastSpec {
         key: format!("bridge-{}", s.bridge.toast_seq),
-        title: format!("{label} {did}"),
+        title: no_orphan(&format!("{label} {did}")),
         body,
         kind: ToastKind::Info,
         action: undo.then_some(("Undo", "bridge.undo")),
     });
+}
+
+/// `text` with its last space non-breaking, so a wrapped title never leaves one word ("tab")
+/// alone on its last line (FU-19).
+pub fn no_orphan(text: &str) -> String {
+    match text.rfind(' ') {
+        Some(i) => format!("{}\u{a0}{}", &text[..i], &text[i + 1..]),
+        None => text.to_owned(),
+    }
 }
 
 /// The first line of `sql`, cut for a toast.

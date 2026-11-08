@@ -20,9 +20,10 @@ use crate::shell::TabId;
 use crate::state::AppState;
 use crate::theme::Theme;
 
-/// Below this zoom the labels fade out (the edges stay). Metrics on fits the whole graph down to
-/// here (FU-10): the seed sits near 0.45 and the Kafka chain near 0.38 at the snapshot size.
-pub const LABEL_ZOOM: f32 = 0.3;
+/// Below this zoom the labels fade out (the edges stay). Every first show fits down to here and
+/// no further (FU-19): the seed (near 0.45 fitted) and the Kafka chain (near 0.38) open at it,
+/// panned to their densest region, so cards and chips stay readable at the snapshot size.
+pub const LABEL_ZOOM: f32 = 0.5;
 /// How much the chips grow at most as the camera zooms out (enough to read at the fitted seed,
 /// little enough not to cover the cards beside a short edge).
 pub const LABEL_GROW: f32 = 1.3;
@@ -335,7 +336,7 @@ pub fn label_room(points: &[[f32; 2]]) -> f32 {
 }
 
 /// A chip's world width at scale 1: one row, or (`stacked`) the label over its error count.
-fn chip_width(label: &str, count: Option<&str>, stacked: bool) -> f32 {
+pub fn chip_width(label: &str, count: Option<&str>, stacked: bool) -> f32 {
     let label = 14.0 + label.chars().count() as f32 * 6.2;
     let count = count.map_or(0.0, |c| c.chars().count() as f32 * 6.0 + 14.0);
     if stacked {
@@ -345,16 +346,17 @@ fn chip_width(label: &str, count: Option<&str>, stacked: bool) -> f32 {
     }
 }
 
+/// The least a chip shrinks to fit its gap.
+pub const CHIP_MIN_SCALE: f32 = 0.6;
+
 /// How a chip fits its room: its scale and whether it stacks. It grows with the zoom-out
-/// ([`label_scale`]) only as far as the room allows; a chip with an error count too wide for the
-/// room at scale 1 stacks the count under the label (FU-10).
+/// ([`label_scale`]) only as far as the room allows, and a chip too wide for the room shrinks
+/// (down to [`CHIP_MIN_SCALE`]) instead of stacking: one line, inside the card gap (FU-19).
 pub fn chip_fit(label: &str, count: Option<&str>, zoom: f32, room: f32) -> (f32, bool) {
     let grow = label_scale(zoom);
-    let one = chip_width(label, count, false);
-    let stacked = count.is_some() && one > room;
-    let w = chip_width(label, count, stacked);
+    let w = chip_width(label, count, false);
     let f = if w > 0.0 { grow.min(room / w) } else { grow };
-    (f.max(0.75), stacked)
+    (f.max(CHIP_MIN_SCALE), false)
 }
 
 fn label_chip(
@@ -430,9 +432,15 @@ fn label_chip(
 
 /// An edge chip's text: the overlay's label, but a refresh that wrote nothing while failing reads
 /// "0 refreshes" (beside its error count), not "0/refresh" (FU-10).
+///
+/// Rows per refresh say what they count: "2 rows/refresh", not "2/refresh" (FU-19).
 pub fn edge_label(m: &EdgeMetrics) -> String {
     match (m.basis, m.rows_per_refresh) {
         (MetricBasis::Refresh, Some(0)) if m.errors > 0 => "0 refreshes".to_owned(),
+        (MetricBasis::Refresh, Some(1)) => "1 row/refresh".to_owned(),
+        (MetricBasis::Refresh, Some(n)) => {
+            format!("{} rows/refresh", wb_lineage::overlay::compact(n as f64))
+        }
         _ => m.label(),
     }
 }
@@ -683,22 +691,27 @@ pub fn inspector(s: &AppState, sel: &Selection, vcx: &mut ViewCtx<'_>) -> Option
                     .wrap()
                     .w_full(),
             );
-        env = env.child(
-            rune_kit::Collapsible::new("Details", open)
-                .child(
-                    text(ex.clone())
-                        .key("inspector/lineage/edge/exception/details")
-                        .font(k.ty.mono)
-                        .color(k.c.text_muted)
-                        .wrap()
-                        .selectable(true),
-                )
-                .on_toggle(move |s: &mut AppState| {
-                    let t = s.lineage_metrics.tabs.entry(id).or_default();
-                    t.exception_open = !t.exception_open;
-                })
-                .build(k),
-        );
+        // The shared envelope's "Details ▾" (FU-19): a bare "Details" heading read as a title.
+        env = env.child(toggle(
+            k,
+            "Details",
+            open,
+            "inspector/lineage/edge/exception/details-toggle",
+            move |s: &mut AppState| {
+                let t = s.lineage_metrics.tabs.entry(id).or_default();
+                t.exception_open = !t.exception_open;
+            },
+        ));
+        if open {
+            env = env.child(
+                text(ex.clone())
+                    .key("inspector/lineage/edge/exception/details")
+                    .font(k.ty.mono)
+                    .color(k.c.text_muted)
+                    .wrap()
+                    .selectable(true),
+            );
+        }
         body = body.child(env);
     }
     if m.basis == MetricBasis::Unavailable {
@@ -714,27 +727,55 @@ pub fn inspector(s: &AppState, sel: &Selection, vcx: &mut ViewCtx<'_>) -> Option
     let cloud = matches!(tab.target, TargetId::CloudService { .. });
     if let Some(sql) = metrics::sql::of(m.basis, cloud, window.minutes()) {
         let open = s.lineage_metrics.tab(id).is_some_and(|t| t.query_open);
-        body = body.child(
-            el().key("inspector/lineage/edge/query").w_full().child(
-                rune_kit::Collapsible::new("Query", open)
-                    .child(crate::features::compare::inspector::sql_card(
-                        k,
-                        &sql,
-                        "inspector/lineage/edge/query/copy".to_owned(),
-                    ))
-                    .on_toggle(move |s: &mut AppState| {
-                        let t = s.lineage_metrics.tabs.entry(id).or_default();
-                        t.query_open = !t.query_open;
-                    })
-                    .build(k),
-            ),
-        );
+        // A collapsed SQL block behind "Query ▾" (FU-10 item 11, FU-19).
+        let mut q = col()
+            .key("inspector/lineage/edge/query")
+            .w_full()
+            .gap(4.0)
+            .child(toggle(
+                k,
+                "Query",
+                open,
+                "inspector/lineage/edge/query/toggle",
+                move |s: &mut AppState| {
+                    let t = s.lineage_metrics.tabs.entry(id).or_default();
+                    t.query_open = !t.query_open;
+                },
+            ));
+        if open {
+            q = q.child(crate::features::compare::inspector::sql_card(
+                k,
+                &sql,
+                "inspector/lineage/edge/query/copy".to_owned(),
+            ));
+        }
+        body = body.child(q);
     }
     Some(Inspector {
         title: format!("{from} → {to}"),
         body,
         commands: Vec::new(),
     })
+}
+
+/// "Details ▾" / "Details ▴": the shared envelope's disclosure button.
+fn toggle(
+    k: &rune_kit::Kit,
+    what: &str,
+    open: bool,
+    key: &str,
+    on: impl Fn(&mut AppState) + 'static,
+) -> El {
+    // In a row of its own, so it sits at the start like the envelope's other actions.
+    rune::row().w_full().child(
+        rune_kit::Button::new(format!("{what} {}", if open { "▴" } else { "▾" }))
+            .variant(rune_kit::ButtonVariant::GhostMuted)
+            .control_size(rune_kit::ControlSize::Small)
+            .on_press(on)
+            .build(k)
+            .key(key.to_owned())
+            .expanded(open),
+    )
 }
 
 /// An exception's one line: up to the first `: while` (ClickHouse appends where it happened), at

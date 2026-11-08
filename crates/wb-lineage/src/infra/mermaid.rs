@@ -16,7 +16,12 @@ pub fn to_mermaid(g: &InfraGraph) -> String {
         .collect();
     let quote = |s: &str| s.replace('"', "#quot;").replace(['\n', '|'], " ");
     let decl = |n: &InfraNode| {
-        let label = quote(&n.label);
+        // The CH and PG servers of a project can share a name: "default (PG)" (FU-19).
+        let label = if n.postgres {
+            quote(&format!("{} (PG)", n.label))
+        } else {
+            quote(&n.label)
+        };
         let id = &ids[&n.id];
         match n.kind {
             InfraNodeKind::Source { .. } => format!("{id}[(\"{label}\")]"),

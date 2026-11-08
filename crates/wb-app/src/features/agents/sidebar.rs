@@ -7,7 +7,8 @@
 //!
 //! One vocabulary for the sidebar and the dock's tabs ([`dot`], [`badge`]; FU-10): ● running;
 //! ● with a neutral "needs input" badge (waiting is a resting state of a live session, so not the
-//! amber of a transition); ○ "exited"; ✕ "exited n".
+//! amber of a transition); ○ "exited"; ○ "ended" (restored dormant after a restart, FU-19);
+//! ✕ "exited n".
 
 use std::time::Duration;
 
@@ -54,8 +55,11 @@ pub fn agent_sessions(s: &AppState) -> impl Iterator<Item = &TerminalSession> {
 
 /// What a session's row reads: its status (exited from WB-042's state when nothing observed it).
 pub fn status_of(s: &AppState, t: &TerminalSession) -> AgentStatus {
-    if let terminal::SessionState::Exited { code, .. } = t.state {
-        return AgentStatus::Exited { code };
+    match t.state {
+        terminal::SessionState::Exited { code, .. } => return AgentStatus::Exited { code },
+        // Restored dormant: it isn't running until the person starts it again (FU-19).
+        terminal::SessionState::Dormant => return AgentStatus::Ended,
+        _ => {}
     }
     s.agents
         .observers
@@ -66,7 +70,7 @@ pub fn status_of(s: &AppState, t: &TerminalSession) -> AgentStatus {
 fn hue(st: &AgentStatus) -> StatusHue {
     match st {
         AgentStatus::Running | AgentStatus::Waiting { .. } => StatusHue::Running,
-        AgentStatus::Exited { code: Some(0) } => StatusHue::Stopped,
+        AgentStatus::Exited { code: Some(0) } | AgentStatus::Ended => StatusHue::Stopped,
         AgentStatus::Exited { .. } => StatusHue::Failed,
     }
 }
@@ -85,9 +89,9 @@ pub fn badge(th: &theme::Theme, st: &AgentStatus) -> Option<El> {
     let (fg, bg) = match st {
         AgentStatus::Running => return None,
         AgentStatus::Waiting { .. } => (k.c.text_strong, k.c.layer_03),
-        AgentStatus::Exited { code: Some(0) } | AgentStatus::Exited { code: None } => {
-            (k.c.text_muted, k.c.layer_02)
-        }
+        AgentStatus::Exited { code: Some(0) }
+        | AgentStatus::Exited { code: None }
+        | AgentStatus::Ended => (k.c.text_muted, k.c.layer_02),
         AgentStatus::Exited { .. } => (k.c.danger.fg, k.c.danger.bg),
     };
     let label = st.label();

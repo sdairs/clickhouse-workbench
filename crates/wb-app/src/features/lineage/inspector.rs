@@ -76,7 +76,7 @@ fn state_text(n: &Node) -> (String, Option<String>) {
     match &n.state {
         NodeState::Ok => ("ok".into(), None),
         NodeState::Loading => ("loading".into(), None),
-        NodeState::Paused => ("paused".into(), None),
+        NodeState::Paused => (cards::paused_word(n), None),
         NodeState::Unknown => ("unknown".into(), None),
         NodeState::Failed { message } => (
             cards::badge(n).map_or("failed", |b| b.0).into(),

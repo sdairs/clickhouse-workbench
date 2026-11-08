@@ -138,6 +138,9 @@ pub struct InfraInputs {
     pub stale: BTreeSet<String>,
     pub clusters: BTreeMap<String, Vec<ClusterRow>>,
     pub clickpipes: BTreeMap<String, Vec<ClickPipeRow>>,
+    /// Targets whose last `clickpipe list` failed: their pipe edges (from older rows) are drawn
+    /// stale and labelled so (FU-19).
+    pub stale_pipes: BTreeSet<String>,
     pub consumers: Vec<ConsumerLink>,
     pub pairs: Vec<PairLink>,
 }
@@ -174,6 +177,8 @@ pub struct InfraNode {
     pub kind: InfraNodeKind,
     pub label: String,
     pub detail: String,
+    /// A Postgres target (Mermaid suffixes its label "(PG)": FU-19).
+    pub postgres: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -345,6 +350,7 @@ pub fn extract(i: &InfraInputs) -> InfraGraph {
                 kind: InfraNodeKind::Target(t.lane),
                 label: t.label.clone(),
                 detail: t.env.clone().unwrap_or_default(),
+                postgres: t.postgres,
             },
         );
     }
@@ -354,7 +360,7 @@ pub fn extract(i: &InfraInputs) -> InfraGraph {
             b.engines(t, g, stale);
             b.distributed(t, g, stale);
         }
-        b.pipes(t, stale);
+        b.pipes(t, stale || i.stale_pipes.contains(&t.key));
     }
     b.consumers();
     b.pairs();
@@ -477,6 +483,7 @@ impl Builder<'_> {
                     },
                     label: label.clone(),
                     detail: detail.clone(),
+                    postgres: false,
                 });
                 Some(id)
             }
@@ -492,6 +499,7 @@ impl Builder<'_> {
             kind: InfraNodeKind::UnknownHost,
             label: host_port(host, port),
             detail: "unregistered".into(),
+            postgres: false,
         });
         id
     }
@@ -641,6 +649,8 @@ impl Builder<'_> {
         for pipe in g.nodes.iter().filter(|n| n.kind == NodeKind::ClickPipe) {
             let pipe_id = pipe.id.as_str().trim_start_matches("p:").to_string();
             let state = pipe.detail.get("pipe_state").cloned().unwrap_or_default();
+            let word = crate::pipe_state_word(&state);
+            let pipes_stale = self.i.stale_pipes.contains(&t.key);
             for e in g.edges.iter().filter(|e| e.to == pipe.id) {
                 let Some(from) = g.node(&e.from) else {
                     continue;
@@ -652,11 +662,14 @@ impl Builder<'_> {
                 let Some(far_id) = self.far_node(&far) else {
                     continue;
                 };
-                let label = if state.is_empty() {
+                let mut label = if word.is_empty() {
                     pipe.label.clone()
                 } else {
-                    format!("{} · {state}", pipe.label)
+                    format!("{} · {word}", pipe.label)
                 };
+                if pipes_stale {
+                    label.push_str(" · stale");
+                }
                 self.edge(
                     far_id,
                     me.clone(),
@@ -686,6 +699,7 @@ impl Builder<'_> {
                 kind: InfraNodeKind::Clients,
                 label: c.name.clone(),
                 detail: c.client.clone(),
+                postgres: false,
             });
             self.edge(
                 target_node(&c.target),

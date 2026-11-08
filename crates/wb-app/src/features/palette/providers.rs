@@ -52,12 +52,13 @@ fn actions(s: &AppState, q: &str) -> Vec<PaletteItem> {
                 .max()
                 .map(|v| v - KEYWORD_PENALTY);
             let best = title.max(kw)?;
+            let (name, key) = key_hint(a.title);
             Some(PaletteItem {
                 id: a.id.to_owned(),
-                title: a.title.to_owned(),
+                title: name.to_owned(),
                 subtitle: Some(a.section.to_owned()),
                 command: a.command_preview.and_then(|f| f(s)),
-                shortcut: a.shortcut,
+                shortcut: a.shortcut.or(key),
                 disabled: (a.enabled)(s).err(),
                 score: best,
                 provider: ACTIONS.id,
@@ -65,6 +66,23 @@ fn actions(s: &AppState, q: &str) -> Vec<PaletteItem> {
             })
         })
         .collect()
+}
+
+/// A title's trailing in-tab key, "Toggle lineage metrics (M)" → ("Toggle lineage metrics",
+/// "m"), so the key shows in the shortcut column, not the label (FU-19). The key is a hint only:
+/// it isn't an app-wide shortcut (the tab handles it).
+pub fn key_hint(title: &'static str) -> (&'static str, Option<&'static str>) {
+    let Some(rest) = title.strip_suffix(')') else {
+        return (title, None);
+    };
+    match rest.rsplit_once(" (") {
+        Some((name, key))
+            if key.chars().count() == 1 && key.chars().all(|c| c.is_ascii_alphanumeric()) =>
+        {
+            (name, Some(key))
+        }
+        _ => (title, None),
+    }
 }
 
 fn run_action(s: &mut AppState, id: &str, tx: &mut Tx) {
@@ -203,4 +221,26 @@ fn select_target(s: &mut AppState, id: &str, _: &mut Tx) {
         feature: "palette",
         id: id.to_owned(),
     };
+}
+
+#[cfg(test)]
+mod key_hint_tests {
+    use super::key_hint;
+
+    /// FU-19 item 21: an in-tab key leaves the label for the shortcut column, and it draws.
+    #[test]
+    fn a_trailing_key_moves_to_the_shortcut_column() {
+        assert_eq!(
+            key_hint("Toggle lineage metrics (M)"),
+            ("Toggle lineage metrics", Some("M"))
+        );
+        assert_eq!(
+            key_hint("Stop all Postgres in project…"),
+            ("Stop all Postgres in project…", None)
+        );
+        assert_eq!(
+            key_hint("Use an API key (write access)"),
+            ("Use an API key (write access)", None)
+        );
+    }
 }

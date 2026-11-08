@@ -79,11 +79,90 @@ fn drift(s: &mut AppState, prod: bool) -> Option<Preview> {
     preview_for(s, compared_at())
 }
 
-/// Opens `p` as if saved into the scene project.
+/// Opens `p` as if saved into the scene project, its Schema pane primed from the LEFT side.
 fn opened(s: &mut AppState, p: &Preview) {
     let path = PathBuf::from(cs::PROJECT).join(&p.file_name);
     open_saved(s, p, &path, compared_at());
-    crate::features::schema::scenes::prime_catalog(s);
+    prime_schema(s);
+}
+
+/// The LEFT side's database and objects as the Schema pane would load them (FU-19): the tab's
+/// bound database, opened, instead of the generic catalog fixture. Scenes can't await a load.
+pub fn prime_schema(s: &mut AppState) {
+    use crate::features::schema::load::land;
+    use crate::features::schema::state::{Job, Payload};
+    use wb_query::catalog::{DatabaseInfo, DbObjects, TableInfo, engine::classify_engine};
+    let Some(c) = s.compare.comparison() else {
+        return;
+    };
+    let inv = c.left.clone();
+    let db = inv.database.clone();
+    let tables: Vec<TableInfo> = inv
+        .objects
+        .values()
+        .map(|o| {
+            let (kind, badge) = classify_engine(&o.engine, Some(&o.raw));
+            TableInfo {
+                database: db.clone(),
+                name: o.name.clone(),
+                engine: o.engine.clone(),
+                engine_full: o.engine.clone(),
+                kind,
+                badge,
+                uuid: String::new(),
+                total_rows: o.total_rows,
+                total_bytes: None,
+                comment: String::new(),
+                partition_key: String::new(),
+                sorting_key: String::new(),
+                primary_key: String::new(),
+                sampling_key: String::new(),
+                refreshable: o.raw.contains(" REFRESH "),
+                mv_target: None,
+                modified: String::new(),
+            }
+        })
+        .collect();
+    let info = DatabaseInfo {
+        name: db.clone(),
+        engine: inv.db_engine.clone(),
+        comment: String::new(),
+        tables: tables.len() as u64,
+        bytes: 0,
+        rows: tables.iter().filter_map(|t| t.total_rows).sum(),
+    };
+    let target = inv.target.clone();
+    s.schema.current = Some(target.clone());
+    land(
+        s,
+        &target,
+        Job::Databases,
+        Ok(Payload::Databases(vec![info])),
+    );
+    land(
+        s,
+        &target,
+        Job::Objects(db.clone()),
+        Ok(Payload::Objects(DbObjects::new(
+            tables,
+            Default::default(),
+            Vec::new(),
+        ))),
+    );
+    let show_system = s.schema.show_system;
+    let t = s.schema.target_mut(&target);
+    let mut input = t.build_input(show_system);
+    use crate::features::schema::tree::{Group, NodeId};
+    input.open = std::iter::once(NodeId::Database(db.clone()).id())
+        .chain(
+            Group::ALL
+                .iter()
+                .map(|g| NodeId::Group(db.clone(), *g).id()),
+        )
+        .collect();
+    t.tree = crate::features::schema::tree::build(&input);
+    t.dirty = false;
+    t.next_fingerprint = f64::MAX;
 }
 
 pub fn preview(s: &mut AppState) {

@@ -56,10 +56,30 @@ fn session(s: &mut AppState, id: &str, label: &str, connected: bool, calls: u64)
     sid
 }
 
+/// The agent sessions the bridge lists, in the dock and the AGENTS sidebar too (FU-19): each
+/// `(profile id, profile name)` running in the project.
+fn agents(s: &mut AppState, list: &[(&str, &str)]) {
+    use crate::features::terminal::profiles::{ProfileId, ProfileKind, TerminalProfile};
+    use crate::features::terminal::{SessionState, TerminalSession};
+    for (id, name) in list {
+        s.terminal.profiles.register(TerminalProfile {
+            id: ProfileId::new(*id),
+            name: (*name).to_owned(),
+            program: (*id).to_owned(),
+            kind: ProfileKind::Agent,
+            ..TerminalProfile::login()
+        });
+        let mut t = TerminalSession::new(ProfileId::new(*id), PathBuf::from(PROJECT));
+        t.state = SessionState::Running;
+        s.terminal.sessions.push(t);
+    }
+}
+
 pub fn listening(s: &mut AppState) {
     base(s, Status::Listening(PathBuf::from(SOCKET)));
+    agents(s, &[("claude-code", "Claude Code"), ("codex", "Codex")]);
     session(s, "3f6c1e2a-claude", "Claude Code · acme", true, 14);
-    let codex = session(s, "8b0d4c7e-codex", "codex · acme", false, 3);
+    let codex = session(s, "8b0d4c7e-codex", "Codex · acme", false, 3);
     s.bridge.sessions.set_prod_rows(&codex, true);
     // The switch shows on; nothing is written by a scene (no poll runs before the snap's).
     let p = PathBuf::from(PROJECT);

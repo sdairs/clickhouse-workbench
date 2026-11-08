@@ -126,16 +126,41 @@ fn the_traffic_scene_fits_the_whole_graph_and_labels_its_edges() {
         rt.find("lineage/metrics/legend").is_some(),
         "the legend shows"
     );
-    // Fitted whole (FU-10): every node in view, below zoom 1, labels still shown and grown.
-    let z = tab(&rt).cam.zoom;
-    assert!((metrics_view::LABEL_ZOOM..1.0).contains(&z), "{z}");
+    // Fitted readable (FU-19): never below the chips' zoom, labels shown.
+    assert_readable_fit(&rt);
     assert_eq!(tab(&rt).cam.labels.get(), 1.0);
-    assert!(metrics_view::label_scale(z) > 1.0);
-    let sh = tab(&rt).shown.clone().expect("shown");
-    let vp = [720.0, 600.0];
-    let pan = tab(&rt).cam.pan;
-    assert!(pan[0] >= 0.0 && pan[1] >= 0.0, "{pan:?}");
-    assert!(sh.size[0] * z + pan[0] <= vp[0] + 0.5 && sh.size[1] * z + pan[1] <= vp[1] + 0.5);
+}
+
+/// FU-19 item 11, at 1280×800: the first show is at zoom ≥ [`metrics_view::LABEL_ZOOM`], and on
+/// each axis the graph's bounding box is centred in the canvas (below the toolbar and metrics
+/// strip) when it fits, else panned inside it from an edge, never shrunk further.
+pub fn assert_readable_fit(rt: &Runtime<AppState>) {
+    let t = tab(rt);
+    let z = t.cam.zoom;
+    assert!(z >= metrics_view::LABEL_ZOOM - 1e-4, "zoom {z}");
+    let (canvas, _) = rt.presented("lineage/canvas").expect("the canvas");
+    let vp = t.viewport.expect("laid out");
+    assert!((vp[0] - canvas[2]).abs() < 1.0 && (vp[1] - canvas[3]).abs() < 1.0);
+    // The toolbar (and the metrics strip) sit above the canvas, not over it.
+    let (bar, _) = rt.presented("lineage/toolbar").expect("the toolbar");
+    assert!(bar[1] + bar[3] <= canvas[1] + 0.5, "{bar:?} {canvas:?}");
+    let sh = t.shown.clone().expect("shown");
+    #[allow(clippy::needless_range_loop)]
+    for axis in 0..2 {
+        let (world, view, pan) = (sh.size[axis] * z, vp[axis], t.cam.pan[axis]);
+        if world <= view + 0.5 {
+            let centred = (view - world) / 2.0;
+            assert!(
+                (pan - centred).abs() < 1.0,
+                "axis {axis}: {pan} vs {centred}"
+            );
+        } else {
+            assert!(
+                pan <= 0.5 && pan >= view - world - 0.5,
+                "axis {axis}: {pan}"
+            );
+        }
+    }
 }
 
 fn tab(rt: &Runtime<AppState>) -> &super::super::LineageTab {
@@ -429,19 +454,24 @@ fn a_denied_log_turns_its_basis_off_for_the_session_without_a_toast() {
     );
 }
 
-/// FU-10 item 10: the Kafka chain fits whole on its first layout (no node or edge past the
-/// canvas edge), with its chips still shown.
+/// FU-10 item 10, FU-19 item 11: the Kafka chain opens readable (panned, not shrunk), with its
+/// chips shown.
 #[test]
 fn the_kafka_scene_fits_the_whole_graph_with_its_chips() {
     let rt = runtime(metrics_scenes::kafka);
-    let t = tab(&rt);
-    let z = t.cam.zoom;
-    assert!(z >= metrics_view::LABEL_ZOOM, "{z}");
-    assert_eq!(t.cam.labels.get(), 1.0);
-    let sh = t.shown.clone().expect("shown");
-    let (vp, pan) = ([720.0, 600.0], t.cam.pan);
-    assert!(pan[0] >= 0.0 && pan[1] >= 0.0, "{pan:?}");
-    assert!(sh.size[0] * z + pan[0] <= vp[0] + 0.5 && sh.size[1] * z + pan[1] <= vp[1] + 0.5);
+    assert_readable_fit(&rt);
+    assert_eq!(tab(&rt).cam.labels.get(), 1.0);
+}
+
+#[test]
+fn the_seed_and_metrics_scenes_fit_readable() {
+    for scene in [
+        crate::features::lineage::scenes::seed as fn(&mut AppState),
+        metrics_scenes::traffic,
+        metrics_scenes::kafka,
+    ] {
+        assert_readable_fit(&runtime(scene));
+    }
 }
 
 /// FU-10 items 10/12: an edge chip stays in the gap between its cards (it grows only as far as
@@ -478,9 +508,13 @@ fn edge_chips_stay_between_their_cards() {
         checked += 1;
     }
     assert!(checked >= 10, "{checked}");
-    // The failed refresh's chip is the widest: it stacks rather than spill onto the cards.
-    let (_, stacked) = metrics_view::chip_fit("0 refreshes", Some("1 err"), 0.45, 90.0);
-    assert!(stacked);
+    // The failed refresh's chip is the widest: it stays on one line and shrinks into its gap.
+    let (f, stacked) = metrics_view::chip_fit("0 refreshes", Some("1 err"), 0.5, 90.0);
+    assert!(!stacked);
+    assert!(
+        metrics_view::chip_width("0 refreshes", Some("1 err"), false) * f <= 90.0 + 0.5,
+        "{f}"
+    );
     let (f, stacked) = metrics_view::chip_fit("333/s", None, 0.45, 90.0);
     assert!(!stacked && f > 1.0, "{f}");
 }

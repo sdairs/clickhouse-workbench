@@ -13,6 +13,8 @@
 //! `compare/generate`.
 
 pub mod ddl;
+#[cfg(test)]
+mod fu19_tests;
 pub mod generate;
 pub mod preview;
 mod safe_types;
@@ -47,9 +49,10 @@ pub static GENERATE: Action = Action {
     title: "Generate migration script",
     section: "Compare",
     keywords: &["migration", "ddl", "alter", "script", "drift", "sql"],
+    // With nothing to migrate it opens "Left already matches right" (FU-19), like the button.
     enabled: |s| match s.compare.comparison() {
-        Some(c) if c.has_drift() => Ok(()),
-        _ => Err("Compare two targets that differ first"),
+        Some(_) => Ok(()),
+        None => Err("Compare two targets first"),
     },
     run: |s, _| open_preview(s),
     ..Action::BASE

@@ -2,7 +2,8 @@
 //! [`Toasts::push`]. They stack bottom-right in a `rune_kit::ToastRegion` on the overlay layer.
 //! Success and info dismiss themselves 6 s after they first show (a `wake_after` deadline);
 //! failure and unknown stay until closed. At most three show; older ones fold into "+N more",
-//! which opens Jobs. The stack sits on one opaque tray, so nothing under it shows between toasts.
+//! which opens Jobs. The stack sits at the main column's bottom right, above the dock and an empty
+//! query tab's status bar and results hint, never over the inspector or a dock row (FU-19).
 //!
 //! Each toast is drawn here rather than with `rune_kit::Toast`, whose close button is keyed
 //! `close` under its own row, so it could not carry the `toast/<key>/close` key.
@@ -25,6 +26,8 @@ static INFO: rune::Icon = rune::Icon {
 
 /// Seconds a success (or info) toast stays.
 pub const AUTO_DISMISS: f64 = 6.0;
+/// A toast's width: narrow enough to sit in the main column's corner beside a card's actions.
+pub const TOAST_W: f32 = 280.0;
 /// Toasts shown at once; the rest fold into "+N more".
 pub const VISIBLE: usize = 3;
 
@@ -241,7 +244,7 @@ pub fn overlay(s: &AppState, _cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) {
         // A card of the stack's own width and surface, not a chip floating over the pane.
         let mut card = row()
             .key("toast/more-card")
-            .w(320.0)
+            .w(TOAST_W)
             .px(12.0)
             .py(8.0)
             .gap(8.0)
@@ -263,10 +266,54 @@ pub fn overlay(s: &AppState, _cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) {
         }
         region = region.toast(card);
     }
-    // One opaque tray behind the stack: the 12 pt gaps between toasts show the frame's own
-    // surface, never the pane text under the stack (the inspector's empty state sits there).
+    // Inside the main column, above the dock (its tab row when closed): never over the
+    // inspector or a dock row (FU-19). No tray behind the stack: each toast is opaque.
+    let [right, bottom] = inset(s);
     vcx.layer
-        .push(region.build(k).padding(8.0).radius(12.0).fill(k.c.bg_deep));
+        .push(region.build(k).pin(None, None, Some(right), Some(bottom)));
+}
+
+/// The closed dock's tab row (`shell::dock::ROW_H`, private to the shell).
+const DOCK_ROW: f32 = 32.0;
+
+/// Gap between the stack and the main column's edges.
+pub const INSET: f32 = 16.0;
+
+/// The stack's `[right, bottom]` distance from the window's edges: past the open inspector, and
+/// above the open dock (else its tab row) and an empty query tab's foot ([`query_foot`]).
+pub fn inset(s: &AppState) -> [f32; 2] {
+    let sh = &s.shell;
+    let right = if sh.inspector.is_open() {
+        sh.inspector.width()
+    } else {
+        0.0
+    } + INSET;
+    let dock = if sh.dock.open {
+        sh.dock.height
+    } else {
+        DOCK_ROW
+    };
+    [right, dock + query_foot(s) + INSET]
+}
+
+/// The active query tab's status bar (`query::editor::status_bar`, 24 high).
+const STATUS_BAR: f32 = 24.0;
+/// The empty results area under it (`results::view`'s hint, at its 64 minimum, plus a line
+/// should the hint wrap to three).
+const RESULTS_HINT: f32 = 80.0;
+
+/// What the stack lifts over in an active query tab with no result yet: its status bar and the
+/// "Results appear here" hint, so the toast for the tab just opened covers neither (FU-19). A tab
+/// with results keeps the stack over the grid, whose area is far taller than a toast, so the
+/// status line above it stays clear too.
+fn query_foot(s: &AppState) -> f32 {
+    let Some(id) = crate::features::query::active(s) else {
+        return 0.0;
+    };
+    match s.query.tabs.get(&id) {
+        Some(t) if t.results.active_entry().is_none() => STATUS_BAR + RESULTS_HINT,
+        _ => 0.0,
+    }
 }
 
 fn toast(th: &Theme, t: &ToastSpec) -> El {
@@ -286,7 +333,7 @@ fn toast(th: &Theme, t: &ToastSpec) -> El {
     if let Some(b) = &t.body {
         content = content.child(
             text(b.clone())
-                .font(k.ty.ui)
+                .font(k.ty.small)
                 .color(c.text_muted)
                 .wrap()
                 .w_full(),
@@ -334,7 +381,7 @@ fn toast(th: &Theme, t: &ToastSpec) -> El {
         .role("status")
         .label(t.title.clone())
         .description(t.body.clone().unwrap_or_default())
-        .w(320.0)
+        .w(TOAST_W)
         .padding(12.0)
         .gap(12.0)
         .radius(8.0)

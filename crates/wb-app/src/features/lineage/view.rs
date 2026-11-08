@@ -6,26 +6,24 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use rune::{Cx, El, Icon, Key, Tx, col, el, row, text};
-use rune_kit::{
-    Button, ButtonVariant, Card, Collapsible, ControlSize, IconButton, IconButtonVariant, Spinner,
-    TextInput,
-};
+use rune_kit::{Button, ButtonVariant, Card, Collapsible, ControlSize, Spinner, TextInput};
 use wb_lineage::{Diagnostic, Graph, LayoutOptions, NodeId, NodeKind, NodeState, layout};
 
 use super::canvas::{self, HEADER, PAD};
-use super::{Cached, Data, LineageTab, Search, Shown, cards, metrics_view as mv, relight};
+use super::toolbar::toolbar;
+use super::{Data, LineageTab, Search, Shown, cards, metrics_view as mv, relight};
 use crate::feature::ViewCtx;
 use crate::shell::{self as shell_mod, TabId};
 use crate::state::AppState;
 use crate::theme::{StatusHue, Theme};
 
-static REFRESH_ICON: Icon = Icon {
+pub(super) static REFRESH_ICON: Icon = Icon {
     name: "wb-lineage-refresh",
     view: 16.0,
     body: r#"<path d="M13 8a5 5 0 1 1-1.5-3.6" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/><path d="M13 2.5v3h-3" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
 
-static FIT_ICON: Icon = Icon {
+pub(super) static FIT_ICON: Icon = Icon {
     name: "wb-lineage-fit",
     view: 16.0,
     body: r#"<path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#,
@@ -397,182 +395,6 @@ pub fn diagnostics(g: &Graph) -> (String, Vec<DiagItem>) {
     (parts.join(" · "), items)
 }
 
-fn chip(th: &Theme, key: String, label: String, on: bool) -> El {
-    let k = th.kit;
-    let mut c = row()
-        .key(key)
-        .role("radio")
-        .label(label.clone())
-        .h(24.0)
-        .px(9.0)
-        .radius(k.radius.sm)
-        .center()
-        .child(
-            text(label)
-                .font(k.ty.small_medium)
-                .color(if on { k.c.text_strong } else { k.c.text_muted })
-                .a11y_hidden(),
-        );
-    if on {
-        c = c.fill(k.c.layer_03).border(1.0, k.c.border_strong);
-    } else {
-        c = c.border(1.0, k.c.border_muted);
-    }
-    c
-}
-
-fn toolbar(s: &AppState, id: TabId, tab: &LineageTab, cache: Option<&Cached>, th: &Theme) -> El {
-    let k = th.kit;
-    let mut bar = row()
-        .key("lineage/toolbar")
-        .w_full()
-        .h(40.0)
-        .px(12.0)
-        .gap(8.0)
-        .center_y()
-        .child(
-            text(format!("Lineage · {}", super::target_name(s, &tab.target)))
-                .font(k.ty.ui_medium)
-                .color(k.c.text_strong)
-                .pr(8.0),
-        );
-    let data = cache.and_then(|c| c.data.as_ref());
-    if let Some(d) = data {
-        let mut dbs: std::collections::BTreeMap<&str, usize> = Default::default();
-        for n in &d.graph.nodes {
-            if let Some(db) = n.database.as_deref() {
-                *dbs.entry(db).or_default() += 1;
-            }
-        }
-        let mut chips = row()
-            .key("lineage/databases")
-            .role("radiogroup")
-            .label("Database")
-            .gap(4.0)
-            .center_y()
-            .child(
-                chip(
-                    th,
-                    "lineage/db/all".into(),
-                    format!("All {}", d.graph.nodes.len()),
-                    tab.database.is_none(),
-                )
-                .on_press(move |s: &mut AppState| super::filter(s, id, None)),
-            );
-        for (db, n) in dbs {
-            let name = db.to_owned();
-            chips = chips.child(
-                chip(
-                    th,
-                    format!("lineage/db/{}", cards::key_part(db)),
-                    format!("{db} {n}"),
-                    tab.database.as_deref() == Some(db),
-                )
-                .on_press(move |s: &mut AppState| super::filter(s, id, Some(name.clone()))),
-            );
-        }
-        // Many databases: the chips scroll sideways in a viewport that gives way, so every
-        // database stays reachable and ⟳ and fit stay on screen.
-        bar = bar.child(
-            el().key("lineage/databases/scroll")
-                .scroll_x()
-                .scroll_edge_fade(48.0)
-                .shrink()
-                .min_w(0.0)
-                .child(chips),
-        );
-    }
-    bar = bar.child(el().grow(1.0));
-    if let Some(d) = data {
-        for (i, w) in d.warnings.iter().enumerate() {
-            bar = bar.child(
-                row()
-                    .key(format!("lineage/warning/{i}"))
-                    .role("status")
-                    .label(w.chip())
-                    .h(24.0)
-                    .px(8.0)
-                    .radius(k.radius.sm)
-                    .center()
-                    .fill(k.c.warning.bg)
-                    .border(1.0, k.c.warning.border)
-                    .child(
-                        text(w.chip())
-                            .font(k.ty.small_medium)
-                            .color(k.c.warning.fg)
-                            .a11y_hidden(),
-                    ),
-            );
-        }
-        let (summary, _) = diagnostics(&d.graph);
-        if !summary.is_empty() {
-            let open = tab.diagnostics_open;
-            bar = bar.child(
-                row()
-                    .key("lineage/diagnostics")
-                    .role("button")
-                    .label(format!("Diagnostics: {summary}"))
-                    .h(24.0)
-                    .px(8.0)
-                    .gap(6.0)
-                    .radius(k.radius.sm)
-                    .center()
-                    .fill(if open { k.c.layer_03 } else { k.c.layer_01 })
-                    .border(1.0, k.c.border_muted)
-                    // Muted, not amber: amber is for transitions only (FU-10).
-                    .child(text("⚠").font(k.ty.small).color(k.c.text_muted))
-                    .child(text(summary).font(k.ty.small).color(k.c.text_base))
-                    .on_press(move |s: &mut AppState| {
-                        if let Some(t) = s.lineage.tabs.get_mut(&id) {
-                            t.diagnostics_open = !t.diagnostics_open;
-                        }
-                    }),
-            );
-        }
-    }
-    let loading = cache.is_some_and(|c| c.loading);
-    let refresh = if loading {
-        el().key("lineage/refresh")
-            .role("progressbar")
-            .label("Refreshing")
-            .size(28.0, 28.0)
-            .center()
-            .child(
-                Spinner::new()
-                    .size(14.0)
-                    .color(th.t.status(StatusHue::Transition))
-                    .build(k)
-                    .a11y_hidden(),
-            )
-    } else {
-        IconButton::new(&REFRESH_ICON)
-            .variant(IconButtonVariant::GhostMuted)
-            .control_size(ControlSize::Small)
-            .label("Refresh lineage")
-            .help("Refresh lineage")
-            .shortcut("⌘R")
-            .on_press(move |s: &mut AppState| super::refresh(s, id))
-            .build(k)
-            .key("lineage/refresh")
-    };
-    bar.child(refresh).child(
-        IconButton::new(&FIT_ICON)
-            .variant(IconButtonVariant::GhostMuted)
-            .control_size(ControlSize::Small)
-            .label("Fit to view")
-            .help("Fit to view")
-            .shortcut("⌘0")
-            .disabled(tab.shown.is_none())
-            .on_press(move |s: &mut AppState| {
-                if let Some(t) = s.lineage.tabs.get_mut(&id) {
-                    canvas::fit(t);
-                }
-            })
-            .build(k)
-            .key("lineage/fit"),
-    )
-}
-
 fn search_box(id: TabId, tab: &LineageTab, th: &Theme) -> Option<El> {
     let k = th.kit;
     let search = tab.search.as_ref()?;
@@ -790,7 +612,10 @@ pub fn view(s: &AppState, id: TabId, _cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'
         .w_full()
         .h_full()
         .min_h(0.0)
-        .child(mv::toolbar(s, id, toolbar(s, id, tab, cache, th), vcx))
+        .child({
+            let bar = toolbar(s, id, tab, cache, th, vcx.layer);
+            mv::toolbar(s, id, bar, vcx)
+        })
         .child(el().w_full().h(1.0).fill(k.c.border_muted).a11y_hidden())
         .children(mv::legend(s, id, th))
         .child(body)

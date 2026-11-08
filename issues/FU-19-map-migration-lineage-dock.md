@@ -74,7 +74,8 @@ This issue owns `features/jobs`, so every toast-overlap scene from the other gro
    Test: the pane lists the bound database.
 7. **Generated header comments stay comments (medium).** In `migration-query-tab(-prod)`, soft-wrapped header lines
    ("4 expected differences ignored", "then run it yourself…") start at column 0 without `--`. Wrap the generated
-   header at about 100 columns so no line soft-wraps. `features/migration/generate.rs`. Unit test: every header line
+   header at about 60 columns (the editor shows about 62 with the Schema pane open at 1280×800) so no line
+   soft-wraps. `features/migration/generate.rs`. Unit test: every header line
    starts with `--` and is ≤ 100 columns.
 8. **Dormant agent isn't running (medium).** `dock-dormant-agent`: the sidebar "Claude Code · acme" row has a green ●
    while the dock says "Session ended when the app quit", and the dock tab has no glyph. Use the grey ○ "ended" in the
@@ -115,7 +116,8 @@ This issue owns `features/jobs`, so every toast-overlap scene from the other gro
 14. **Lineage metrics labels and overflow (medium).**
     - `lineage-metrics-errors`: the edge inspector's "Details" and "Query" are bare headings with nothing under them.
       Use the shared envelope's "Details ▾", and show Query as a collapsed SQL block (FU-10 item 11).
-    - `lineage-metrics`: "2/refresh" becomes "2 refreshes" (FU-10 item 12). The rmv_s3 chip stays on one line,
+    - `lineage-metrics`: "2/refresh" becomes "2 rows/refresh" (it counts rows written per refresh, not refreshes;
+      FU-10 item 12). The rmv_s3 chip stays on one line,
       inside the card gap.
     - `lineage-large`: the database chips stop at db04 with no "+15 more". Add a "More ▾" overflow, and clip the
       canvas below the header strip so nodes aren't drawn under it.

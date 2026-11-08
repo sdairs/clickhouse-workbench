@@ -144,32 +144,15 @@ pub fn header(s: &AppState, vcx: &mut ViewCtx<'_>) -> El {
                 ),
         );
     }
-    if s.map.facts.entries.values().any(|e| e.pipes_need_sign_in) {
-        bar = bar.child(
-            row()
-                .key("map/warning/pipes-auth")
-                .role("button")
-                .label("Sign in to see ClickPipes")
-                .h(24.0)
-                .px(8.0)
-                .radius(k.radius.sm)
-                .center()
-                .fill(k.c.layer_02)
-                .border(1.0, k.c.border_strong)
-                .child(
-                    text("Sign in to see ClickPipes")
-                        .font(k.ty.small_medium)
-                        .color(k.c.text_base)
-                        .a11y_hidden(),
-                )
-                .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
-                    if let Some(a) = crate::action::find("cloud.sign-in")
-                        && (a.enabled)(s).is_ok()
-                    {
-                        (a.run)(s, tx);
-                    }
-                }),
-        );
+    // A ClickPipes exit 4, worded for its cause; none when the credentials can write (FU-19).
+    if s.map.facts.entries.values().any(|e| e.pipes_need_sign_in)
+        && let Some(why) = crate::features::lineage::pipes_auth::current(s)
+    {
+        bar = bar.child(crate::features::lineage::pipes_auth::chip(
+            why,
+            "map/warning/pipes-auth".into(),
+            k,
+        ));
     }
     bar.child(
         Button::new("Refresh")

@@ -252,6 +252,18 @@ impl Comparison {
         self.objects.iter().any(|o| o.category.is_drift())
     }
 
+    /// Objects that differ only in expected ways: the "≈ expected" chip's count, and the one
+    /// number the migration header and its preview say (FU-19).
+    pub fn expected_objects(&self) -> usize {
+        self.count(Category::ExpectedOnly)
+    }
+
+    /// The expected differences in words, the database engine labelled apart so the count stays
+    /// the chip's: "3 expected differences + database engine" (FU-19).
+    pub fn expected_label(&self) -> String {
+        expected_label(self.expected_objects(), self.database_engines_differ())
+    }
+
     /// The databases' engines differ (shown once, in the header).
     pub fn database_engines_differ(&self) -> bool {
         !self.left.db_engine.is_empty()
@@ -274,6 +286,19 @@ impl Comparison {
     pub fn get(&self, name: &str) -> Option<&ObjectComparison> {
         self.objects.iter().find(|o| o.name == name)
     }
+}
+
+/// "3 expected differences", "+ database engine" when the databases' engines differ too: the one
+/// wording Compare, the migration header and its preview share (FU-19).
+pub fn expected_label(objects: usize, db_engine: bool) -> String {
+    let mut out = format!(
+        "{objects} expected difference{}",
+        if objects == 1 { "" } else { "s" }
+    );
+    if db_engine {
+        out.push_str(" + database engine");
+    }
+    out
 }
 
 /// Expected items both sides hid identically are no difference: drop them from both.

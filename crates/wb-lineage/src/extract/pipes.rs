@@ -179,6 +179,19 @@ fn str_arg(text: &str) -> sql::Arg {
     sql::Arg::Str(text.to_string())
 }
 
+/// A ClickPipe's state in the one lowercase vocabulary the map and lineage both show (FU-19):
+/// `running`, `paused`, `stopped`, `failed`, `provisioning`, or the raw state lowercased.
+pub fn pipe_state_word(state: &str) -> String {
+    match state {
+        "Running" | "Completed" => "running".into(),
+        "Paused" | "Pausing" => "paused".into(),
+        "Stopped" | "Stopping" => "stopped".into(),
+        "Failed" | "InternalError" | "Degraded" => "failed".into(),
+        "Provisioning" | "Setup" | "Snapshot" | "Modifying" | "Resync" => "provisioning".into(),
+        other => other.to_lowercase(),
+    }
+}
+
 fn pipe_state(state: &str) -> NodeState {
     match state {
         "Running" | "Completed" => NodeState::Ok,

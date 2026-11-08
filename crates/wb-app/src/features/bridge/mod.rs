@@ -234,6 +234,14 @@ pub fn set_context_file(s: &mut AppState, project: &Path, on: bool) {
     s.shell.generation += 1;
 }
 
+/// Retry after a failed start: back to off, so the next poll starts it again (FU-19).
+pub fn retry(s: &mut AppState) {
+    if matches!(s.bridge.status, Status::Error(_)) {
+        s.bridge.status = Status::Off;
+        s.bridge.socket = None;
+    }
+}
+
 /// Starts the server on the worker runtime (once; never headless, never in unit tests).
 fn maybe_start(s: &mut AppState) {
     // Unit tests build worker runtimes of their own: they never bind a socket (tests drive

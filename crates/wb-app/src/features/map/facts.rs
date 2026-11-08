@@ -585,6 +585,11 @@ pub fn inputs(s: &AppState) -> InfraInputs {
         if let Some(p) = &e.pipes {
             i.clickpipes.insert(key.clone(), p.clone());
         }
+        // The last `clickpipe list` failed: pipe edges from older rows are drawn stale, as
+        // the shared cache holds no live rows for them (FU-19).
+        if e.pipes_need_sign_in {
+            i.stale_pipes.insert(key.clone());
+        }
         if is_stale(t, e) {
             i.stale.insert(key);
         }

@@ -60,7 +60,7 @@ impl Group {
         match self {
             Group::Session => "Session settings (system.settings, changed)",
             Group::Server => "Server settings (system.server_settings, changed)",
-            Group::Service => "Cloud service settings",
+            Group::Service => "Cloud service settings (service-level values)",
         }
     }
 
@@ -169,8 +169,24 @@ pub fn groups(run: &Run) -> Vec<(Group, Result<Vec<SettingDiff>, String>)> {
             CloudSettings::Loading => Err("Reading the service's settings…".to_owned()),
             CloudSettings::Failed(e) => Err(e.clone()),
         };
+        // A service-level value the session already shows with the same values is said once,
+        // under Session (FU-19: `async_insert` was listed twice).
+        let session: Vec<SettingDiff> = out
+            .iter()
+            .filter(|(g, _)| *g == Group::Session)
+            .filter_map(|(_, r)| r.as_ref().ok())
+            .flatten()
+            .cloned()
+            .collect();
         let rows = match (side(&run.cloud[0]), side(&run.cloud[1])) {
-            (Ok(a), Ok(b)) => Ok(differing(Group::Service, &a, &b, true)),
+            (Ok(a), Ok(b)) => Ok(differing(Group::Service, &a, &b, true)
+                .into_iter()
+                .filter(|d| {
+                    !session
+                        .iter()
+                        .any(|x| x.name == d.name && x.left == d.left && x.right == d.right)
+                })
+                .collect()),
             (Err(e), _) | (_, Err(e)) => Err(e),
         };
         out.push((Group::Service, rows));

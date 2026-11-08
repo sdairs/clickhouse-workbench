@@ -2,7 +2,7 @@
 //! launched in a project (remembered per project and profile in `settings.toml`,
 //! `[agents.skills_offered]`), a banner above its terminal offers "Install ClickHouse skills for
 //! Claude Code" with the command a person would type, `clickhousectl skills --agent claude`, and
-//! the one "Install globally" runs (`… --global`); the app runs it with `--json` (FU-10), with
+//! the one "Install globally" runs (`… --global`, in that button's tooltip: FU-19); the app runs it with `--json` (FU-10), with
 //! cwd = the project (non-TTY, so chctl installs into the project; the universal `.agents/skills`
 //! target is always included). A toast names the paths chctl
 //! reports, or shows the error envelope's message.
@@ -273,25 +273,9 @@ pub fn banner(s: &AppState, session: SessionId, vcx: &ViewCtx<'_>) -> Option<El>
             .shrink()
             .min_w(0.0)
     };
-    // Both commands show: Install's, and the one "Install globally" runs (FU-10).
-    let commands = rune::row()
-        .gap(16.0)
-        .min_w(0.0)
-        .flex_wrap()
-        .child(code(format!("{KEY}/command"), &cmd))
-        .child(
-            rune::row()
-                .gap(6.0)
-                .min_w(0.0)
-                .center_y()
-                .child(
-                    text("globally")
-                        .font(k.ty.small)
-                        .color(k.c.text_faint)
-                        .a11y_hidden(),
-                )
-                .child(code(format!("{KEY}/global-command"), &global)),
-        );
+    // Install's command shows; the one "Install globally" runs is that button's tooltip, so a
+    // faint "globally" never reads as part of a command (FU-19).
+    let commands = code(format!("{KEY}/command"), &cmd);
     let words = rune::col()
         .gap(2.0)
         .min_w(0.0)
@@ -327,7 +311,7 @@ pub fn banner(s: &AppState, session: SessionId, vcx: &ViewCtx<'_>) -> Option<El>
                     Button::new("Install globally")
                         .variant(ButtonVariant::Ghost)
                         .control_size(ControlSize::Small)
-                        .help(global.clone())
+                        .help(format!("$ {global}"))
                         .on_press(|s: &mut AppState| install(s, true))
                         .build(k)
                         .key(format!("{KEY}/global")),

@@ -229,7 +229,10 @@ fn header(s: &AppState, vcx: &mut ViewCtx<'_>) -> El {
         .as_ref()
         .zip(d.pair(SystemTime::UNIX_EPOCH))
         .is_some_and(|(r, p)| r.pair.same_sides(&p));
-    let drift = s.compare.comparison().is_some_and(|c| c.has_drift());
+    // Generate is enabled once both sides compared: with nothing to migrate it opens the
+    // "Left already matches right" preview (FU-19), so the button and the dialog agree.
+    let compared = s.compare.comparison();
+    let drift = compared.is_some_and(|c| c.has_drift());
     let run_label = if same { "Compare again" } else { "Compare" };
     // "Compare again" waits until both sides are awake (FU-10).
     let asleep = same && super::waiting_for_wake(s);
@@ -280,14 +283,14 @@ fn header(s: &AppState, vcx: &mut ViewCtx<'_>) -> El {
             Button::new("Generate migration")
                 .variant(ButtonVariant::Neutral)
                 .control_size(ControlSize::Small)
-                .disabled(!drift)
+                .disabled(compared.is_none())
                 .on_press(super::generate)
                 .build(k)
                 .key("compare/generate")
-                .help(if drift {
-                    crate::features::migration::generate_help(s)
-                } else {
-                    "Nothing differs (or a side hasn't loaded)".to_owned()
+                .help(match compared {
+                    Some(_) if drift => crate::features::migration::generate_help(s),
+                    Some(_) => "Left already matches right".to_owned(),
+                    None => "Compare two targets first".to_owned(),
                 }),
         )
 }
@@ -318,10 +321,42 @@ fn pairs(s: &AppState, vcx: &ViewCtx<'_>) -> El {
             .map(|d| super::pages::span(d.as_secs()))
             .unwrap_or_default();
         let pair = p.clone();
-        let title = p.name.clone().unwrap_or_else(|| super::pair_title(s, p));
+        // One notation for every pair (FU-10 item 8, FU-19): ● target · db ⇄ ● target · db, each
+        // side with its status dot; a pair's own name goes under it.
+        let th = vcx.th;
+        let side = |t: &wb_core::TargetId, db: &str| {
+            let (hue, pulse) = s
+                .inventory
+                .store
+                .get(t)
+                .map_or((StatusHue::Unknown, false), |t| {
+                    crate::features::local_servers::rows::status_hue(t.status)
+                });
+            row()
+                .gap(6.0)
+                .center_y()
+                .min_w(0.0)
+                .shrink()
+                .child(status_dot(th.t, hue, pulse))
+                .child(
+                    text(format!("{} · {db}", super::target_name(s, t)))
+                        .font(k.ty.ui_medium)
+                        .color(k.c.text_strong)
+                        .truncate(),
+                )
+        };
+        let title = row()
+            .key(format!("compare/pair/{i}/title"))
+            .label(super::pair_title(s, p))
+            .gap(8.0)
+            .center_y()
+            .min_w(0.0)
+            .child(side(&p.left, &p.left_db))
+            .child(text("⇄").font(k.ty.ui).color(k.c.text_muted))
+            .child(side(&p.right, &p.right_db));
         let mut detail = format!("last compared {ago} ago");
-        if p.name.is_some() {
-            detail = format!("{} · {detail}", super::pair_title(s, p));
+        if let Some(name) = &p.name {
+            detail = format!("{name} · {detail}");
         }
         c = c.child(
             row()
@@ -341,12 +376,7 @@ fn pairs(s: &AppState, vcx: &ViewCtx<'_>) -> El {
                         .grow(1.0)
                         .min_w(0.0)
                         .gap(2.0)
-                        .child(
-                            text(title)
-                                .font(k.ty.ui_medium)
-                                .color(k.c.text_strong)
-                                .truncate(),
-                        )
+                        .child(title)
                         .child(
                             text(detail)
                                 .font(k.ty.small)
@@ -559,10 +589,11 @@ fn failed_card(
 
 fn sides(s: &AppState, vcx: &ViewCtx<'_>) -> El {
     let k = vcx.th.kit;
+    // Top-aligned: a failed side's card is taller (FU-19, `compare-one-side-error`).
     let r = row()
         .w_full()
         .gap(8.0)
-        .center_y()
+        .items_start()
         .child(side_card(s, Side::Left, vcx))
         .child(text("⇄").font(k.ty.ui).color(k.c.text_muted))
         .child(side_card(s, Side::Right, vcx));

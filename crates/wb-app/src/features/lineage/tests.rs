@@ -319,37 +319,9 @@ fn world_fits(rt: &Runtime<AppState>) -> bool {
 #[test]
 fn cmd_0_fits_the_world_into_the_viewport() {
     let mut rt = runtime(scenes::seed);
-    // A small graph fits on first show (FU-05: the readable minimum is only for graphs that
-    // would fit below FIT_FLOOR).
-    assert!(
-        world_fits(&rt),
-        "the first layout fits: zoom {} viewport {:?} size {:?} world {:?} canvas {:?}",
-        tab(&rt).cam.zoom,
-        tab(&rt).viewport,
-        tab(&rt).shown.as_ref().map(|s| s.size),
-        rt.presented("lineage/world").map(|p| p.0),
-        rt.presented("lineage/canvas").map(|p| p.0)
-    );
-    let z = tab(&rt).cam.zoom;
-    assert!(z >= canvas::FIT_FLOOR, "{z}");
-    let seen = canvas::visible(tab(&rt));
-    let sh = tab(&rt).shown.as_ref().unwrap();
-    for b in &sh.layout.nodes {
-        let r = [
-            sh.offset[0] + b.rect[0],
-            sh.offset[1] + b.rect[1],
-            b.rect[2],
-            b.rect[3],
-        ];
-        assert!(
-            r[0] >= seen[0]
-                && r[1] >= seen[1]
-                && r[0] + r[2] <= seen[0] + seen[2]
-                && r[1] + r[3] <= seen[1] + seen[3],
-            "{} is on screen",
-            b.id
-        );
-    }
+    // The first show opens readable, at the chips' zoom or more, panned rather than shrunk
+    // (FU-19); ⌘0 still fits the whole world.
+    crate::features::lineage::metrics::tests::assert_readable_fit(&rt);
     key(&mut rt, text("0"), |m| m.cmd = true);
     assert!(world_fits(&rt), "⌘0 fits");
     for _ in 0..4 {
@@ -527,41 +499,49 @@ fn the_large_scene_builds_cards() {
 }
 
 #[test]
-fn a_late_database_chip_scrolls_into_reach_and_filters() {
+fn a_late_database_is_behind_more_and_filters() {
     let mut rt = runtime(scenes::large);
-    let chip = "lineage/db/db19";
-    let reachable = |rt: &Runtime<AppState>| {
-        rt.find(chip).is_some_and(|(x, y)| {
-            rt.element_at(x, y)
-                .is_some_and(|p| p.path().ends_with(chip) || p.path().contains(&format!("{chip}/")))
-        })
-    };
-    assert!(rt.find(chip).is_some(), "db19 has a chip");
-    assert!(!reachable(&rt), "db19 starts past the toolbar's edge");
-    let (vx, vy) = rt
-        .find("lineage/databases/scroll")
-        .expect("the chip viewport");
-    // A negative horizontal delta moves the content left, towards the later chips.
-    for _ in 0..20 {
-        if reachable(&rt) {
-            break;
-        }
-        rt.wheel_xy(vx, vy, -120.0, 0.0);
-        for _ in 0..10 {
-            rt.frame(DT);
-        }
+    // FU-19: the first five databases are chips; db19 is in the "+15 more" menu.
+    assert!(rt.find("lineage/db/db04").is_some());
+    assert!(rt.find("lineage/db/db19").is_none(), "db19 has no chip");
+    press(&mut rt, "lineage/db/more/box");
+    for _ in 0..10 {
+        rt.frame(DT);
     }
-    assert!(reachable(&rt), "a sideways scroll brings db19 into reach");
-    press(&mut rt, chip);
+    let option = rt
+        .elements()
+        .iter()
+        .find(|e| {
+            !e.exiting
+                && e.path.contains("lineage/db/more-content")
+                && e.text.as_deref() == Some("db05")
+        })
+        .map(|e| e.rect)
+        .unwrap_or_else(|| {
+            let more: Vec<_> = rt
+                .elements()
+                .iter()
+                .filter(|e| e.path.contains("more"))
+                .map(|e| (e.path.clone(), e.text.clone(), tab(&rt).more_open))
+                .collect();
+            panic!("db05 in the More menu: {more:?}")
+        });
+    let (x, y) = (option[0] + option[2] / 2.0, option[1] + option[3] / 2.0);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    for _ in 0..4 {
+        rt.frame(DT);
+    }
     let sh = tab(&rt).shown.clone().expect("shown");
-    assert_eq!(sh.database.as_deref(), Some("db19"));
+    assert_eq!(sh.database.as_deref(), Some("db05"));
     assert!(
         sh.graph
             .nodes
             .iter()
             .filter(|n| !sh.context.contains(&n.id))
-            .all(|n| n.database.as_deref() == Some("db19")),
-        "only db19 nodes outside the one-hop context"
+            .all(|n| n.database.as_deref() == Some("db05")),
+        "only db05 nodes outside the one-hop context"
     );
 }
 

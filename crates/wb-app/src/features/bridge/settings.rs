@@ -191,6 +191,27 @@ pub fn view(s: &AppState, _: TabId, _: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>)
                 ),
         );
 
+    let mut head = row()
+        .key("bridge/status")
+        .role("status")
+        .label(format!("Bridge: {word}"))
+        .w_full()
+        .gap(8.0)
+        .center_y()
+        .child(theme::status_dot(vcx.th.t, hue, pulsing))
+        .child(text(word).font(k.ty.ui_medium).color(k.c.text_strong));
+    // The shared error envelope: a failed start offers Retry (FU-19).
+    if matches!(b.status, Status::Error(_)) {
+        head = head.child(el().grow(1.0)).child(
+            rune_kit::Button::new("Retry")
+                .variant(rune_kit::ButtonVariant::Outline)
+                .control_size(rune_kit::ControlSize::Small)
+                .on_press(super::retry)
+                .build(k)
+                .key("bridge/retry")
+                .help("Start the bridge again"),
+        );
+    }
     let mut status_box = col()
         .w_full()
         .gap(8.0)
@@ -198,16 +219,7 @@ pub fn view(s: &AppState, _: TabId, _: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>)
         .radius(8.0)
         .fill(k.c.layer_01)
         .border(1.0, k.c.border_muted)
-        .child(
-            row()
-                .key("bridge/status")
-                .role("status")
-                .label(format!("Bridge: {word}"))
-                .gap(8.0)
-                .center_y()
-                .child(theme::status_dot(vcx.th.t, hue, pulsing))
-                .child(text(word).font(k.ty.ui_medium).color(k.c.text_strong)),
-        );
+        .child(head);
     if !detail.is_empty() {
         status_box = status_box.child(
             text(detail)
