@@ -301,6 +301,15 @@ fn dotenv_on_a_stopped_server_offers_start_first() {
     let (s, fake) = state("local-dotenv-not-running.toml");
     let mut rt = runtime(s);
     frames(&mut rt, 0.2);
+    // FU-18 18: the list agrees with the dialog: dev is stopped.
+    assert_eq!(
+        rt.state
+            .inventory
+            .store
+            .get(&server("dev"))
+            .map(|t| t.status),
+        Some(wb_core::Status::Stopped)
+    );
     select(&mut rt, "dev");
     dotenv::open(&mut rt.state, &server("dev"));
     frames(&mut rt, 0.1);

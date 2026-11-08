@@ -300,7 +300,7 @@ impl EnvTags {
     /// The suggestion to show for `t`: [`suggest`], unless `t` is tagged already or that value
     /// was dismissed for it.
     pub fn suggestion(&self, t: &Target) -> Option<Suggestion> {
-        if self.tags.contains_key(&t.id.key()) {
+        if self.tags.contains_key(&t.id.key()) || cloud_tag(t).is_some() {
             return None;
         }
         suggest(t).filter(|s| !self.is_dismissed(&t.id, &s.tag))
@@ -358,6 +358,20 @@ fn tokens(s: &str) -> impl Iterator<Item = String> + '_ {
     s.split(|c: char| !c.is_alphanumeric())
         .filter(|t| !t.is_empty())
         .map(str::to_lowercase)
+}
+
+/// The tag a Cloud resource tag `env`/`environment`/`stage` names (FU-18): a confirmed tag, not
+/// a suggestion. The Cloud console is where the owner set it, so `env=prod` is prod for the
+/// badge and for `SafetyPolicy`, unless the app has a stored tag for the target (the user's own
+/// choice wins).
+pub fn cloud_tag(t: &Target) -> Option<EnvTag> {
+    t.facts.cloud_tags.iter().find_map(|(k, v)| {
+        if !CLOUD_KEYS.iter().any(|c| k.eq_ignore_ascii_case(c)) {
+            return None;
+        }
+        let value = v.trim().to_lowercase();
+        word_tag(&value).or_else(|| tokens(&value).find_map(|w| word_tag(&w)))
+    })
 }
 
 /// What tag `t` looks like, from (in order) a Cloud resource tag `env`/`environment`/`stage`,

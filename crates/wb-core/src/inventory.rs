@@ -68,7 +68,7 @@ impl InventoryStore {
         let mut changes = Changes::default();
         let mut seen = Vec::with_capacity(u.targets.len());
         for mut t in u.targets {
-            t.env = self.env.get(&t.id).cloned();
+            t.env = self.env_for(&t);
             if let Some(old) = self.targets.get_mut(&t.id) {
                 if !u.scope.contains(old) && u.scope == Scope::LocalGlobal {
                     // Project-owned: the project list is the better record.
@@ -141,13 +141,18 @@ impl InventoryStore {
         changes
     }
 
+    /// `t`'s tag: the stored one, else what its Cloud `env` tag names (FU-18).
+    fn env_for(&self, t: &Target) -> Option<EnvTag> {
+        env_for(&self.env, t)
+    }
+
     /// Takes the environment tags (WB-022) and re-applies them to every target; tags of targets
     /// not in the store are kept for when they come back. Never runs chctl.
     pub fn set_env_tags(&mut self, tags: &EnvTags) -> Changes {
         self.env = tags.resolved();
         let mut changes = Changes::default();
         for t in self.targets.values_mut() {
-            let env = self.env.get(&t.id).cloned();
+            let env = env_for(&self.env, t);
             if t.env != env {
                 t.env = env;
                 changes.changed.push(t.id.clone());
@@ -233,6 +238,14 @@ pub fn error_code(e: &ChctlError) -> String {
         ChctlError::Runtime { .. } | ChctlError::AuthRequired { .. } => "unparsed",
     }
     .to_owned()
+}
+
+/// The stored tag for `t`, else the one its Cloud resource tags name ([`crate::env_tags::cloud_tag`]).
+fn env_for(stored: &BTreeMap<TargetId, EnvTag>, t: &Target) -> Option<EnvTag> {
+    stored
+        .get(&t.id)
+        .cloned()
+        .or_else(|| crate::env_tags::cloud_tag(t))
 }
 
 #[cfg(test)]

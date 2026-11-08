@@ -4,7 +4,8 @@
 #
 #   WB_FAKE_CHCTL=fixtures/scenarios/versions-basic.toml cargo run -p wb-app
 #
-# Flag `none-installed`: nothing is installed and there is no default (the empty state).
+# Flag `none-installed`: nothing is installed and there is no default (the empty state), and no
+# server runs, so the sidebar agrees with the page (FU-18 22).
 name = "versions-basic"
 chctl_version = "0.5.0"
 
@@ -14,7 +15,17 @@ stdout = "chctl/version.stdout"
 
 [[rule]]
 argv = ["local", "clickhouse", "list", "--global", "--json"]
+when = "none-installed"
+stdout = "chctl/local-clickhouse-list-global.empty.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--global", "--json"]
 stdout = "chctl/local-clickhouse-list-global.versions.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+when = "none-installed"
+stdout = "chctl/local-clickhouse-list.empty.json"
 
 [[rule]]
 argv = ["local", "clickhouse", "list", "--json"]

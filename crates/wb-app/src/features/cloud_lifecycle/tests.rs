@@ -456,3 +456,20 @@ fn removing_every_allow_entry_warns() {
     f.ip_add = TextEdit::new("198.51.100.7");
     assert!(!empties_allow_list(&cur, &f));
 }
+
+/// FU-18 5: in `cloud-job-unknown`, while the start's outcome is unknown every lifecycle action
+/// on `events` is disabled with "Re-check first"; Re-check is the only action.
+#[test]
+fn an_unknown_outcome_disables_every_lifecycle_action_until_rechecked() {
+    let mut s = crate::state::AppState::default();
+    super::scenes::job_unknown(&mut s);
+    for (a, _) in super::actions::ORDER {
+        assert_eq!(
+            (a.enabled)(&s),
+            Err(super::actions::RECHECK_FIRST),
+            "{}",
+            a.title
+        );
+    }
+    assert_eq!(super::actions::RECHECK_FIRST, "Re-check first");
+}

@@ -230,3 +230,12 @@ impl CreateForm {
         self.name.text.trim()
     }
 }
+
+/// Steps past Network wait for the "Anywhere" acknowledgement (FU-18 4, as FU-08 16 does for
+/// Postgres): Next on Network and the Options/Review tabs stay disabled until it is ticked.
+pub fn ack_blocks(w: &super::Wizard, to: Step) -> bool {
+    to > Step::Network && w.form.access == Access::Anywhere && !w.form.anywhere_ack
+}
+
+/// Next's tooltip while the acknowledgement is missing.
+pub const TICK_FIRST: &str = "Tick the acknowledgement first";

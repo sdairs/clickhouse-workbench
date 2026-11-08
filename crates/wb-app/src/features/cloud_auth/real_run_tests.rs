@@ -202,9 +202,11 @@ fn a_check_that_cannot_run_shows_the_error_with_retry_then_recovers() {
         shown(&rt, "cloud_auth/section/details").contains("could not start clickhousectl"),
         "the reason"
     );
-    // Sign in stays reachable while the check fails.
-    assert!(rt.find("cloud_auth/signin").is_some());
-    assert!(rt.find("cloud_auth/use-key").is_some());
+    // FU-18 12: clickhousectl couldn't start, so Retry and Locate…, not the sign-ins (which
+    // need it too).
+    assert!(rt.find("cloud_auth/section/locate").is_some());
+    assert!(rt.find("cloud_auth/signin").is_none());
+    assert!(rt.find("cloud_auth/use-key").is_none());
     // The chip's popover says it too, with Retry.
     click(&mut rt, "cloud_auth/chip");
     assert!(shown(&rt, "cloud_auth/popover/error").contains(COULDNT_RUN));

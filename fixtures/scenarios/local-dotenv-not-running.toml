@@ -1,5 +1,6 @@
-# WB-013: the list says `dev` runs, but it stopped since: `local clickhouse dotenv dev --local
-# --json` exits 1 with `server_not_running`, and the dialog offers "Start dev first".
+# WB-013: `dev` is stopped (FU-18 18: the sidebar, Fleet and inspector agree with the dialog):
+# `local clickhouse dotenv dev --local --json` exits 1 with `server_not_running`, and the dialog
+# offers "Start dev first"; after the start (flag `started`) the list shows dev running.
 name = "local-dotenv-not-running"
 chctl_version = "0.5.0"
 
@@ -48,11 +49,18 @@ stderr = "chctl/errors/server-not-running.stderr"
 argv = ["local", "clickhouse", "start", "dev", "--json"]
 cwd = "/fixture/acme"
 stdout = "chctl/local-clickhouse-start.dev.json"
+set = ["started"]
 
 [[rule]]
 argv = ["local", "clickhouse", "list", "--json"]
 cwd = "/fixture/acme"
+when = "started"
 stdout = "chctl/local-clickhouse-list.dev-running.json"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "--json"]
+cwd = "/fixture/acme"
+stdout = "chctl/local-clickhouse-list.dev-stopped.json"
 
 [[rule]]
 argv = ["local", "clickhouse", "list", "--json"]

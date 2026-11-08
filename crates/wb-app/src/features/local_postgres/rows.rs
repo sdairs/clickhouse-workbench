@@ -5,7 +5,7 @@
 //! | --- | --- | --- |
 //! | `running: true` | Running | `pg18 · :5433` |
 //! | `running: false` | Stopped | `pg17` |
-//! | the list failed with `docker_unavailable` | Unknown, "Docker not running" | `Docker?` |
+//! | the list failed with `docker_unavailable` | Unknown, "Docker not running" | `pg17 · Docker?` |
 //! | a job is starting / stopping it | Starting / Stopping | the step |
 //!
 //! While Docker is down, one "Docker isn't running" row (`local_postgres/docker/<project-id>`)
@@ -128,6 +128,18 @@ pub fn detail_at(s: &AppState, t: &Target) -> String {
     }
 }
 
+/// The sidebar row's detail: [`detail_at`], but while Docker is down the last-known version
+/// stays, so two instances read apart (FU-18 23): `pg17 · Docker?`.
+pub fn sidebar_detail(s: &AppState, t: &Target) -> String {
+    let d = detail_at(s, t);
+    match name_major(t) {
+        Some((_, major)) if d == DOCKER_DETAIL && !major.is_empty() => {
+            format!("pg{major} · {DOCKER_DETAIL}")
+        }
+        _ => d,
+    }
+}
+
 /// The project's Postgres targets in WB-012's order.
 pub fn in_project<'a>(s: &'a AppState, project: &Path) -> Vec<&'a Target> {
     let mut v: Vec<&Target> = s
@@ -180,7 +192,7 @@ fn pg_row(s: &AppState, t: &Target, _ctx: &RowCtx, vcx: &mut ViewCtx<'_>) -> El 
         ch_rows::status_hue(st)
     };
     let dot = theme::status_dot(th.t, hue, pulse).key(format!("{key}/dot"));
-    let detail = detail_at(s, t);
+    let detail = sidebar_detail(s, t);
     let chip = needs_pg_chip(&detail);
     let mut r = SidebarRow::new(t.display_name.clone())
         .avatar(dot)

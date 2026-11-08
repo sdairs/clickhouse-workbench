@@ -2,7 +2,7 @@
 //! authenticate.", simple, typed for prod), then a direct mutating `cloud service reset-password
 //! <id> --org-id <org> --json` (not a job: its output is needed and there is nothing to poll;
 //! 60 s). The `{ password }` answer opens WB-018's `secret_reveal`, whose Save replaces the
-//! target's keychain entry ("Replace saved password" when there is one). `--new-password-hash`
+//! target's keychain entry ("Replace keychain entry" when there is one). `--new-password-hash`
 //! is never used.
 //!
 //! Failures: `resource_not_found` removes the service; `timeout`/`transport` (or a timed-out
@@ -119,13 +119,8 @@ pub fn land(s: &mut AppState) -> bool {
                     .find(|p| p.target == r.target)
                     .and_then(|p| p.service.as_ref())
                     .map_or(r.username.clone(), |svc| cloud_username(&svc.endpoints));
-                s.cloud_lifecycle.reveal = Some(SecretReveal::new(
-                    r.target.clone(),
-                    name,
-                    username,
-                    pw,
-                    store,
-                ));
+                s.cloud_lifecycle.reveal =
+                    Some(SecretReveal::new(r.target.clone(), name, username, pw, store).reset());
                 super::check_replace(s, &r.target);
             }
             Ok(_) => toast(

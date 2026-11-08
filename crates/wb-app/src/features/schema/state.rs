@@ -65,6 +65,61 @@ impl LoadError {
     }
 }
 
+impl LoadError {
+    /// What the Schema pane's failed row shows (FU-18 17): a short label such as "No access
+    /// (497)" when the message starts with a ClickHouse error name, so it fits beside Details
+    /// and Retry; the whole message is in the inspector.
+    pub fn short_label(&self) -> String {
+        let name = self
+            .message
+            .split_once(':')
+            .map(|(n, _)| n.trim())
+            .filter(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_uppercase() || c == '_'));
+        let Some(name) = name else {
+            return self.message.clone();
+        };
+        let human = match name {
+            "ACCESS_DENIED" | "NOT_ENOUGH_PRIVILEGES" => "No access".to_owned(),
+            "UNKNOWN_DATABASE" => "No such database".to_owned(),
+            "UNKNOWN_TABLE" => "No such table".to_owned(),
+            "TIMEOUT_EXCEEDED" => "Timed out".to_owned(),
+            "AUTHENTICATION_FAILED" | "REQUIRED_PASSWORD" => "Authentication failed".to_owned(),
+            other => {
+                let mut w = other.replace('_', " ").to_lowercase();
+                if let Some(f) = w.get(..1) {
+                    w = f.to_uppercase() + &w[1..];
+                }
+                w
+            }
+        };
+        let code = [self.details.as_deref(), Some(self.message.as_str())]
+            .into_iter()
+            .flatten()
+            .find_map(|t| {
+                let rest = t.split_once("Code: ")?.1;
+                let n: String = rest.chars().take_while(char::is_ascii_digit).collect();
+                (!n.is_empty()).then_some(n)
+            })
+            .or_else(|| known_code(name).map(str::to_owned));
+        match code {
+            Some(c) => format!("{human} ({c})"),
+            None => human,
+        }
+    }
+}
+
+/// ClickHouse's code for the error names the short label knows.
+fn known_code(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "ACCESS_DENIED" => "497",
+        "UNKNOWN_DATABASE" => "81",
+        "UNKNOWN_TABLE" => "60",
+        "TIMEOUT_EXCEEDED" => "159",
+        "AUTHENTICATION_FAILED" => "516",
+        _ => return None,
+    })
+}
+
 impl From<String> for LoadError {
     fn from(message: String) -> LoadError {
         LoadError::new(message, None)

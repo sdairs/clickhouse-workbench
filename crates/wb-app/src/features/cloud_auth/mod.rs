@@ -369,6 +369,8 @@ fn overlays(s: &AppState, _cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) {
 }
 
 #[cfg(test)]
+mod labels_tests;
+#[cfg(test)]
 mod real_run_tests;
 #[cfg(test)]
 mod tests;

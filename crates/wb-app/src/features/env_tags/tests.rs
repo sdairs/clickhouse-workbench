@@ -257,11 +257,16 @@ fn the_menu_tags_saves_and_the_row_shows_the_badge() {
 #[test]
 fn suggestions_accept_and_dismiss_by_click_only() {
     let mut rt = runtime(scene(scenes::basic));
-    // Nothing is tagged by loading prod-looking targets.
+    // Nothing is tagged by loading prod-looking targets: only prod-eu, whose Cloud tag
+    // `env=prod` is a confirmed tag (FU-18 2), carries one, with nothing stored or suggested.
     assert!(rt.state.env_tags.tags.is_empty());
-    assert!(rt.state.inventory.store.iter().all(|t| t.env.is_none()));
     let orders = id(&rt.state, "orders-prod");
     let prod_eu = id(&rt.state, "prod-eu");
+    for t in rt.state.inventory.store.iter() {
+        let want = (t.id == prod_eu).then_some(EnvTag::Prod);
+        assert_eq!(t.env, want, "{}", t.display_name);
+    }
+    let staging = id(&rt.state, "staging-eu");
     let analytics = id(&rt.state, "product-analytics");
     let key_of = |i: &TargetId| format!("{}/env-suggest", super::page::row_key(i));
     assert!(
@@ -271,11 +276,20 @@ fn suggestions_accept_and_dismiss_by_click_only() {
     click(&mut rt, &key_of(&orders));
     click(&mut rt, "env_tags/suggest-menu/accept");
     assert_eq!(rt.state.env_tags.tags.get(&orders), Some(&EnvTag::Prod));
-    click(&mut rt, &key_of(&prod_eu));
+    assert!(
+        rt.find(&key_of(&prod_eu)).is_none(),
+        "confirmed, not suggested"
+    );
+    click(&mut rt, &key_of(&staging));
     click(&mut rt, "env_tags/suggest-menu/dismiss");
-    assert_eq!(rt.state.env_tags.tags.get(&prod_eu), None);
-    assert!(rt.state.env_tags.tags.is_dismissed(&prod_eu, &EnvTag::Prod));
-    assert!(rt.find(&key_of(&prod_eu)).is_none());
+    assert_eq!(rt.state.env_tags.tags.get(&staging), None);
+    assert!(
+        rt.state
+            .env_tags
+            .tags
+            .is_dismissed(&staging, &EnvTag::Staging)
+    );
+    assert!(rt.find(&key_of(&staging)).is_none());
 }
 
 #[test]

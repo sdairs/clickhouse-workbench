@@ -140,12 +140,16 @@ pub fn create_allow_all(s: &mut AppState) {
     super::create::start_create(s);
 }
 
-/// The password dialog after the create, with the URI offered as Copy.
+/// The password dialog after the create, with the URI offered as Copy (FU-18 1): the create
+/// really ran, so `pg-analytics` is in the sidebar (provisioning) and its wait job is in the Jobs
+/// dock behind the dialog. The sentinel stands in for the password.
 pub fn password(s: &mut AppState) {
     on(s, "cloud-pg-create-ok");
     let store = Arc::new(MemoryStore::new());
     s.cloud_postgres.secrets = Some(store.clone());
-    select(s, &pg(PG_NEW));
+    dialog(s, analytics_form());
+    super::create::start_create(s);
+    super::create::land(s, 0.0);
     let uri = format!(
         "postgresql://postgres:{SENTINEL}@pg-analytics.us-east-1.aws.example.invalid:5432/postgres"
     );
@@ -159,6 +163,7 @@ pub fn password(s: &mut AppState) {
         )
         .with_copy("URI", Secret::from(uri)),
     );
+    crate::features::jobs::open_dock(s);
 }
 
 /// `pg-prod` restarted: the job is done and its page says what that proves.

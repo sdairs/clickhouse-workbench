@@ -381,7 +381,7 @@ fn a_deleted_service_leaves_the_sidebar_and_the_page_says_so() {
 
 #[test]
 fn waking_polls_every_five_seconds_until_running() {
-    let mut rt = runtime_on(scenes::awaking);
+    let mut rt = runtime_on(scenes::awaking_start);
     let fake = rt.state.services.fake().expect("fake").clone();
     let gets = || {
         fake.calls()
@@ -735,4 +735,29 @@ fn a_detail_shows_whole_parts_or_nothing() {
         rows::fit_detail(k, w - lead_w, 1, name, "provisioning", 0.0),
         rows::DetailFit::Drop
     );
+}
+
+/// FU-18 6: `cloud-service-awaking` shows the awaking state: the header pill and the inspector
+/// say "awaking", and Wake isn't offered while it runs.
+#[test]
+fn the_awaking_scene_shows_awaking_and_no_wake() {
+    let rt = runtime_on(scenes::awaking);
+    assert_eq!(
+        label(&rt, "cloud_services/page/pill").as_deref(),
+        Some("awaking")
+    );
+    let els = rt.elements();
+    let inspector: String = els
+        .iter()
+        .filter(|e| e.path.contains("shell/inspector"))
+        .flat_map(|e| [e.label.clone(), e.text.clone()])
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(inspector.contains("awaking"), "{inspector}");
+    assert!(
+        (crate::features::cloud_lifecycle::actions::WAKE.enabled)(&rt.state).is_err(),
+        "Wake disabled while it wakes"
+    );
+    assert!(rt.find("cloud_lifecycle/inspector/wake").is_none());
 }

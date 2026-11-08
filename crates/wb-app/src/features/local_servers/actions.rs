@@ -103,10 +103,33 @@ pub static COPY_COMMAND: Action = Action {
     ..Action::BASE
 };
 
-/// The registered actions of the Target section, in registry order.
+/// The registered actions of the Target section, in the inspector's order (FU-12 11, FU-18
+/// 21): the lifecycle action first, then reads, then the other writes, destructive last;
+/// within a rank, registry order.
 pub fn target_actions() -> impl Iterator<Item = &'static Action> {
-    ACTIONS.iter().copied().filter(|a| a.section == SECTION)
+    let mut v: Vec<&'static Action> = ACTIONS
+        .iter()
+        .copied()
+        .filter(|a| a.section == SECTION)
+        .collect();
+    v.sort_by_key(|a| menu_rank(a));
+    v.into_iter()
 }
+
+fn menu_rank(a: &Action) -> u8 {
+    match a.id {
+        "local.start" | "local.stop" => 0,
+        "local.start-with-options" => 1,
+        "local.show-details" | "local.copy-http-url" | "local.copy-command" => 2,
+        "local.dotenv" => 3,
+        "local.remove" => 6,
+        _ if a.destructive => 5,
+        _ => 4,
+    }
+}
+
+/// The menu is at least this wide, so the longest item reads whole.
+pub const MENU_MIN_WIDTH: f32 = 220.0;
 
 pub fn close(s: &mut AppState) {
     s.local_servers.menu = None;
@@ -157,6 +180,7 @@ pub fn overlay(s: &AppState, cx: &mut rune::Cx<AppState>, vcx: &mut ViewCtx<'_>)
             .size(0.0, 0.0),
         Some(point),
     )
+    .min_width(MENU_MIN_WIDTH)
     .on_close(close);
     for a in target_actions() {
         let mut item = MenuItem::new(a.title);

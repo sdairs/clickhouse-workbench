@@ -33,7 +33,7 @@ pub const LEAD: &str = "ClickHouse Workbench runs every local server, Cloud serv
                         through clickhousectl. Install it, or point Workbench at a copy you \
                         already have.";
 /// Lines of update output shown (the last ones).
-const UPDATE_LINES: usize = 8;
+pub(super) const UPDATE_LINES: usize = 8;
 
 /// The page, while chctl can't be used; `None` otherwise.
 pub fn page(s: &AppState, cx: &mut Cx<AppState>) -> Option<El> {
@@ -51,9 +51,11 @@ pub fn page(s: &AppState, cx: &mut Cx<AppState>) -> Option<El> {
                 tilde(bin, home)
             ),
         ),
-        Phase::Broken { bin, reason } => (
+        // "/usr/local/bin/clickhousectl ran but didn't print a version" (FU-18 26).
+        Phase::Broken { bin, reason, .. } => (
             BROKEN,
             match bin {
+                Some(b) if reason == super::BAD_VERSION => format!("{} {reason}", tilde(b, home)),
                 Some(b) => format!("{}: {reason}", tilde(b, home)),
                 None => reason.clone(),
             },
@@ -80,7 +82,40 @@ pub fn page(s: &AppState, cx: &mut Cx<AppState>) -> Option<El> {
     if let Some(why) = refused(s, k) {
         body = body.child(why);
     }
-    body = body.child(field(k, "Searched", searched(s, k)));
+    if let Phase::Broken {
+        output: Some(out), ..
+    } = &n.phase
+    {
+        body = body.child(field(
+            k,
+            "Details",
+            details(
+                k,
+                "nochctl/broken-details",
+                "Output of --version",
+                out,
+                n.details_open,
+            ),
+        ));
+    }
+    // Once a binary was found, the search list is history: collapsed (FU-18 26).
+    let found = matches!(
+        n.phase,
+        Phase::TooOld { .. } | Phase::Broken { bin: Some(_), .. }
+    );
+    if found {
+        body = body.child(field(
+            k,
+            "Searched",
+            rune_kit::Collapsible::new("Where Workbench looked", n.searched_open)
+                .child(searched(s, k))
+                .on_toggle(|s: &mut AppState| s.nochctl.searched_open ^= true)
+                .build(k)
+                .key("nochctl/searched-toggle"),
+        ));
+    } else {
+        body = body.child(field(k, "Searched", searched(s, k)));
+    }
     let inset = cx.titlebar_inset().max(28.0);
     Some(rune_kit::root(
         col()
@@ -332,7 +367,27 @@ fn update_block(s: &AppState, k: &Kit) -> El {
             false,
         ))
     } else if let Some(e) = &u.error {
-        Some((format!("Update failed: {e}"), k.c.danger.fg, true))
+        // The shared envelope (FU-18 26): a message, Details with chctl's text, Retry.
+        let retry = rune_kit::Button::new("Retry")
+            .variant(rune_kit::ButtonVariant::Neutral)
+            .control_size(rune_kit::ControlSize::Small)
+            .on_press_tx(super::update)
+            .build(k)
+            .key("nochctl/update-retry");
+        let env = crate::widgets::error_envelope::build(
+            k,
+            crate::widgets::error_envelope::Envelope {
+                key: "nochctl/update-error",
+                title: "Couldn't update clickhousectl",
+                message: "clickhousectl update failed; the installed version is unchanged.",
+                details: Some(e),
+                guidance: &[],
+                open: s.nochctl.details_open,
+            },
+            |s: &mut AppState| s.nochctl.details_open ^= true,
+            vec![retry],
+        );
+        return col().w_full().pl(100.0).gap(8.0).child(out).child(env);
     } else {
         super::update_summary(&u.lines).map(|l| (l, k.c.text_muted, false))
     };
@@ -346,4 +401,21 @@ fn update_block(s: &AppState, k: &Kit) -> El {
         out = out.child(if alert { t.role("alert") } else { t });
     }
     col().w_full().pl(100.0).child(out)
+}
+
+/// A Details disclosure over `body` in the mono face.
+fn details(k: &Kit, key: &str, caption: &str, body: &str, open: bool) -> El {
+    rune_kit::Collapsible::new(caption.to_owned(), open)
+        .child(
+            text(body.to_owned())
+                .key(format!("{key}/text"))
+                .font(k.ty.mono)
+                .color(k.c.text_muted)
+                .wrap()
+                .selectable(true)
+                .selection_color(k.selection()),
+        )
+        .on_toggle(|s: &mut AppState| s.nochctl.details_open ^= true)
+        .build(k)
+        .key(key.to_owned())
 }

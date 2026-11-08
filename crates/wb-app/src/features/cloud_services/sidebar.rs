@@ -393,7 +393,7 @@ fn empty_row(s: &AppState, org: &str, vcx: &ViewCtx<'_>) -> El {
     };
     let read_only = s.cloud_auth.write_ability() == WriteAbility::NeedsApiKey;
     let run = create.run;
-    let mut r = SidebarRow::new("No services — Create one").depth(1);
+    let mut r = SidebarRow::new("No services — Create a service…").depth(1);
     if !read_only {
         r = r.on_select(move |s: &mut AppState, tx: &mut Tx| run(s, tx));
     }

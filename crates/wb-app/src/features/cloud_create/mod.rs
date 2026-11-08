@@ -130,6 +130,8 @@ pub struct Wizard {
     pub uncertain: bool,
     /// The refreshed list's service with the form's name.
     pub found: Option<TargetId>,
+    /// The error envelope's Details is open.
+    pub details_open: bool,
 }
 
 impl Wizard {
@@ -145,7 +147,20 @@ impl Wizard {
             error: None,
             uncertain: false,
             found: None,
+            details_open: false,
         }
+    }
+
+    /// The refused create named the form's name as taken (FU-18 8): chctl's envelope is only
+    /// `http_4xx`, so the API's reason is the one place that says so.
+    pub fn name_conflict(&self) -> bool {
+        let name = self.form.name().trim();
+        self.error.as_ref().is_some_and(|e| {
+            e.kind == ErrorKind::Refused
+                && !name.is_empty()
+                && e.message.contains("already exists")
+                && e.message.contains(name)
+        })
     }
 }
 

@@ -79,10 +79,9 @@ pub fn actions_idle(s: &mut AppState) {
     select(s, STAGING);
 }
 
-/// `archive` stopped, selected: the inspector offers Start and Scale.
+/// `archive` stopped, selected, its menu open (FU-18 29): Start and Scale, no Stop.
 pub fn actions_stopped(s: &mut AppState) {
-    on(s, "cloud-wake-ok");
-    select(s, ARCHIVE);
+    menu_on(s, "cloud-wake-ok", ARCHIVE);
 }
 
 /// Signed in with OAuth: every action disabled, "Needs an API key".
@@ -151,11 +150,16 @@ pub fn job_unknown(s: &mut AppState) {
 pub fn reset_password(s: &mut AppState) {
     on(s, "cloud-reset-password");
     select(s, STAGING);
-    s.cloud_lifecycle.reveal = Some(SecretReveal::new(
-        service(STAGING),
-        "staging",
-        "default",
-        Secret::from(SENTINEL),
-        Arc::new(MemoryStore::new()),
-    ));
+    // A keychain entry exists, so Save replaces it (FU-18 33).
+    s.cloud_lifecycle.reveal = Some(
+        SecretReveal::new(
+            service(STAGING),
+            "staging",
+            "default",
+            Secret::from(SENTINEL),
+            Arc::new(MemoryStore::new()),
+        )
+        .replacing()
+        .reset(),
+    );
 }

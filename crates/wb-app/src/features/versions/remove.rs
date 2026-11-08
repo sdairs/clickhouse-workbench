@@ -174,9 +174,9 @@ pub fn overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
             }
         }
         Some(Guard::IsDefault { .. }) => {
-            body = body
-                .child(para(vcx, "reason", "This is the default version.", true))
-                .child(para(
+            body = body.child(para(vcx, "reason", "This is the default version.", true));
+            if names.is_empty() {
+                body = body.child(para(
                     vcx,
                     "note",
                     format!(
@@ -186,6 +186,28 @@ pub fn overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
                     ),
                     false,
                 ));
+            } else {
+                // Servers run it too (FU-18 20): the same block and action as the in-use case.
+                body = body
+                    .child(para(
+                        vcx,
+                        "in-use-reason",
+                        "Servers are running this version:",
+                        true,
+                    ))
+                    .child(server_list(vcx, &names))
+                    .child(para(
+                        vcx,
+                        "note",
+                        format!(
+                            "Stop them and remove stops every server on this version first, \
+                             including servers in other projects, then removes it and clears \
+                             the default version and the {} symlink.",
+                            crate::shell::no_break("~/.local/bin/clickhouse")
+                        ),
+                        false,
+                    ));
+            }
             buttons.push(
                 Button::new("Choose another default")
                     .variant(ButtonVariant::Neutral)
@@ -193,7 +215,11 @@ pub fn overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
                     .build(k)
                     .key(format!("{KEY}/choose-default")),
             );
-            buttons.push(danger("Remove anyway", "force", force));
+            buttons.push(if names.is_empty() {
+                danger("Remove anyway", "force", force)
+            } else {
+                danger("Stop them and remove", "force", force)
+            });
         }
         Some(Guard::InUse { message }) => {
             body = body.child(para(
@@ -243,7 +269,14 @@ pub fn overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
                 ),
         );
     }
-    body = body.child(row().w_full().gap(8.0).justify_end().children(buttons));
+    body = body.child(
+        row()
+            .w_full()
+            .gap(8.0)
+            .justify_end()
+            .flex_wrap()
+            .children(buttons),
+    );
     KitDialog::new(KEY, format!("Remove {}?", d.version))
         .open(true)
         .fit()

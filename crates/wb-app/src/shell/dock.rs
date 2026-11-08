@@ -202,36 +202,28 @@ pub fn view(
     root
 }
 
-/// The dock bar's ⌃\` hint (02-ux): the two glyphs as faint text, not filled caps, so beside the
-/// chevron button they read as a shortcut and not as two more buttons (FU-11 item 15). The
-/// glyphs are sized as in [`ctrl_backtick_keybind`].
+/// The dock bar's ⌃\` hint (02-ux): faint text, not filled caps, so beside the chevron button
+/// it reads as a shortcut and not as two more buttons (FU-11 item 15). Spelled "Ctrl+\`" in the
+/// mono face (FU-18 25): at bar size Inter's ⌃ is a bare caret and a large grave a tilted tick.
 fn ctrl_backtick_hint(k: &Kit) -> El {
-    let ctrl = TextStyle {
-        size: 14.0,
-        line_height: 11.0,
-        ..k.ty.small_medium
-    };
-    let tick = TextStyle {
-        size: 24.0,
-        line_height: 11.0,
-        ..k.ty.mono
-    };
-    row()
+    text(CTRL_BACKTICK)
         .key("shell/dock/keybind")
         .a11y_hidden()
-        .gap(1.0)
-        .center_y()
-        .child(text("⌃").font(ctrl).color(k.c.text_faint).offset(0.0, 1.5))
-        .child(text("`").font(tick).color(k.c.text_faint).offset(0.0, 6.0))
+        .font(TextStyle {
+            size: 12.0,
+            ..k.ty.mono
+        })
+        .color(k.c.text_faint)
 }
 
-/// The ⌃\` chips. rune-kit's `Keybind` draws every cap at 11 pt, where Inter's ⌃ is a small
-/// caret and its backtick a speck beside the ⌘K chips; these are the same 14 pt caps with the
-/// two glyphs drawn larger (the backtick in the mono face, whose grave is a real tick), so
-/// they read at the ⌘K chips' size. The palette's "Toggle dock" row reuses it under its own
-/// `key`.
+/// How the dock's shortcut is written, in the bar and the palette.
+pub const CTRL_BACKTICK: &str = "Ctrl+`";
+
+/// The ⌃\` chips, as "Ctrl" and "\`" (FU-18 25): 14 pt caps like the ⌘K chips, the backtick
+/// in the mono face at its own size, so neither reads as a stray caret or tick. The palette's
+/// "Toggle dock" row reuses it under its own `key`.
 pub fn ctrl_backtick_keybind(k: &Kit, key: &str) -> El {
-    let cap = |i: usize, glyph: &'static str, font: TextStyle, dy: f32| {
+    let cap = |i: usize, glyph: &'static str, font: TextStyle| {
         row()
             .key(format!("key{i}"))
             .min_w(14.0)
@@ -240,25 +232,24 @@ pub fn ctrl_backtick_keybind(k: &Kit, key: &str) -> El {
             .center()
             .radius(2.0)
             .fill(k.c.layer_03)
-            .child(text(glyph).font(font).color(k.c.text_muted).offset(0.0, dy))
+            .child(text(glyph).font(font).color(k.c.text_muted))
             .a11y_hidden()
     };
-    let ctrl = TextStyle {
-        size: 14.0,
+    let small = TextStyle {
         line_height: 11.0,
         ..k.ty.small_medium
     };
     let tick = TextStyle {
-        size: 24.0,
+        size: 12.0,
         line_height: 11.0,
         ..k.ty.mono
     };
     row()
         .key(key.to_owned())
         .role("group")
-        .label("⌃ `")
+        .label(CTRL_BACKTICK)
         .gap(2.0)
         .center_y()
-        .child(cap(0, "⌃", ctrl, 1.5))
-        .child(cap(1, "`", tick, 6.0))
+        .child(cap(0, "Ctrl", small))
+        .child(cap(1, "`", tick))
 }

@@ -12,7 +12,7 @@
 //!   [`COPY_CLEAR`]). "Save to keychain" is `SecretStore::set(&target, Password, &secret)`, off the
 //!   UI thread when a window runs, inline otherwise.
 //! - Done without Save or Copy asks first: the password is never shown again.
-//! - [`SecretReveal::replacing`] labels the save "Replace saved password" (a reset, when an entry
+//! - [`SecretReveal::replacing`] labels the save "Replace keychain entry" (a reset, when an entry
 //!   may exist); [`SecretReveal::with_copy`] adds one more secret offered as Copy only, never
 //!   shown or stored (WB-020's connection string, which embeds the password).
 //!
@@ -70,6 +70,8 @@ pub struct SecretReveal {
     pub confirming: bool,
     /// The keychain already holds a password for the target: Save replaces it (WB-019's reset).
     pub replacing: bool,
+    /// A reset, not a create (FU-18 33): the lead says the old password no longer works.
+    pub reset: bool,
     /// One more secret offered as Copy only: `(what it is, value)`.
     pub also: Option<(String, Secret)>,
     pub also_copied: bool,
@@ -96,14 +98,21 @@ impl SecretReveal {
             save: Save::Idle,
             confirming: false,
             replacing: false,
+            reset: false,
             also: None,
             also_copied: false,
         }
     }
 
-    /// Labels the save "Replace saved password".
+    /// Labels the save "Replace keychain entry".
     pub fn replacing(mut self) -> Self {
         self.replacing = true;
+        self
+    }
+
+    /// A reset's wording: the old password no longer works.
+    pub fn reset(mut self) -> Self {
+        self.reset = true;
         self
     }
 
@@ -385,7 +394,7 @@ pub fn overlay(r: &SecretReveal, access: Access, vcx: &mut ViewCtx<'_>) {
                 Button::new(if busy {
                     "Saving…"
                 } else if r.replacing {
-                    "Replace saved password"
+                    "Replace keychain entry"
                 } else {
                     "Save to keychain"
                 })
@@ -413,10 +422,16 @@ pub fn overlay(r: &SecretReveal, access: Access, vcx: &mut ViewCtx<'_>) {
         .pb(16.0)
         .gap(12.0)
         .child(
-            text("ClickHouse Cloud shows this password once. Copy it or save it now.")
-                .font(k.ty.ui)
-                .color(c.text_muted)
-                .wrap(),
+            text(if r.reset {
+                "The old password no longer works. ClickHouse Cloud shows the new one once: copy \
+                 it or save it now."
+            } else {
+                "ClickHouse Cloud shows this password once. Copy it or save it now."
+            })
+            .key("secret_reveal/lead")
+            .font(k.ty.ui)
+            .color(c.text_muted)
+            .wrap(),
         )
         .child(user)
         .child(pass);

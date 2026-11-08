@@ -116,16 +116,12 @@ fn postgres_rows_follow_clickhouse_and_the_replica_is_apart() {
     let at = order.iter().position(|k| *k == replicas).expect("group");
     assert_eq!(order[at + 1], row(REPLICA));
     assert_eq!(order.len(), at + 2, "the group is last: {order:?}");
-    // The unlinked replica keeps its whole name and, like the primary, its version as the one
-    // Postgres marker (FU-08, FU-11 item 4, FU-12).
+    // The unlinked replica keeps its whole name (FU-08); every Postgres row carries the PG
+    // badge, the version as its detail where it fits (FU-18 34).
     let r = shown(&els, &row(REPLICA)).unwrap_or_default();
-    assert!(
-        r.contains("pg-prod-replica") && !r.contains("PG") && r.contains("pg17"),
-        "{r}"
-    );
+    assert!(r.contains("pg-prod-replica") && r.contains("PG"), "{r}");
     let p = shown(&els, &row(PROD)).unwrap_or_default();
-    // One Postgres marker (FU-11 item 4): the whole `pg17` detail, so no PG chip beside it.
-    assert!(p.contains("pg17") && !p.contains("PG"), "{p}");
+    assert!(p.contains("pg17") && p.contains("PG"), "{p}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

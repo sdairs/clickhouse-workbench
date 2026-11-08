@@ -263,16 +263,17 @@ fn stale(s: &AppState, part: &str, vcx: &ViewCtx<'_>) -> Option<Inspector> {
     let mut body = col().key("local_servers/inspector").w_full().gap(6.0);
     match store.health(&scope) {
         ScopeHealth::Stale { since, code } => {
-            let message = store
-                .last_error(&scope)
-                .map_or_else(|| code.clone(), |e| e.message.clone());
-            body = body.child(
-                text(message)
-                    .key("local_servers/inspector/error")
-                    .font(k.ty.ui)
-                    .color(k.c.text_base)
-                    .wrap(),
-            );
+            let message = store.last_error(&scope).map(|e| e.message.clone());
+            body = body.child(crate::features::cloud_services::inspector::stale_note(
+                s,
+                vcx,
+                "local_servers/inspector/stale",
+                "Couldn't refresh the server list",
+                message.as_deref(),
+                &code,
+                since,
+                s.local_servers.now,
+            ));
             if code == METADATA_INVALID {
                 let lines = store.last_error(&scope).map(|e| e.guidance.clone());
                 for (i, g) in lines.unwrap_or_default().into_iter().enumerate() {
@@ -285,15 +286,6 @@ fn stale(s: &AppState, part: &str, vcx: &ViewCtx<'_>) -> Option<Inspector> {
                     );
                 }
             }
-            body = body.child(
-                text(format!(
-                    "Showing what it listed {} ({code}).",
-                    sections::age(s.local_servers.now - since)
-                ))
-                .font(k.ty.small)
-                .color(k.c.text_muted)
-                .wrap(),
-            );
         }
         _ => {
             body = body.child(text("Refreshed").font(k.ty.ui).color(k.c.text_muted));

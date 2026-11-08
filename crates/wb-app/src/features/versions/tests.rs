@@ -276,6 +276,18 @@ fn version_is_default_offers_remove_anyway_and_never_forces_without_it() {
     assert!(matches!(d.guard, Some(remove::Guard::IsDefault { .. })));
     assert!(rt.find("versions/remove-dialog/force").is_some());
     assert!(rt.find("versions/remove-dialog/choose-default").is_some());
+    // FU-18 20: `default · /fixture/acme` runs it, so the in-use block and its action show.
+    assert_eq!(
+        text_of(&rt, "versions/remove-dialog/in-use-reason").as_deref(),
+        Some("Servers are running this version:")
+    );
+    assert!(rt.find("versions/remove-dialog/in-use").is_some());
+    let force_label = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("versions/remove-dialog/force"))
+        .and_then(|e| e.label);
+    assert_eq!(force_label.as_deref(), Some("Stop them and remove"));
     // "Choose another default" closes it and selects the row; nothing forced.
     click(&mut rt, "versions/remove-dialog/choose-default");
     assert!(rt.state.versions.remove.is_none());
@@ -373,4 +385,35 @@ fn the_available_list_shows_whole_rows() {
         "{rows:.2} rows of {} pt in {shown} pt",
         first[3]
     );
+}
+
+/// FU-18 19: `versions-install-ok` runs the install to its end: 26.10 installed, the toast, and
+/// one more build.
+#[test]
+fn the_install_ok_scene_shows_the_finished_install() {
+    let mut before = AppState::default();
+    super::scenes::populated(&mut before);
+    let mut s = AppState::default();
+    super::scenes::install_ok(&mut s);
+    let n = |s: &AppState| {
+        s.versions
+            .installed
+            .data
+            .as_ref()
+            .map_or(0, |l| l.versions.len())
+    };
+    assert_eq!(n(&s), n(&before) + 1, "the build count updates");
+    let env = rune::Env {
+        system_dark: true,
+        scale: 1.0,
+    };
+    let mut rt = Runtime::new(s, crate::view::view, (1280.0, 800.0), env);
+    rt.poll = Some(crate::shell::poll);
+    for _ in 0..20 {
+        rt.frame(DT);
+    }
+    assert!(rt.find("versions/installed/26.10.1.1023").is_some());
+    assert!(rt.find("versions/available/26.10/spinner").is_none());
+    let toast = text_of(&rt, "toast/job-1").unwrap_or_default();
+    assert!(toast.starts_with("Installed 26.10"), "{toast}");
 }

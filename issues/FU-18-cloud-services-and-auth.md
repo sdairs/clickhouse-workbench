@@ -157,7 +157,8 @@ Size L: if it doesn't fit one branch, build Parts A–B and C–D as two branche
 23. **Docker-down Postgres rows distinguishable (low).** In `local-pg-docker-down`, the two rows read "default ·
     Docker? · PG · dev?" twice. Keep the last-known version or port in the detail. `features/local_postgres`.
 24. **projects-none buttons grouped (low).** The three CTAs sit far left, centre and right, and the command card sits
-    under only one of them. Centre them as one group, or give each its command. `features/projects`.
+    under only one of them. Centre them as one group, or give each its command. `features/projects`. (Correction:
+    that empty state is the Fleet's first-run card, `features/fleet/empty.rs`, which FU-17 owns, so it moves there.)
 25. **Dock bar shortcut legible (low).** In every collapsed-dock scene, the bottom-right "⌃`" hint now reads as a bare
     "^" beside a tilted tick that looks like a broken icon. Keep FU-11 item 15's faint text, not the old filled
     keycaps, but render the backtick so it reads (mono font, or "Ctrl+`"). `shell/dock.rs`. The palette's shortcut
@@ -227,3 +228,12 @@ local_lifecycle,local_postgres,versions,projects,nochctl,schema}`, `widgets/moda
 env-tag resolution (item 2 only), and `fixtures/scenarios/{local-dotenv-not-running,versions-install-ok,
 versions-basic,cloud-service-awaking,cloud-pg-create-ok}.toml` plus new `fixtures/chctl/` files. Not
 `features/fleet`, `features/activity` or `features/commandlog` (FU-17), and not `features/jobs` (FU-19).
+
+## Log
+
+- 2026-11-08 — merged. High: a Postgres create shows the new row and its wait job; a Cloud env/environment/stage tag
+  is a confirmed tag (wb-core `cloud_tag`; a stored app tag still wins), so prod services get the prod badge and
+  Stop/Scale/Delete go through the typed-name confirm. Mediums 3–21 and lows done (create wizard gates, size
+  defaults, error envelopes, awaking state, stale notes, auth labels and actions, credential source, install
+  completes, remove-default block, local menu). Item 35 verified as done by FU-21. Not done: item 24 (lives in
+  fleet/empty.rs, FU-17's), item 27 dropdown width (rune-kit Select). Passed round 1.

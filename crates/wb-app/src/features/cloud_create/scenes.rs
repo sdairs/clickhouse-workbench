@@ -75,8 +75,9 @@ pub fn size_horizontal(s: &mut AppState) {
 pub fn size_profiles(s: &mut AppState) {
     on(s, "cloud-create-profiles");
     let mut f = staging_form();
+    // Inside what unpaid organizations allow (FU-18 7).
     f.min_mem = TextEdit::new("8");
-    f.max_mem = TextEdit::new("128");
+    f.max_mem = TextEdit::new("64");
     wizard(s, f, Step::Size);
     if let Some(w) = s.cloud_create.wizard.as_mut() {
         w.open_select = Some("profile");

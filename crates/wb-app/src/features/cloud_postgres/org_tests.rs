@@ -6,7 +6,7 @@ use rune::Runtime;
 use wb_chctl::fake::FakeChctl;
 
 use super::scenes::{ORG, PG_PROD, PG_REPLICA, pg};
-use super::tests::{app, calls, rect, run_for, runtime};
+use super::tests::{app, calls, click, has, rect, run_for, runtime, shown};
 use super::*;
 
 /// The left edge of `key`'s content: its leftmost visible descendant.
@@ -61,4 +61,26 @@ fn an_open_page_stops_polling_while_the_window_is_unfocused() {
     rt.state.services.set_unfocused(false);
     run_for(&mut rt, 1.0);
     assert_eq!(gets(&fake), held + 1, "focus polls the page again");
+}
+
+/// FU-18 10: an org without Postgres says "No Postgres services" and offers "+ Create
+/// Postgres…", which opens the create dialog for that org.
+#[test]
+fn an_org_without_postgres_offers_to_create_one() {
+    let (s, _, _) = app("cloud-pg-empty", "x");
+    let mut rt = runtime(s);
+    let key = rows::empty_key(scenes::ORG);
+    assert!(
+        shown(&rt, &key).contains("Create Postgres…"),
+        "{}",
+        shown(&rt, &key)
+    );
+    assert!(shown(&rt, &format!("{key}/note")).contains("No Postgres services"));
+    click(&mut rt, &key);
+    let d = rt.state.cloud_postgres.create.as_ref().expect("the dialog");
+    assert_eq!(d.form.org.as_deref(), Some(scenes::ORG));
+    // An org with Postgres has no such row.
+    let (s, _, _) = app("cloud-pg-mixed", "x");
+    let rt = runtime(s);
+    assert!(!has(&rt, &key));
 }

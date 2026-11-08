@@ -506,7 +506,8 @@ fn a_refused_load_shows_the_real_error_not_chctls_update_notice() {
             .model()
             .get("load/db/logs")
             .map(|n| n.label.clone());
-    assert_eq!(label.as_deref(), Some(e.message.as_str()));
+    // FU-18 17: the row's short label; the whole message is in the inspector.
+    assert_eq!(label.as_deref(), Some("No access (497)"));
     let calls = fake.calls().len();
     assert!(calls > 0);
 
@@ -530,4 +531,49 @@ fn a_refused_load_shows_the_real_error_not_chctls_update_notice() {
     r.click("schema/inspector/error/retry");
     r.until("the retry to fail again", |s| failed(s).is_some());
     assert!(fake.calls().len() > calls, "Retry ran the load again");
+}
+
+/// FU-18 17: in `schema-error`, the failed row's label is short and unclipped inside the side
+/// pane, beside Details and Retry.
+#[test]
+fn the_failed_row_label_is_short_and_fits_the_pane() {
+    let mut s = AppState::default();
+    super::scenes::error(&mut s);
+    let env = rune::Env {
+        system_dark: true,
+        scale: 1.0,
+    };
+    let mut rt = Runtime::new(s, crate::view::view, (1280.0, 800.0), env);
+    rt.poll = Some(crate::shell::poll);
+    for i in 0..40 {
+        rt.frame(i as f64 * DT);
+    }
+    let els = rt.elements();
+    let label = els
+        .iter()
+        .find(|e| !e.exiting && e.text.as_deref() == Some("No access (497)"))
+        .expect("the short label");
+    let pane = els
+        .iter()
+        .filter(|e| !e.exiting && e.key.as_deref() == Some("schema/tree-keys"))
+        .map(|e| e.rect)
+        .next()
+        .expect("the side pane");
+    let (l, p) = (label.rect, pane);
+    assert!(
+        l[0] >= p[0] && l[0] + l[2] <= p[0] + p[2] + 0.5,
+        "{l:?} in {p:?}"
+    );
+    // Unclipped: what its ancestors leave visible is the whole of it.
+    let v = label.visible;
+    assert!(
+        (v[2] - l[2]).abs() < 0.5 && (v[3] - l[3]).abs() < 0.5,
+        "clipped: {v:?} of {l:?}"
+    );
+    // And not truncated: the text element's own width holds the whole label.
+    assert!(!els.iter().any(|e| {
+        e.text
+            .as_deref()
+            .is_some_and(|t| t.starts_with("ACCESS_DENI"))
+    }));
 }

@@ -249,10 +249,25 @@ fn a_failed_refresh_keeps_the_rows_dimmed_under_a_footer() {
 
     // Selecting the footer shows the envelope's message; Retry runs the list at once.
     click(&mut rt, &stale);
-    assert_eq!(
-        label(&rt, "local_servers/inspector/error").as_deref(),
-        Some("Local I/O operation failed")
+    // FU-18 11: a human message, the raw code behind Details, and when the list last worked.
+    let els = rt.elements();
+    let root = els
+        .iter()
+        .find(|e| e.key.as_deref() == Some("local_servers/inspector/stale"))
+        .expect("the stale note");
+    let under: String = els
+        .iter()
+        .filter(|e| e.path.starts_with(&root.path))
+        .flat_map(|e| [e.label.clone(), e.text.clone()])
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(under.contains("Local I/O operation failed"), "{under}");
+    assert!(
+        under.contains("Showing the last successful list (from "),
+        "{under}"
     );
+    assert!(!under.contains("just now (io_error)"), "{under}");
     let fake = rt.state.services.fake().cloned().unwrap();
     let n = count(&fake, &LIST);
     click(&mut rt, &format!("{stale}/retry"));
@@ -455,5 +470,50 @@ fn the_list_command_keeps_the_tilde_unquoted() {
     assert_eq!(
         inspector::list_command(Path::new("/fixture/my acme")),
         "cd '/fixture/my acme' && clickhousectl local clickhouse list --json"
+    );
+}
+
+/// FU-18 21: in `local-servers-menu`, every item's label is whole inside the menu, and the
+/// items follow the inspector's order (the lifecycle action first, destructive last).
+#[test]
+fn the_local_server_menu_fits_every_label() {
+    let k = crate::theme::kit();
+    let mut s = AppState::default();
+    super::scenes::menu(&mut s);
+    let mut rt = runtime(s);
+    frames(&mut rt, 0.5);
+    let els = rt.elements();
+    let menu = els
+        .iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some("local_servers/menu-menu"))
+        .map(|e| e.rect)
+        .expect("the open menu");
+    let mut titles = Vec::new();
+    for e in els.iter().filter(|e| {
+        !e.exiting && e.path.contains("local_servers/menu-menu") && e.path.ends_with("/label")
+    }) {
+        let t = e.text.clone().unwrap_or_default();
+        let need = rune::text::measure(&t, &[], k.ty.ui_compact, None).0;
+        assert!(e.rect[2] + 0.5 >= need, "{t} cut: {} < {need}", e.rect[2]);
+        assert!(
+            e.rect[0] >= menu[0] - 0.5 && e.rect[0] + e.rect[2] <= menu[0] + menu[2] + 0.5,
+            "{t} outside the menu"
+        );
+        titles.push(t);
+    }
+    assert!(
+        titles.iter().any(|t| t == "Stop all on this Mac…"),
+        "{titles:?}"
+    );
+    assert!(titles.iter().any(|t| t == "Start Postgres…"), "{titles:?}");
+    assert_eq!(
+        titles.first().map(String::as_str),
+        Some("Start"),
+        "{titles:?}"
+    );
+    assert_eq!(
+        titles.last().map(String::as_str),
+        Some("Remove…"),
+        "{titles:?}"
     );
 }

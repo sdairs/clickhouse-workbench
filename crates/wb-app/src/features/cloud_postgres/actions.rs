@@ -443,8 +443,11 @@ pub fn land_reset(s: &mut AppState) -> bool {
         }) => {
             let store = super::secret_store(s);
             let user = username(s, &target);
-            s.cloud_postgres.reveal =
-                Some(SecretReveal::new(target.clone(), name.clone(), user, pw, store).replacing());
+            s.cloud_postgres.reveal = Some(
+                SecretReveal::new(target.clone(), name.clone(), user, pw, store)
+                    .replacing()
+                    .reset(),
+            );
         }
         Ok(_) => fail(
             s,
