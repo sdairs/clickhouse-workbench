@@ -74,7 +74,8 @@ This issue owns `features/jobs`, so every toast-overlap scene from the other gro
    Test: the pane lists the bound database.
 7. **Generated header comments stay comments (medium).** In `migration-query-tab(-prod)`, soft-wrapped header lines
    ("4 expected differences ignored", "then run it yourself…") start at column 0 without `--`. Wrap the generated
-   header at about 100 columns so no line soft-wraps. `features/migration/generate.rs`. Unit test: every header line
+   header at about 60 columns (the editor shows about 62 with the Schema pane open at 1280×800) so no line
+   soft-wraps. `features/migration/generate.rs`. Unit test: every header line
    starts with `--` and is ≤ 100 columns.
 8. **Dormant agent isn't running (medium).** `dock-dormant-agent`: the sidebar "Claude Code · acme" row has a green ●
    while the dock says "Session ended when the app quit", and the dock tab has no glyph. Use the grey ○ "ended" in the
@@ -115,7 +116,8 @@ This issue owns `features/jobs`, so every toast-overlap scene from the other gro
 14. **Lineage metrics labels and overflow (medium).**
     - `lineage-metrics-errors`: the edge inspector's "Details" and "Query" are bare headings with nothing under them.
       Use the shared envelope's "Details ▾", and show Query as a collapsed SQL block (FU-10 item 11).
-    - `lineage-metrics`: "2/refresh" becomes "2 refreshes" (FU-10 item 12). The rmv_s3 chip stays on one line,
+    - `lineage-metrics`: "2/refresh" becomes "2 rows/refresh" (it counts rows written per refresh, not refreshes;
+      FU-10 item 12). The rmv_s3 chip stays on one line,
       inside the card gap.
     - `lineage-large`: the database chips stop at db04 with no "+15 more". Add a "More ▾" overflow, and clip the
       canvas below the header strip so nodes aren't drawn under it.
@@ -177,3 +179,11 @@ This issue owns `features/jobs`, so every toast-overlap scene from the other gro
 and `fixtures/scenarios/map-fleet.toml` plus any lineage/compare scenario fixtures they need. Not `features/schema` or
 `shell/dock.rs` (FU-18), `features/local_postgres` (FU-18), `features/{fleet,activity,commandlog}` (FU-17), or
 `features/{query,results,export}` (FU-16).
+
+## Log
+
+- 2026-11-08 — merged. Nothing-to-migrate is reachable; ClickPipes sign-in shows only when signed out (no new Cloud
+  calls, cache kept); one expected-differences count; neutral pipe-auth chip; pipe state words; migration header
+  at 60 columns (measured in Inconsolata); dormant agent dot; bridge sessions match the sidebar; lineage lane headers
+  and fit; mermaid fallback; toasts lifted clear of the query status bar; map/compare/bridge/palette details. Passed
+  round 2. Known trade-off: on cloud-pg-restart-done the toast still overlaps card edges (no text or buttons).

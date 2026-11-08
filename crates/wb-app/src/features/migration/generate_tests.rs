@@ -94,8 +94,9 @@ fn cloud_left_equals_its_golden_file() {
     assert_eq!(m.runnable(), 1, "{:#?}", m.planned);
     assert_eq!(m.planned[0].section, Section::Columns);
     assert!(m.planned[0].sql.contains("MODIFY COLUMN country String;"));
-    // geo, logs, rmv_s3 and the database engine.
-    assert_eq!(m.ignored_expected, 4);
+    // geo, logs and rmv_s3; the database engine is labelled apart (FU-19).
+    assert_eq!(m.ignored_expected, 3);
+    assert!(m.ignored_db_engine);
 }
 
 #[test]
@@ -174,7 +175,8 @@ fn drift_equals_its_golden_file() {
     assert!(rmv.sql.contains("SQL SECURITY DEFINER"));
     // Nothing is created for what differs only in expected ways.
     assert!(!m.planned.iter().any(|p| p.object == "geo"));
-    assert_eq!(m.ignored_expected, 2, "geo and the database engine");
+    assert_eq!(m.ignored_expected, 1, "geo; the database engine apart");
+    assert!(m.ignored_db_engine);
 }
 
 /// Index of the first runnable statement about `object`.
@@ -438,7 +440,17 @@ fn a_key_column_type_change_is_unsafe_and_options_reach_the_script() {
         ..opts()
     };
     let m = generate(&compare(&l, &r, &pair()), &o, compared_at());
-    assert!(m.header.contains("add `ON CLUSTER main` where needed"));
+    // The header wraps (FU-19): read it as one run of comment text.
+    let header: Vec<&str> = m
+        .header
+        .lines()
+        .map(|l| l.trim_start_matches('-').trim())
+        .collect();
+    assert!(
+        header
+            .join(" ")
+            .contains("add `ON CLUSTER main` where needed")
+    );
     let sql = m.to_sql();
     assert!(
         sql.contains("ALTER TABLE app.t ADD COLUMN b String AFTER a;"),

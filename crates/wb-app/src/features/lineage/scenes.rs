@@ -170,6 +170,8 @@ pub fn cloud_pipes_signin(s: &mut AppState) {
         f.inputs.clickpipes.clear();
         f.warnings.push(FetchWarning::PipesNeedSignIn);
     }
+    // Signed in with OAuth (read-only): the exit 4 needs an API key, not a sign-in (FU-19).
+    super::pipes_auth::scene_auth(s, "oauth");
     prime(s, &cloud(), f);
     open_at(s, cloud(), None, None);
     fit_for_snap(s);

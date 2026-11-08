@@ -133,14 +133,64 @@ pub fn generate(c: &Comparison, opts: &MigrationOptions, now: SystemTime) -> Mig
     }
     let ignored = ignored(c);
     Migration {
-        header: header(c, opts, now, ignored.len()),
+        header: header(c, opts, now),
         planned: order(items),
-        ignored_expected: ignored.len(),
+        ignored_expected: c.expected_objects(),
+        ignored_db_engine: c.database_engines_differ(),
     }
     .with_ignored(&ignored)
+    .wrapped()
+}
+
+/// Header lines are wrapped to this many columns, so none soft-wraps in the query tab (FU-19):
+/// at 1280×800 with the Schema pane open the editor shows about 62 mono columns, so the issue's
+/// "about 100" would still wrap there. `fu19_tests` checks the scenes' editor fits every line.
+pub const HEADER_COLUMNS: usize = 60;
+
+/// `line` (a `-- ` comment) wrapped at word boundaries to [`HEADER_COLUMNS`]; continuation lines
+/// keep the comment marker and the line's indent, so every line stays a comment.
+pub fn wrap_comment(line: &str) -> Vec<String> {
+    if line.chars().count() <= HEADER_COLUMNS || !line.starts_with("--") {
+        return vec![line.to_owned()];
+    }
+    let body = line.trim_start_matches('-');
+    let indent = body.len() - body.trim_start().len();
+    let lead = format!("--{}", " ".repeat(indent.max(1)));
+    let cont = format!("{lead}  ");
+    let mut out = Vec::new();
+    let mut cur = lead.clone();
+    let mut fresh = true;
+    for word in body.split_whitespace() {
+        let fits =
+            cur.chars().count() + usize::from(!fresh) + word.chars().count() <= HEADER_COLUMNS;
+        if !fresh && !fits {
+            out.push(std::mem::replace(&mut cur, cont.clone()));
+            fresh = true;
+        }
+        if !fresh {
+            cur.push(' ');
+        }
+        cur.push_str(word);
+        fresh = false;
+    }
+    out.push(cur);
+    out
 }
 
 impl Migration {
+    /// The header with every line wrapped to [`HEADER_COLUMNS`].
+    fn wrapped(mut self) -> Migration {
+        let mut h = String::new();
+        for line in self.header.lines() {
+            for l in wrap_comment(line) {
+                h.push_str(&l);
+                h.push('\n');
+            }
+        }
+        self.header = h;
+        self
+    }
+
     /// Lists what was ignored as expected under the header.
     fn with_ignored(mut self, ignored: &[String]) -> Migration {
         if !ignored.is_empty() {
@@ -156,14 +206,6 @@ impl Migration {
 /// Each expected-only difference, as the header lists it.
 fn ignored(c: &Comparison) -> Vec<String> {
     let mut v = Vec::new();
-    if let Some(note) = c.database_engines_differ().then(|| {
-        format!(
-            "database engine: {} vs {}",
-            c.left.db_engine, c.right.db_engine
-        )
-    }) {
-        v.push(note);
-    }
     for o in c
         .objects
         .iter()
@@ -171,23 +213,30 @@ fn ignored(c: &Comparison) -> Vec<String> {
     {
         v.push(format!("{}: {}", o.name, o.reason));
     }
+    // Labelled apart, after the objects the count is about (FU-19).
+    if c.database_engines_differ() {
+        v.push(format!(
+            "database engine: {} vs {}",
+            c.left.db_engine, c.right.db_engine
+        ));
+    }
     v
 }
 
-fn header(c: &Comparison, opts: &MigrationOptions, now: SystemTime, ignored: usize) -> String {
+fn header(c: &Comparison, opts: &MigrationOptions, now: SystemTime) -> String {
     let left = format!("{} · database {}", opts.left_label, c.pair.left_db);
     let right = format!("{} · database {}", opts.right_label, c.pair.right_db);
     let w = left.chars().count().max(right.chars().count());
     let diffs = c.objects.iter().filter(|o| o.category.is_drift()).count();
     let mut h = String::from("-- ClickHouse Workbench migration (generated, not run)\n");
-    h.push_str(&format!("-- Runs on:  {left:<w$}   (LEFT)\n"));
-    h.push_str(&format!("-- Matches:  {right:<w$}   (RIGHT, read only)\n"));
+    h.push_str(&format!("-- Runs on: {left:<w$} (LEFT)\n"));
+    h.push_str(&format!("-- Matches: {right:<w$} (RIGHT, read only)\n"));
     h.push_str(&format!(
         "-- Compared: {} · {} · {} · {} ignored\n",
         wb_core::command_log::utc_iso(now),
         plural(c.objects.len(), "object", "objects"),
         plural(diffs, "difference", "differences"),
-        plural(ignored, "expected difference", "expected differences"),
+        c.expected_label(),
     ));
     h.push_str(
         "-- Nothing in this file has been run. Review every statement, then run it yourself in \

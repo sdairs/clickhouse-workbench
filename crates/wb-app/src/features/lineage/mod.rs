@@ -18,14 +18,18 @@
 
 pub mod canvas;
 pub mod cards;
+#[cfg(test)]
+mod fu19_tests;
 pub mod inspector;
 pub mod metrics;
 pub mod metrics_scenes;
 pub mod metrics_view;
+pub mod pipes_auth;
 pub mod scenes;
 pub mod source;
 #[cfg(test)]
 mod tests;
+mod toolbar;
 mod view;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -205,6 +209,8 @@ pub struct LineageTab {
     pub cull: Option<[f32; 4]>,
     pub diagnostics_open: bool,
     pub details_open: bool,
+    /// The database chips' "+N more ▾" menu is open (FU-19).
+    pub more_open: bool,
 }
 
 /// What stays lit.
@@ -232,6 +238,7 @@ impl LineageTab {
             cull: None,
             diagnostics_open: false,
             details_open: false,
+            more_open: false,
         }
     }
 }

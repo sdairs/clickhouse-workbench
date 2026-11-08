@@ -223,6 +223,8 @@ pub fn rows_page(s: &mut AppState) {
             "pg_users".into(),
             Err("Code 1001: connection refused".into()),
         );
+        // Mid-count: the progress line and "counting…" cells (FU-19).
+        r.counts.running = true;
     }
 }
 

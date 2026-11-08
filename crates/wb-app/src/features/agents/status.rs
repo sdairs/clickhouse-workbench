@@ -38,8 +38,14 @@ pub enum WaitReason {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AgentStatus {
     Running,
-    Waiting { reason: WaitReason },
-    Exited { code: Option<i32> },
+    Waiting {
+        reason: WaitReason,
+    },
+    Exited {
+        code: Option<i32>,
+    },
+    /// Restored after a restart, not started again: the session ended when the app quit (FU-19).
+    Ended,
 }
 
 impl AgentStatus {
@@ -51,6 +57,7 @@ impl AgentStatus {
             AgentStatus::Exited { code: Some(0) } => "exited".to_owned(),
             AgentStatus::Exited { code: Some(c) } => format!("exited {c}"),
             AgentStatus::Exited { code: None } => "exited".to_owned(),
+            AgentStatus::Ended => "ended".to_owned(),
         }
     }
 }

@@ -161,7 +161,26 @@ pub fn fit(tab: &mut LineageTab) -> bool {
 /// centred on its densest viewport's worth of cards ([`densest`]), so the first show is a
 /// populated, readable region rather than ~4 pt cards or the world's empty corner.
 pub fn fit_readable(tab: &mut LineageTab) -> bool {
-    fit_readable_at(tab, FIT_FLOOR, FIT_MIN)
+    // Never below the chips' zoom (FU-19): a graph that fits at [`FIT_FLOOR`] but not at it
+    // opens at it, panned, rather than shrunk to unreadable cards.
+    let z = super::metrics_view::LABEL_ZOOM;
+    let fallback = if fit_zoom(tab).is_some_and(|f| f >= FIT_FLOOR) {
+        z
+    } else {
+        FIT_MIN
+    };
+    fit_readable_at(tab, z, fallback)
+}
+
+/// The zoom ⌘0 would fit the world at, when the viewport is known.
+fn fit_zoom(tab: &LineageTab) -> Option<f32> {
+    let ([vw, vh], sh) = (tab.viewport?, tab.shown.as_ref()?);
+    let [w, h] = sh.size;
+    Some(
+        (0.95 * vw / w.max(1.0))
+            .min(0.95 * vh / h.max(1.0))
+            .min(FIT_MAX),
+    )
 }
 
 /// [`fit_readable`] with its floor and fallback zoom: metrics on (`fit_whole`) fits the whole graph
@@ -454,53 +473,90 @@ fn role_title(r: Role) -> &'static str {
     }
 }
 
-/// Each rank's header role: the role every node in it shares, else `None` (a mixed rank gets no
-/// header, FU-05). The layout's own `RankBand::role` is a 60% majority, which put LANDING over a
-/// rank holding a Kafka source.
+/// Each column's role (FU-19): the first column takes its earliest role (SOURCES when it holds
+/// a source); each later one moves at least one stage on from the column before it (a Kafka
+/// engine table fed by a broker reads LANDING, not a second SOURCES), or, once SERVING is passed,
+/// takes the role most of its nodes share. `None` for an empty rank.
 fn rank_roles(sh: &Shown) -> Vec<Option<Role>> {
-    let mut roles: Vec<Option<Option<Role>>> = vec![None; sh.layout.ranks.len()];
+    const ORDER: [Role; 5] = [
+        Role::Source,
+        Role::Landing,
+        Role::Transform,
+        Role::Target,
+        Role::Serving,
+    ];
+    let mut counts: Vec<std::collections::BTreeMap<Role, usize>> =
+        vec![Default::default(); sh.layout.ranks.len()];
     for (node, b) in sh.graph.nodes.iter().zip(&sh.layout.nodes) {
-        let Some(slot) = roles.get_mut(b.rank) else {
-            continue;
-        };
-        *slot = match *slot {
-            None => Some(Some(node.role)),
-            Some(Some(r)) if r == node.role => Some(Some(r)),
-            Some(_) => Some(None),
-        };
-    }
-    roles.into_iter().map(Option::flatten).collect()
-}
-
-/// Runs of adjacent ranks sharing one header role: `(first rank, role)` per run.
-fn header_runs(roles: &[Option<Role>]) -> Vec<(usize, Role)> {
-    let mut runs = Vec::new();
-    let mut prev = None;
-    for (i, &role) in roles.iter().enumerate() {
-        if let Some(r) = role
-            && prev != Some(r)
-        {
-            runs.push((i, r));
+        if let Some(c) = counts.get_mut(b.rank) {
+            *c.entry(node.role).or_default() += 1;
         }
-        prev = role;
     }
-    runs
+    let next = |r: Role| {
+        ORDER
+            .iter()
+            .position(|o| *o == r)
+            .and_then(|i| ORDER.get(i + 1))
+            .copied()
+    };
+    let mut prev: Option<Role> = None;
+    counts
+        .into_iter()
+        .map(|c| {
+            let earliest = c.keys().next().copied()?;
+            let majority = c
+                .iter()
+                .max_by(|(ra, na), (rb, nb)| na.cmp(nb).then(rb.cmp(ra)))
+                .map(|(r, _)| *r)?;
+            let role = match prev {
+                None => earliest,
+                Some(p) => match next(p) {
+                    Some(n) => majority.max(n),
+                    None => majority,
+                },
+            };
+            prev = Some(role);
+            Some(role)
+        })
+        .collect()
 }
 
-/// The rank column headers along the world's top: one per run of same-role ranks, over its
-/// first rank.
+/// One header per layout column (FU-19), labelled from the column's role and deduplicated: the
+/// second TARGETS column reads "TARGETS 2". An empty column gets an empty label.
+pub fn header_labels(roles: &[Option<Role>]) -> Vec<String> {
+    let mut seen: std::collections::BTreeMap<Role, usize> = Default::default();
+    roles
+        .iter()
+        .map(|r| match r {
+            Some(r) => {
+                let n = seen.entry(*r).or_default();
+                *n += 1;
+                match *n {
+                    1 => role_title(*r).to_owned(),
+                    n => format!("{} {n}", role_title(*r)),
+                }
+            }
+            None => String::new(),
+        })
+        .collect()
+}
+
+/// The column headers along the world's top: one per layout column, over its rank band.
 fn headers(sh: &Shown, th: &Theme) -> El {
     let k = th.kit;
     let mut row = el()
         .key("lineage/headers")
         .pin(Some(0.0), Some(0.0), None, None)
         .size(sh.size[0], HEADER + PAD / 2.0);
-    for (i, role) in header_runs(&rank_roles(sh)) {
+    for (i, label) in header_labels(&rank_roles(sh)).into_iter().enumerate() {
         let Some(band) = sh.layout.ranks.get(i) else {
             continue;
         };
+        if label.is_empty() {
+            continue;
+        }
         row = row.child(
-            text(role_title(role))
+            text(label)
                 .key(format!("lineage/header/{i}"))
                 .font(k.ty.text_xsmall_medium)
                 .color(k.c.text_faint)
@@ -619,23 +675,18 @@ mod tests {
     }
 
     #[test]
-    fn adjacent_same_role_ranks_share_one_header_and_mixed_ranks_get_none() {
+    fn every_column_gets_one_header_and_repeated_roles_are_numbered() {
         use Role::*;
         let roles = [
             Some(Source),
-            Some(Source),
-            None,
             Some(Landing),
-            Some(Transform),
+            Some(Target),
+            Some(Target),
+            None,
         ];
         assert_eq!(
-            header_runs(&roles),
-            [(0, Source), (3, Landing), (4, Transform)]
-        );
-        // A run broken by a mixed rank starts again after it.
-        assert_eq!(
-            header_runs(&[Some(Target), None, Some(Target)]),
-            [(0, Target), (2, Target)]
+            header_labels(&roles),
+            ["SOURCES", "LANDING", "TARGETS", "TARGETS 2", ""]
         );
     }
 

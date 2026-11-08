@@ -22,6 +22,8 @@
 #[cfg(test)]
 mod cap_tests;
 pub mod facts;
+#[cfg(test)]
+mod fu19_tests;
 mod header;
 pub mod scenes;
 #[cfg(test)]

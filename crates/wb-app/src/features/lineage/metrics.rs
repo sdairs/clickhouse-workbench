@@ -739,4 +739,4 @@ pub mod sql;
 
 #[cfg(test)]
 #[path = "metrics_tests.rs"]
-mod tests;
+pub(crate) mod tests;

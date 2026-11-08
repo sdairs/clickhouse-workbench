@@ -105,7 +105,10 @@ fn tab(s: &AppState, t: &TerminalSession, index: usize, count: usize, vcx: &View
     // started, or that couldn't start, has none).
     let status = match t.state {
         super::SessionState::Exited { .. } => true,
-        super::SessionState::Running => t.is_agent(&s.terminal.profiles),
+        // A dormant agent tab says "ended", as its sidebar row does (FU-19).
+        super::SessionState::Running | super::SessionState::Dormant => {
+            t.is_agent(&s.terminal.profiles)
+        }
         _ => false,
     }
     .then(|| crate::features::agents::sidebar::status_of(s, t));

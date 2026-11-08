@@ -31,6 +31,8 @@ const FAINT: f32 = 0.7;
 const TARGET_H: f32 = 56.0;
 const SMALL_H: f32 = 44.0;
 const CHIP_MAX: f32 = 150.0;
+/// An edge chip's height.
+const CHIP_H: f32 = 20.0;
 /// The least zoom a first fit takes.
 pub const FIT_FLOOR: f32 = 0.45;
 /// A fit never zooms in past 1:1 (a near-empty map stays card-sized).
@@ -48,15 +50,22 @@ fn chars(s: &str) -> f32 {
     s.chars().count() as f32
 }
 
-/// A card's size for the layout: targets 200–260 × 56 by name, the rest 160–240 × 44.
+/// Every target card's width: one column of equal cards, so the CH/PG glyphs line up and a long
+/// name truncates in the middle instead of widening its card (FU-19).
+pub const TARGET_W: f32 = 220.0;
+
+/// A small card's second line: hidden when it only repeats the name ("Grafana / Grafana").
+fn shown_detail(n: &InfraNode) -> Option<&str> {
+    (!n.detail.is_empty() && n.detail != n.label).then_some(n.detail.as_str())
+}
+
+/// A card's size for the layout: targets [`TARGET_W`] × 56, the rest 160–240 × 44.
 pub fn size(n: &InfraNode) -> [f32; 2] {
     match n.kind {
-        InfraNodeKind::Target(_) => [
-            (chars(&n.label) * 7.5 + 120.0).clamp(200.0, 260.0),
-            TARGET_H,
-        ],
+        InfraNodeKind::Target(_) => [TARGET_W, TARGET_H],
         _ => [
-            (chars(&n.label).max(chars(&n.detail) * 0.8) * 7.0 + 56.0).clamp(160.0, 240.0),
+            (chars(&n.label).max(shown_detail(n).map_or(0.0, chars) * 0.8) * 7.0 + 56.0)
+                .clamp(160.0, 240.0),
             SMALL_H,
         ],
     }
@@ -162,13 +171,41 @@ fn world_rect(sh: &Shown, r: [f32; 4]) -> [f32; 4] {
 
 fn lane_hint(lane: Lane) -> &'static str {
     match lane {
-        Lane::Local => "No local servers in the open projects",
+        Lane::Local => "No local servers —",
         Lane::Cloud => "No Cloud services (sign in to see them)",
-        Lane::Remote => "No remotes:",
+        Lane::Remote => "No remotes —",
     }
 }
 
-fn band(sh: &Shown, b: &infra::LaneBand, th: &Theme) -> El {
+/// A link-styled button (accent text over a hairline): the empty bands' "Start one…" and
+/// "Register one…" (FU-19), so they read as clickable inside the sentence.
+fn link_button(
+    k: &rune_kit::Kit,
+    label: &str,
+    key: String,
+    on: impl Fn(&mut AppState, &mut rune::Tx) + 'static,
+) -> El {
+    rune::col()
+        .key(key)
+        .role("button")
+        .label(label.to_owned())
+        .cursor(rune::Cursor::Pointer)
+        .child(
+            text(label.to_owned())
+                .font(k.ty.small_medium)
+                .color(k.c.text_accent)
+                .a11y_hidden(),
+        )
+        .child(
+            el().w_full()
+                .h(1.0)
+                .fill(k.alpha(k.c.text_accent, 0.5))
+                .a11y_hidden(),
+        )
+        .on_press_tx(on)
+}
+
+fn band(sh: &Shown, b: &infra::LaneBand, can_start_local: bool, th: &Theme) -> El {
     let k = th.kit;
     let [x, y, w, h] = world_rect(sh, b.rect);
     let key = format!("map/lane/{}", b.lane.key());
@@ -199,21 +236,38 @@ fn band(sh: &Shown, b: &infra::LaneBand, th: &Theme) -> El {
             .center_y()
             .pin(Some(12.0), Some(30.0), None, None)
             .child(
-                text(lane_hint(b.lane))
-                    .font(k.ty.small)
-                    .color(k.c.text_muted),
+                text(match b.lane {
+                    Lane::Local if !can_start_local => "No local servers in the open projects",
+                    lane => lane_hint(lane),
+                })
+                .font(k.ty.small)
+                .color(k.c.text_muted),
             );
-        if b.lane == Lane::Remote {
-            hint = hint.child(
-                Button::new("Register one")
-                    .variant(ButtonVariant::GhostMuted)
-                    .control_size(ControlSize::Small)
-                    .on_press(|s: &mut AppState| {
-                        crate::features::remotes::dialog::open_new(s, None)
-                    })
-                    .build(k)
-                    .key(format!("{key}/register")),
-            );
+        match b.lane {
+            Lane::Remote => {
+                hint = hint.child(link_button(
+                    k,
+                    "Register one…",
+                    format!("{key}/register"),
+                    |s: &mut AppState, _| crate::features::remotes::dialog::open_new(s, None),
+                ));
+            }
+            // The sidebar's "Start one" (`local.start`), when it can run.
+            Lane::Local if can_start_local => {
+                hint = hint.child(link_button(
+                    k,
+                    "Start one…",
+                    format!("{key}/start"),
+                    |s: &mut AppState, tx| {
+                        if let Some(a) = crate::action::find("local.start")
+                            && (a.enabled)(s).is_ok()
+                        {
+                            (a.run)(s, tx);
+                        }
+                    },
+                ));
+            }
+            _ => {}
         }
         e = e.child(hint);
     }
@@ -339,14 +393,17 @@ fn small_card(n: &InfraNode, r: [f32; 4], th: &Theme) -> El {
         _ => ("?", k.c.text_faint),
     };
     let unknown = n.kind == InfraNodeKind::UnknownHost;
-    let mut detail = row().gap(6.0).center_y().child(
-        text(n.detail.clone())
-            .font(k.ty.text_xsmall)
-            .color(k.c.text_muted)
-            .truncate_middle()
-            .shrink()
-            .min_w(0.0),
-    );
+    let mut detail = row().gap(6.0).center_y();
+    if let Some(d) = shown_detail(n) {
+        detail = detail.child(
+            text(d.to_owned())
+                .font(k.ty.text_xsmall)
+                .color(k.c.text_muted)
+                .truncate_middle()
+                .shrink()
+                .min_w(0.0),
+        );
+    }
     if unknown {
         let id = n.id.clone();
         detail = detail.child(el().grow(1.0)).child(
@@ -395,10 +452,72 @@ fn small_card(n: &InfraNode, r: [f32; 4], th: &Theme) -> El {
     if unknown { card.opacity(FAINT) } else { card }
 }
 
+/// A chip's width for `label`.
+fn chip_w(label: &str) -> f32 {
+    (chars(label) * 6.6 + 20.0).min(CHIP_MAX)
+}
+
+/// A chip's world rect centred on layout point `at`.
+pub fn chip_rect(sh: &Shown, label: &str, at: [f32; 2]) -> [f32; 4] {
+    let w = chip_w(label);
+    [
+        at[0] + sh.offset[0] - w / 2.0,
+        at[1] + sh.offset[1] - CHIP_H / 2.0,
+        w,
+        CHIP_H,
+    ]
+}
+
+fn overlaps(a: [f32; 4], b: [f32; 4]) -> bool {
+    a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
+}
+
+/// Each edge's chip centre (layout coordinates): its route's label point, nudged up or down by a
+/// chip's height until it overlaps no chip placed before it. Live edges go first, then stale ones,
+/// so a stale chip (40%) never sits on a live one (FU-19, `map-stale`).
+pub fn chip_positions(sh: &Shown) -> Vec<[f32; 2]> {
+    let edges: Vec<(&InfraEdge, [f32; 2])> = sh
+        .graph
+        .edges
+        .iter()
+        .zip(&sh.lay.layout.edges)
+        .map(|(e, r)| (e, r.label_at))
+        .collect();
+    let mut out: Vec<[f32; 2]> = edges.iter().map(|(_, at)| *at).collect();
+    let mut placed: Vec<[f32; 4]> = Vec::new();
+    let order = (0..edges.len())
+        .filter(|&i| !edges[i].0.stale)
+        .chain((0..edges.len()).filter(|&i| edges[i].0.stale));
+    for i in order {
+        let (e, at) = edges[i];
+        let Some(label) = e.label.as_deref() else {
+            continue;
+        };
+        let step = CHIP_H + 4.0;
+        let mut pos = at;
+        for n in 0u32..12 {
+            let dy = if n == 0 {
+                0.0
+            } else {
+                let k = n.div_ceil(2) as f32;
+                if n % 2 == 1 { k * step } else { -k * step }
+            };
+            let p = [at[0], at[1] + dy];
+            pos = p;
+            if !placed.iter().any(|q| overlaps(*q, chip_rect(sh, label, p))) {
+                break;
+            }
+        }
+        placed.push(chip_rect(sh, label, pos));
+        out[i] = pos;
+    }
+    out
+}
+
 fn edge_chip(e: &InfraEdge, at: [f32; 2], sh: &Shown, selected: bool, th: &Theme) -> Option<El> {
     let k = th.kit;
     let label = e.label.clone()?;
-    let w = (chars(&label) * 6.6 + 20.0).min(CHIP_MAX);
+    let w = chip_w(&label);
     let id = e.id.clone();
     let chip = row()
         .key(edge_key(&e.id.0))
@@ -406,12 +525,12 @@ fn edge_chip(e: &InfraEdge, at: [f32; 2], sh: &Shown, selected: bool, th: &Theme
         .label(label.clone())
         .pin(
             Some(at[0] + sh.offset[0] - w / 2.0),
-            Some(at[1] + sh.offset[1] - 10.0),
+            Some(at[1] + sh.offset[1] - CHIP_H / 2.0),
             None,
             None,
         )
         .w(w)
-        .h(20.0)
+        .h(CHIP_H)
         .px(6.0)
         .radius(k.radius.sm)
         .center()
@@ -438,6 +557,8 @@ fn edge_chip(e: &InfraEdge, at: [f32; 2], sh: &Shown, selected: bool, th: &Theme
 fn canvas_view(s: &AppState, sh: &Shown, th: &Theme) -> El {
     let k = th.kit;
     let [w, h] = sh.size;
+    let can_start_local =
+        crate::action::find("local.start").is_some_and(|a| (a.enabled)(s).is_ok());
     let layer = |shape: rune::Shape, key: &'static str| {
         rune::canvas(shape)
             .key(key)
@@ -459,7 +580,7 @@ fn canvas_view(s: &AppState, sh: &Shown, th: &Theme) -> El {
         .live_scale(&s.map.cam.live_zoom)
         .child(column_headers(sh, th));
     for b in &sh.lay.lanes {
-        world = world.child(band(sh, b, th));
+        world = world.child(band(sh, b, can_start_local, th));
     }
     world = world
         .child(layer(fresh, "map/edges"))
@@ -471,9 +592,10 @@ fn canvas_view(s: &AppState, sh: &Shown, th: &Theme) -> El {
             _ => small_card(n, r, th),
         });
     }
-    for (e, route) in sh.graph.edges.iter().zip(&sh.lay.layout.edges) {
+    let at = chip_positions(sh);
+    for (e, at) in sh.graph.edges.iter().zip(at) {
         let selected = s.map.selected_edge.as_ref() == Some(&e.id);
-        world = world.children(edge_chip(e, route.label_at, sh, selected, th));
+        world = world.children(edge_chip(e, at, sh, selected, th));
     }
     el().key("map/canvas")
         .w_full()
@@ -526,10 +648,22 @@ fn canvas_view(s: &AppState, sh: &Shown, th: &Theme) -> El {
         })
 }
 
-fn mermaid_body(sh: &Shown, th: &Theme) -> Option<El> {
+/// The Mermaid fallback's width when the pane hasn't been laid out (the 1280×800 window's main
+/// column, less padding).
+const MERMAID_W: f32 = 680.0;
+
+fn mermaid_body(s: &AppState, sh: &Shown, th: &Theme) -> Option<El> {
     let k = th.kit;
-    let card =
-        rune_kit::mermaid::render(&infra::to_mermaid(&sh.graph), &MarkdownStyle::from_kit(k))?;
+    // Fitted to the pane's width (scaled down as far as it takes), so client nodes aren't cut at
+    // the right edge; taller diagrams scroll (FU-19).
+    let w = s
+        .map
+        .viewport
+        .map_or(MERMAID_W, |v| (v[0] - 32.0).max(240.0));
+    let style = MarkdownStyle::from_kit(k)
+        .diagram_max_width(w)
+        .diagram_min_scale(0.0);
+    let card = rune_kit::mermaid::render(&infra::to_mermaid(&sh.graph), &style)?;
     Some(
         col()
             .key("map/mermaid")
@@ -561,7 +695,7 @@ pub fn view(s: &AppState, _id: TabId, _cx: &mut Cx<AppState>, vcx: &mut ViewCtx<
     let head = super::header::header(s, vcx);
     let body = match &s.map.shown {
         Some(sh) if super::mermaid_renderer(s) => {
-            mermaid_body(sh, th).unwrap_or_else(|| canvas_view(s, sh, th))
+            mermaid_body(s, sh, th).unwrap_or_else(|| canvas_view(s, sh, th))
         }
         Some(sh) => canvas_view(s, sh, th),
         None => shell_mod::empty_state(

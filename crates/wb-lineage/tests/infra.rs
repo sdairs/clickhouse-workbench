@@ -67,6 +67,7 @@ fn fleet() -> InfraInputs {
         clickpipes: f.clickpipes,
         consumers: f.consumers,
         pairs: f.pairs,
+        ..InfraInputs::default()
     }
 }
 
@@ -458,4 +459,33 @@ fn mermaid_has_a_subgraph_per_lane_and_dashed_pairs() {
         assert!(m.contains(&format!("subgraph {lane}")), "{m}");
     }
     assert_eq!(m.matches("-.->").count(), 1, "{m}");
+}
+
+#[test]
+fn mermaid_declares_every_target_in_its_lane_and_suffixes_postgres() {
+    let i = fleet();
+    let m = infra::to_mermaid(&infra::extract(&i));
+    // Every lane holds every one of its targets (FU-19: Cloud showed only prod-eu).
+    for lane in Lane::ALL {
+        let body: String = m
+            .split(&format!("subgraph {} [", lane.key()))
+            .nth(1)
+            .and_then(|rest| rest.split("    end\n").next())
+            .unwrap_or_default()
+            .to_owned();
+        for t in i.targets.iter().filter(|t| t.lane == lane) {
+            let label = if t.postgres {
+                format!("{} (PG)", t.label)
+            } else {
+                t.label.clone()
+            };
+            assert!(
+                body.contains(&format!("[\"{label}\"]")),
+                "{lane:?} {label}: {m}"
+            );
+        }
+    }
+    // The local CH and PG `default`s read apart.
+    assert_eq!(m.matches("[\"default (PG)\"]").count(), 1, "{m}");
+    assert_eq!(m.matches("[\"default\"]").count(), 1, "{m}");
 }

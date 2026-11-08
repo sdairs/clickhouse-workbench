@@ -1,6 +1,7 @@
 //! What a migration is (WB-040 "Data and commands"): the options, the sections a statement sits
 //! in, what each statement is ([`Disposition`]), and the script ([`Migration::to_sql`]). Pure.
 
+use crate::features::compare::compare::expected_label;
 use std::collections::BTreeMap;
 
 /// How the script is written.
@@ -135,8 +136,10 @@ pub struct Migration {
     pub header: String,
     /// In script order.
     pub planned: Vec<Planned>,
-    /// Objects (and the database engine) that differ only in expected ways: nothing generated.
+    /// Objects that differ only in expected ways (the Compare chip's count): nothing generated.
     pub ignored_expected: usize,
+    /// The databases' engines differ too (an expected difference, labelled apart: FU-19).
+    pub ignored_db_engine: bool,
 }
 
 impl Migration {
@@ -170,6 +173,11 @@ impl Migration {
             *m.entry(p.section).or_insert(0) += 1;
         }
         m
+    }
+
+    /// The ignored expected differences in Compare's words ([`expected_label`]).
+    pub fn ignored_label(&self) -> String {
+        expected_label(self.ignored_expected, self.ignored_db_engine)
     }
 
     /// Statements that would run (the rest are commented).

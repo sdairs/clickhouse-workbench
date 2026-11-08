@@ -133,7 +133,9 @@ pub fn subtitle(n: &Node) -> String {
             d("source"),
             d("pipe_state").filter(|_| n.state != NodeState::Paused),
         ) {
-            (Some(src), Some(st)) => format!("ClickPipe · {src} · {}", st.to_lowercase()),
+            (Some(src), Some(st)) => {
+                format!("ClickPipe · {src} · {}", wb_lineage::pipe_state_word(&st))
+            }
             (Some(src), None) => format!("ClickPipe · {src}"),
             _ => "ClickPipe".into(),
         },
@@ -161,13 +163,24 @@ pub fn bytes(b: u64) -> String {
     }
 }
 
-/// The state badge: refresh failed, dictionary failed, missing, paused.
+/// A paused node's word: a ClickPipe's from the shared pipe vocabulary, else "paused".
+pub fn paused_word(n: &Node) -> String {
+    n.detail
+        .get("pipe_state")
+        .map_or_else(|| "paused".to_owned(), |st| wb_lineage::pipe_state_word(st))
+}
+
+/// The state badge: refresh failed, dictionary failed, missing, paused or stopped.
 pub fn badge(n: &Node) -> Option<(&'static str, bool)> {
     match (&n.state, n.kind) {
         (_, NodeKind::Missing) => Some(("missing", true)),
         (NodeState::Failed { .. }, NodeKind::RefreshableView) => Some(("refresh failed", true)),
         (NodeState::Failed { .. }, NodeKind::Dictionary) => Some(("dictionary failed", true)),
         (NodeState::Failed { .. }, _) => Some(("failed", true)),
+        // A stopped ClickPipe says "stopped", as the map does (FU-19).
+        (NodeState::Paused, NodeKind::ClickPipe) if paused_word(n) == "stopped" => {
+            Some(("stopped", false))
+        }
         (NodeState::Paused, _) => Some(("paused", false)),
         _ if n.flags.missing_target => Some(("target missing", true)),
         _ => None,

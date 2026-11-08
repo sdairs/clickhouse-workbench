@@ -15,6 +15,7 @@ pub mod overlay;
 pub mod sql;
 
 pub use extract::extract;
+pub use extract::pipe_state_word;
 pub use layout::{EdgeRoute, Layout, LayoutOptions, NodeBox, RankBand, layout};
 pub use model::{
     ClickPipeRow, DatabaseRow, Diagnostic, DictionaryRow, Edge, EdgeId, EdgeKind, ExtractOptions,

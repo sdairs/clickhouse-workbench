@@ -79,8 +79,9 @@ fn job_row(s: &AppState, j: &Job, selected: bool, now: f64, vcx: &ViewCtx<'_>) -
             IconButton::new(k.glyph.close)
                 .variant(IconButtonVariant::GhostMuted)
                 .control_size(ControlSize::Small)
-                .label("Cancel")
-                .help("Cancel: stops watching; a change already sent may still apply")
+                // Says what it does, as the inspector's "Stop watching" does (FU-19).
+                .label("Stop watching")
+                .help("Stop watching: a change already sent may still apply")
                 .on_press(move |s: &mut AppState| s.jobs.runner.cancel(id))
                 .build(k)
                 .key(format!("jobs/row/{}/cancel", id.0)),

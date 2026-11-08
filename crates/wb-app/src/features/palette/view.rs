@@ -14,7 +14,7 @@ use crate::theme;
 const WIDTH: f32 = 640.0;
 const TOP: f32 = 72.0;
 /// The list's height at most: about nine rows.
-const LIST_MAX: f32 = 400.0;
+const LIST_MAX: f32 = 440.0;
 const ROW: f32 = 34.0;
 const ROW_TALL: f32 = 50.0;
 
@@ -24,7 +24,11 @@ pub fn item_key(it: &PaletteItem) -> String {
 }
 
 fn keybind(k: &rune_kit::Kit, shortcut: &str, ghost: bool) -> Option<El> {
-    let caps = Chord::parse(shortcut).ok()?.keycaps();
+    // A bare in-tab key ("M", from a title's "(M)": FU-19) is one keycap; anything else a chord.
+    let caps = match (shortcut.chars().next(), shortcut.chars().nth(1)) {
+        (Some(c), None) if c.is_ascii_alphanumeric() => vec![c.to_ascii_uppercase().to_string()],
+        _ => Chord::parse(shortcut).ok()?.keycaps(),
+    };
     let v = if ghost {
         KeybindVariant::Ghost
     } else {
@@ -100,10 +104,18 @@ pub fn overlay(s: &AppState, _: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) {
         .key("palette/input");
 
     let mut rows = Vec::with_capacity(ps.results.len());
-    let mut height = 0.0;
+    // The list ends on a row boundary: a tall row is never cut between its title and its
+    // command line (FU-19); the rest scroll.
+    let mut height: f32 = 0.0;
+    let mut full = true;
     for (i, it) in ps.results.iter().enumerate() {
         let tall = it.command.is_some() || it.disabled.is_some();
-        height += if tall { ROW_TALL } else { ROW };
+        let h = if tall { ROW_TALL } else { ROW };
+        if full && height + h <= LIST_MAX {
+            height += h;
+        } else {
+            full = false;
+        }
         rows.push(item_row(th, it, ps.active == Some(i), i, ps.results.len()));
     }
     let pending = ps.is_pending();
@@ -112,7 +124,7 @@ pub fn overlay(s: &AppState, _: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) {
         .role("listbox")
         .label("Results")
         .w_full()
-        .h(height.min(LIST_MAX))
+        .h(height)
         .scroll(ScrollSpec {
             stick_bottom: false,
         })

@@ -37,7 +37,7 @@ pub fn summary(p: &Preview) -> String {
         "{} to run, {} commented out (UNSAFE, DROP, MANUAL, REVIEW), {} ignored",
         plural(runs, "statement"),
         plural(commented, "block"),
-        plural(p.migration.ignored_expected, "expected difference")
+        p.migration.ignored_label()
     )
 }
 
@@ -99,10 +99,12 @@ pub fn overlay(s: &AppState, _cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) {
         .pb(16.0)
         .gap(12.0);
     if nothing {
-        let why = if p.migration.ignored_expected > 0 {
+        let m = &p.migration;
+        let why = if m.ignored_expected > 0 || m.ignored_db_engine {
             format!(
                 "Nothing to change on {}: the only differences ({}) are expected ones.",
-                p.left_name, p.migration.ignored_expected
+                p.left_name,
+                m.ignored_label()
             )
         } else {
             format!("Nothing to change on {}.", p.left_name)

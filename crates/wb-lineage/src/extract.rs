@@ -15,6 +15,7 @@ use crate::sql::{self, SelectRefs};
 
 mod dictionaries;
 mod pipes;
+pub use pipes::pipe_state_word;
 
 pub fn extract(inputs: &Inputs, opts: &ExtractOptions) -> Graph {
     let mut builder = Builder::new(inputs, opts);

@@ -193,12 +193,43 @@ pub fn rows_page(s: &AppState, vcx: &ViewCtx<'_>) -> El {
                 )
                 .child(button),
         );
-    let num = |v: Option<u64>| {
-        v.map_or_else(
-            || "—".to_owned(),
-            crate::features::connections::history_view::thousands,
-        )
-    };
+    let countable: Vec<&str> = c
+        .objects
+        .iter()
+        .filter(|o| worker::countable(&o.engine))
+        .map(|o| o.name.as_str())
+        .collect();
+    // Progress while counting (FU-19): how many tables have both sides' count back.
+    let done = countable
+        .iter()
+        .filter(|n| (0..2).all(|i| r.counts.exact[i].contains_key(**n)))
+        .count();
+    if running {
+        out = out.child(
+            row()
+                .key("compare/rows/progress")
+                .w_full()
+                .gap(6.0)
+                .center_y()
+                .pb(4.0)
+                .child(
+                    rune_kit::Spinner::new()
+                        .size(12.0)
+                        .color(vcx.th.t.status(crate::theme::StatusHue::Transition))
+                        .build(k)
+                        .a11y_hidden(),
+                )
+                .child(
+                    text(format!(
+                        "Counting… {done} of {} tables, 4 at a time",
+                        countable.len()
+                    ))
+                    .font(k.ty.small)
+                    .color(k.c.text_muted),
+                ),
+        );
+    }
+    let stopped = !running && r.counts.exact.iter().any(|m| !m.is_empty());
     // Each count cell says what it holds, or why there is none (FU-10).
     let exact = |i: usize, name: &str| -> (String, Option<String>) {
         let inv = if i == 0 { &c.left } else { &c.right };
@@ -215,6 +246,10 @@ pub fn rows_page(s: &AppState, vcx: &ViewCtx<'_>) -> El {
             None if r.counts.running => (
                 "counting…".to_owned(),
                 Some("Counting, 4 tables at a time".to_owned()),
+            ),
+            None if stopped => (
+                "skipped".to_owned(),
+                Some("Skipped: counting stopped before this table".to_owned()),
             ),
             None => (
                 "not run".to_owned(),
@@ -258,12 +293,22 @@ pub fn rows_page(s: &AppState, vcx: &ViewCtx<'_>) -> El {
     for o in c.objects.iter().filter(|o| worker::countable(&o.engine)) {
         let lt = c.left.objects.get(&o.name).and_then(|x| x.total_rows);
         let rt = c.right.objects.get(&o.name).and_then(|x| x.total_rows);
-        let cell = |t: String, w: f32| {
-            text(t)
+        // A total_rows cell: the number, or "skipped" with why (FU-19: a bare "—" said nothing).
+        let cell = |v: Option<u64>, w: f32| match v {
+            Some(n) => text(crate::features::connections::history_view::thousands(n))
                 .font(k.ty.mono)
                 .color(k.c.text_base)
                 .w(w)
+                .align(Align::End),
+            None => text("skipped")
+                .font(k.ty.mono)
+                .color(k.c.text_faint)
+                .w(w)
                 .align(Align::End)
+                .help(format!(
+                    "Skipped: system.tables reports no total_rows for {} tables",
+                    o.engine
+                )),
         };
         // A count cell: the count (or why none, muted, with the reason as its tooltip) and, on
         // an engine whose count() reads a remote source, a muted ⚠ inside the column.
@@ -326,8 +371,8 @@ pub fn rows_page(s: &AppState, vcx: &ViewCtx<'_>) -> El {
                         .w(120.0)
                         .help(engines),
                 )
-                .child(cell(num(lt), 104.0))
-                .child(cell(num(rt), 104.0))
+                .child(cell(lt, 104.0))
+                .child(cell(rt, 104.0))
                 .child(count_cell(0, 92.0))
                 .child(count_cell(1, 92.0)),
         );

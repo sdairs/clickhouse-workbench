@@ -24,6 +24,8 @@
 pub mod banners;
 pub mod detect;
 pub mod env;
+#[cfg(test)]
+mod fu19_tests;
 pub mod mcp_config;
 pub mod profiles;
 pub mod scenes;

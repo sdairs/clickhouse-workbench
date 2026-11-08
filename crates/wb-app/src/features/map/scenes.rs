@@ -10,7 +10,8 @@
 //!   `ch-shard-c:9000`, and the remembered `default ⇢ prod-eu` compare pair.
 //! - `map-loading`: the fleet with `prod-eu` and `ch-shard-a` still fetching.
 //! - `map-stale`: the fleet with `ch-shard-b` unreachable (its `remote()` edge from the 12:04
-//!   fetch, at 40%) and a Cloud service whose ClickPipes need sign-in.
+//!   fetch, at 40%), signed in with OAuth so `clickpipe list` exits 4: "ClickPipes need an API
+//!   key", and `prod-eu`'s 12:04 pipe edges drawn stale (FU-19).
 //! - `map-mermaid`: the fleet in the view-only Mermaid renderer.
 //! - `map-one-org`, `map-load-more`: `cloud-nine-orgs` with one organization's lane (FU-21).
 
@@ -268,16 +269,20 @@ pub fn loading(s: &mut AppState) {
 
 pub fn stale(s: &mut AppState) {
     fleet(s);
+    // Signed in with OAuth (read-only, as the toolbar says): `clickpipe list` exits 4 (FU-19).
+    crate::features::lineage::pipes_auth::scene_auth(s, "oauth");
     let b = shard(SHARD_B);
     facts::prime(s, &b, graph(&b.key()), Vec::new(), None, AS_OF);
-    // prod-eu-reader's `clickpipe list` exited 4.
+    // prod-eu keeps its 12:04 pipe rows, drawn stale; prod-eu-reader never had any.
     let reader = TargetId::CloudService {
         org: ORG.into(),
         id: "00000000-0000-4000-8000-000000000006".into(),
     };
-    let e = s.map.facts.entries.entry(reader).or_default();
-    e.pipes_need_sign_in = true;
-    e.fetched_at = Some(0.0);
+    for t in [prod_eu(), reader] {
+        let e = s.map.facts.entries.entry(t).or_default();
+        e.pipes_need_sign_in = true;
+        e.fetched_at = Some(0.0);
+    }
     show(s);
 }
 

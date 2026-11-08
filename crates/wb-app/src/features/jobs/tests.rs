@@ -205,12 +205,11 @@ fn actions_are_sorted_and_enabled_as_documented() {
     assert_eq!(enabled, [false, false, false, true]);
 }
 
-#[test]
-fn the_toast_stack_hides_the_pane_text_under_it() {
+fn scene_runtime(name: &str) -> Runtime<AppState> {
     let (_, scene) = crate::scenes::SCENES
         .iter()
-        .find(|(n, _)| *n == "jobs-toasts")
-        .expect("the jobs-toasts scene");
+        .find(|(n, _)| *n == name)
+        .unwrap_or_else(|| panic!("the {name} scene"));
     let mut s = AppState::default();
     scene(&mut s);
     let env = Env {
@@ -223,44 +222,94 @@ fn the_toast_stack_hides_the_pane_text_under_it() {
     for _ in 0..90 {
         rt.frame(DT);
     }
-    let els = rt.elements();
-    let path_of = |pred: &dyn Fn(&rune::ElementInfo) -> bool| {
-        els.iter()
-            .find(|e| !e.exiting && pred(e))
-            .map(|e| (e.path.clone(), e.rect))
-    };
-    let tray = els
-        .iter()
-        .find(|e| e.key.as_deref() == Some("toast-region"))
-        .expect("the toast region");
-    // One opaque tray: the gaps between toasts are filled, not see-through.
-    assert!(tray.fill.a >= 1.0, "the stack's tray is not opaque");
-    let (region_path, region) = (tray.path.clone(), tray.rect);
-    let (detail_path, detail) =
-        path_of(&|e| e.text.as_deref() == Some("Select something to see its details."))
-            .expect("the inspector's empty-state detail");
-    let inside = |r: [f32; 4], o: [f32; 4]| {
-        r[0] >= o[0] && r[1] >= o[1] && r[0] + r[2] <= o[0] + o[2] && r[1] + r[3] <= o[1] + o[3]
-    };
-    let apart = |a: [f32; 4], b: [f32; 4]| {
-        a[0] + a[2] <= b[0] || b[0] + b[2] <= a[0] || a[1] + a[3] <= b[1] || b[1] + b[3] <= a[1]
-    };
-    assert!(
-        apart(detail, region) || inside(detail, region),
-        "the stack's edge cuts the detail line: {detail:?} vs {region:?}"
-    );
-    // Where the line is under the stack, the stack is drawn on top at every point, gaps included.
-    if !apart(detail, region) {
-        for i in 0..=20 {
-            for j in 0..=2 {
-                let x = detail[0] + detail[2] * i as f32 / 20.0;
-                let y = detail[1] + detail[3] * j as f32 / 2.0;
-                let top = rt.element_at(x, y).expect("something drawn");
-                assert_ne!(top.path(), detail_path, "the detail shows at ({x}, {y})");
+    rt
+}
+
+fn overlaps(a: [f32; 4], b: [f32; 4]) -> bool {
+    a[0] < b[0] + b[2] - 0.5
+        && b[0] < a[0] + a[2] - 0.5
+        && a[1] < b[1] + b[3] - 0.5
+        && b[1] < a[1] + a[3] - 0.5
+}
+
+/// FU-19 item 15: at 1280×800, in every scene that showed a toast over what it reports on, the
+/// stack sits in the main column above the dock: it covers no button (dock rows' copy, close and
+/// reveal, the inspector's cards) and nothing of the inspector; nor, in the migration tab, its
+/// results hint and status line, nor any text of the restarted service's page.
+#[test]
+fn toasts_never_cover_a_button_or_the_inspector() {
+    for name in [
+        "bridge-action-toast",
+        "cloud-job-unknown",
+        "cloud-pg-restart-done",
+        "export-done-toast",
+        "export-failed",
+        "jobs-toasts",
+        "migration-query-tab",
+        "migration-query-tab-prod",
+    ] {
+        let rt = scene_runtime(name);
+        let els = rt.elements();
+        let region = els
+            .iter()
+            .find(|e| e.key.as_deref() == Some("toast-region") && !e.exiting)
+            .unwrap_or_else(|| panic!("{name}: no toast"));
+        let (rpath, r) = (region.path.clone(), region.rect);
+        assert!(r[2] > 0.0 && r[3] > 0.0, "{name}: {r:?}");
+        for e in els.iter().filter(|e| {
+            e.role == "button"
+                && !e.exiting
+                && e.opacity > 0.0
+                && e.rect[2] > 0.0
+                && !e.path.starts_with(&rpath)
+        }) {
+            assert!(
+                !overlaps(r, e.rect),
+                "{name}: the toast {r:?} covers button {:?} {:?} at {:?}",
+                e.key,
+                e.label,
+                e.rect
+            );
+        }
+        let s = &rt.state.shell;
+        if s.inspector.is_open() {
+            assert!(
+                r[0] + r[2] <= 1280.0 - s.inspector.width() + 0.5,
+                "{name}: over the inspector"
+            );
+        }
+        let dock_top = 800.0 - if s.dock.open { s.dock.height } else { 32.0 };
+        assert!(r[1] + r[3] <= dock_top + 0.5, "{name}: over the dock");
+        // The text these scenes named as cut: the query tab's results hint and editor status
+        // line, and every text of the restarted service's page.
+        let named: &[&str] = match name {
+            "migration-query-tab" | "migration-query-tab-prod" => {
+                &["results/empty", "query/status-text"]
+            }
+            _ => &[],
+        };
+        for key in named {
+            let (t, _) = rt
+                .presented(key)
+                .unwrap_or_else(|| panic!("{name}: no {key}"));
+            assert!(
+                !overlaps(r, t),
+                "{name}: the toast {r:?} covers {key} at {t:?}"
+            );
+        }
+        if name == "cloud-pg-restart-done" {
+            for e in els.iter().filter(|e| {
+                e.role == "text"
+                    && !e.exiting
+                    && e.opacity > 0.0
+                    && e.rect[2] > 0.0
+                    && !e.path.starts_with(&rpath)
+            }) {
                 assert!(
-                    top.path().starts_with(&region_path),
-                    "{} is on top at ({x}, {y}), not the stack",
-                    top.path()
+                    !overlaps(r, e.rect),
+                    "{name}: the toast {r:?} covers text {:?} at {:?}",
+                    e.text,
+                    e.rect
                 );
             }
         }
