@@ -3,7 +3,7 @@
 //! newest, consecutive identical SQL on a target collapsed to one row `×N`. Up/Down in the
 //! search move the cursor row, Return opens it in a new query tab. Each row: first line of SQL
 //! (mono, highlighted), target badge, relative time, outcome, rows/elapsed; the cursor row shows
-//! Open / Insert / Run again / Copy / Forget, and the context menu has them all with Pin.
+//! Open / Insert / Run again and "…" (the context menu: Pin, Copy SQL, Forget), on one line.
 
 use std::time::{Duration, SystemTime};
 
@@ -410,22 +410,23 @@ fn actions(id: Uuid, key: &str, k: &Kit) -> El {
                 .build(k)
                 .key(format!("{key}/run")),
         )
-        .child(
-            b("Copy")
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                    if let Some(e) = s.history.entry(id) {
-                        tx.copy(e.sql.clone());
-                    }
-                })
-                .build(k)
-                .key(format!("{key}/copy")),
-        )
-        .child(
-            b("Forget")
-                .on_press(move |s: &mut AppState| super::forget(s, id))
-                .build(k)
-                .key(format!("{key}/forget")),
-        )
+        .child(more(id, key, k))
+}
+
+/// The menu's anchor when "…" opened it: [`menu`] hangs it under that button.
+const FROM_MORE: PointerPress = PointerPress { x: -1.0, y: -1.0 };
+
+/// "…": the row's context menu (Pin, Copy SQL, Forget, …) hanging from the button, so the cursor
+/// row's actions stay on one line (FU-16 item 14).
+fn more(id: Uuid, key: &str, k: &Kit) -> El {
+    let more_key = format!("{key}/more");
+    Button::new("…")
+        .variant(ButtonVariant::Outline)
+        .control_size(ControlSize::Small)
+        .help("More: Pin, Copy SQL, Forget")
+        .on_press(move |s: &mut AppState| s.history.menu = Some((id, FROM_MORE)))
+        .build(k)
+        .key(more_key)
 }
 
 /// The row context menu, built into the overlay layer; returns its zero-size trigger.
@@ -440,6 +441,16 @@ pub fn menu(s: &AppState, vcx: &mut ViewCtx<'_>) -> El {
     };
     let pinned = e.pinned;
     let done = |s: &mut AppState| s.history.menu = None;
+    // Opened from "…": under that button (its last layout), read only while the menu is open.
+    let p = if p == FROM_MORE {
+        let more = format!("history/row/{id}/more");
+        rune::memo::layout(&more).map_or(p, |r| PointerPress {
+            x: r[0],
+            y: r[1] + r[3],
+        })
+    } else {
+        p
+    };
     context_menu("history/menu", trigger, Some(p))
         .item(
             MenuItem::new("Open in new tab").on_select_tx(move |s: &mut AppState, _tx| {

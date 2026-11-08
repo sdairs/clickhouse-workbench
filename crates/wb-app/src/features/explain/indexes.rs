@@ -1,7 +1,14 @@
 //! Explain → Indexes: what each MergeTree read's indexes kept, from the Plan's JSON (no extra
 //! query). One row per index per `ReadFromMergeTree`, in plan order: table, index type (a skip
-//! index with its name and type), keys, condition, parts and granules `selected/initial`, a bar
-//! of the share of granules skipped, and the search algorithm when the server reports one.
+//! index with its name; its type and granularity in the caption and the tooltip), condition,
+//! parts and granules `selected/initial` (with a bar of the share of granules skipped), and keys.
+//! The search algorithm, when the server reports one, goes in the caption.
+//!
+//! Layout beside the schema pane and inspector at 1280 × 800 (≈ 410 points, FU-16 item 2):
+//! Type at its natural width, Condition flexing to the rest (never less than the narrower of
+//! its widest value and [`CONDITION_CAP`], the full text in a tooltip), Parts and Granules
+//! narrow, the skipped share folded into Granules as a bar, and Keys last at their natural
+//! width: the part that scrolls sideways under the fade.
 
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -14,22 +21,20 @@ use crate::feature::ViewCtx;
 use crate::state::AppState;
 
 pub const TABLE_KEY: &str = "explain-indexes";
-const BAR_W: f32 = 20.0;
-/// Room for "100%" at `text_small` with tabular figures, right-aligned so the bars line up.
-const PCT_W: f32 = 30.0;
-/// The Condition column's least width: a dozen mono characters of a range such as
-/// `(d in [19389, +Inf))`, the rest in its tooltip. Small enough that Type, Keys, Condition,
-/// Parts and Granules all fit the query column beside the schema pane and inspector at
-/// 1280 × 800 (FU-11 item 12); only Skipped scrolls in there.
-const CONDITION_MIN: f32 = 100.0;
-/// Cell padding (2 × 10) + bar + gap + PCT_W, so "100%" stays inside the border and the
-/// "Skipped" header fits.
-const SKIPPED_W: f32 = 2.0 * PAD + BAR_W + 6.0 + PCT_W;
-/// Space either side of a cell's content: tighter than the kit's 10 so that, beside the schema
-/// pane and inspector at 1280 × 800, five columns plus a readable Condition fit (FU-11 item 12).
+/// The skipped-share bar inside the Granules cell.
+const BAR_W: f32 = 16.0;
+/// The Condition column's least width: room for a range such as `(d in [20485, +Inf))`, and
+/// small enough that Type, Condition, Parts and Granules clear the fade beside the schema pane
+/// and inspector at 1280 × 800; a longer condition ellipsizes with the whole text in its tooltip.
+const CONDITION_CAP: f32 = 160.0;
+const CONDITION_FLOOR: f32 = 100.0;
+/// Space either side of a cell's content: tighter than the kit's 10 (FU-11 item 12).
 const PAD: f32 = 6.0;
 /// Cell padding (2 × PAD) plus a point of slack so a measured label never rounds into "…".
 const CELL_PAD: f32 = 2.0 * PAD + 2.0;
+/// The tooltip of a skip index's condition read from the statement.
+pub const INFERRED_HELP: &str =
+    "From the statement's WHERE: the server doesn't report a skip index's condition";
 
 fn rows_of(s: &AppState) -> usize {
     match &super::current(s).plan {
@@ -38,9 +43,7 @@ fn rows_of(s: &AppState) -> usize {
     }
 }
 
-/// The index's kind and name ("PrimaryKey", "Skip iv"): the part of [`kind`] the Type column
-/// always fits. A skip index's description ("bloom_filter GRANULARITY 1") ellipsizes after it,
-/// with the whole label in the tooltip.
+/// The index's kind and name ("PrimaryKey", "Skip iv"): the Type column's whole text.
 pub(super) fn kind_name(i: &IndexUse) -> String {
     match &i.name {
         Some(n) => format!("{} {n}", i.kind),
@@ -48,6 +51,7 @@ pub(super) fn kind_name(i: &IndexUse) -> String {
     }
 }
 
+/// The kind, name and a skip index's description: the Type cell's tooltip.
 fn kind(i: &IndexUse) -> String {
     match (&i.name, &i.description) {
         (Some(n), Some(d)) => format!("{} {n} · {d}", i.kind),
@@ -56,28 +60,146 @@ fn kind(i: &IndexUse) -> String {
     }
 }
 
-fn skipped_bar(k: &rune_kit::Kit, i: &IndexUse, ink: rune::Color) -> El {
-    let Some(share) = i.skipped() else {
-        return text("—").font(k.ty.text_small).color(k.c.text_faint);
+/// The top-level `AND` terms of `sql`'s WHERE (outside quotes and brackets), trimmed.
+fn where_terms(sql: &str) -> Vec<String> {
+    let upper = sql.to_ascii_uppercase();
+    let Some(at) = find_word(&upper, "WHERE", 0) else {
+        return Vec::new();
     };
-    row()
-        .gap(6.0)
-        .center_y()
-        .child(
-            el().w(BAR_W)
+    let body = &sql[at + 5..];
+    let ub = &upper[at + 5..];
+    let stops = [
+        "GROUP BY", "ORDER BY", "LIMIT", "SETTINGS", "FORMAT", "HAVING", "QUALIFY", "UNION",
+        "WINDOW",
+    ];
+    let end = stops
+        .iter()
+        .filter_map(|w| find_word(ub, w, 0))
+        .min()
+        .unwrap_or(body.len());
+    let body = body[..end].trim().trim_end_matches(';');
+    let mut out = Vec::new();
+    let (mut depth, mut quote, mut start) = (0i32, None::<u8>, 0usize);
+    let bytes = body.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let c = bytes[i];
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None => match c {
+                b'\'' | b'"' | b'`' => quote = Some(c),
+                b'(' | b'[' => depth += 1,
+                b')' | b']' => depth -= 1,
+                _ if depth == 0
+                    && body[i..].len() >= 5
+                    && body[i..i + 5].eq_ignore_ascii_case(" AND ") =>
+                {
+                    out.push(body[start..i].trim().to_owned());
+                    start = i + 5;
+                    i += 4;
+                }
+                _ => {}
+            },
+        }
+        i += 1;
+    }
+    out.push(body[start..].trim().to_owned());
+    out.retain(|t| !t.is_empty());
+    out
+}
+
+/// `word` in `upper` (already upper-cased) as a whole word, from byte `from`.
+fn find_word(upper: &str, word: &str, from: usize) -> Option<usize> {
+    let mut at = from;
+    while let Some(i) = upper[at..].find(word) {
+        let i = at + i;
+        let before = upper[..i].bytes().last();
+        let after = upper[i + word.len()..].bytes().next();
+        let edge = |b: Option<u8>| b.is_none_or(|b| !(b.is_ascii_alphanumeric() || b == b'_'));
+        if edge(before) && edge(after) {
+            return Some(i);
+        }
+        at = i + word.len();
+    }
+    None
+}
+
+/// The identifiers in `text`, quoted strings left out.
+fn identifiers(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut quote = None::<char>;
+    let mut cur = String::new();
+    for c in text.chars() {
+        if let Some(q) = quote {
+            if c == q {
+                quote = None;
+            }
+            continue;
+        }
+        if c == '\'' || c == '"' {
+            quote = Some(c);
+            continue;
+        }
+        if c.is_ascii_alphanumeric() || c == '_' {
+            cur.push(c);
+        } else if !cur.is_empty() {
+            out.push(std::mem::take(&mut cur));
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out.retain(|w| !w.starts_with(|c: char| c.is_ascii_digit()));
+    out
+}
+
+/// A skip index's condition, which the server doesn't report (26.9 sends only its name and
+/// description): the WHERE terms of `sql` that use no column another index of the same read
+/// has as a key. `None` when there is no such term (FU-16 item 2).
+pub fn skip_condition(sql: &str, idx: &[IndexUse], i: usize) -> Option<String> {
+    let me = idx.get(i)?;
+    if me.condition.is_some() || me.kind != "Skip" {
+        return None;
+    }
+    let keyed: Vec<String> = idx
+        .iter()
+        .filter(|o| o.table == me.table && o.kind != "Skip")
+        .flat_map(|o| o.keys.iter().flat_map(|k| identifiers(k)))
+        .collect();
+    let rest: Vec<String> = where_terms(sql)
+        .into_iter()
+        .filter(|t| {
+            let ids = identifiers(t);
+            !ids.is_empty() && !ids.iter().any(|w| keyed.contains(w))
+        })
+        .collect();
+    (!rest.is_empty()).then(|| rest.join(" AND "))
+}
+
+/// The Granules cell: a small bar of the share of granules skipped (its percentage the tooltip
+/// and the key), then `selected/initial`.
+fn granules_cell(k: &rune_kit::Kit, i: &IndexUse, ink: rune::Color) -> El {
+    let words = format!("{}/{}", i.granules.0, i.granules.1);
+    let mut r = row().w_full().gap(4.0).center_y().justify_end();
+    if let Some(share) = i.skipped() {
+        let pct = format!("{:.0}", share * 100.0);
+        r = r.child(
+            el().key(format!("explain/indexes/skipped/{pct}"))
+                .w(BAR_W)
                 .h(6.0)
                 .radius(3.0)
                 .fill(k.c.layer_03)
+                .help(format!("{pct}% of granules skipped"))
                 .child(el().w(BAR_W * share).h(6.0).radius(3.0).fill(ink)),
-        )
-        .child(
-            text(format!("{:.0}%", share * 100.0))
-                .key(format!("explain/indexes/skipped/{:.0}", share * 100.0))
-                .font(k.ty.text_small.features("'tnum' 1"))
-                .color(k.c.text_muted)
-                .align(Align::End)
-                .w(PCT_W),
-        )
+        );
+    }
+    r.child(
+        text(words)
+            .font(k.ty.mono)
+            .color(k.c.text_base)
+            .align(Align::End),
+    )
 }
 
 /// The width that fits the widest of `texts` in `font` (plus the cell's padding), never less
@@ -125,13 +247,38 @@ pub fn table(s: &AppState, idx: &[IndexUse], vcx: &mut ViewCtx<'_>) -> El {
     if tables.len() > 1 {
         t = t.column(TableColumn::new("table", "Table").width(90.0).min(60.0));
     }
-    // Type (kind and name; a skip index's description ellipsizes) and Keys at their natural
-    // width, measured in their own fonts; Parts and Granules as two columns at the width of
-    // their header or widest value; Condition takes the rest, never less than CONDITION_MIN
-    // (FU-11 item 12). Skipped comes last: in a narrow column it is the part that scrolls
-    // sideways, and the fade says so.
-    let type_w = natural(rows.iter().map(kind_name), k.ty.ui, 60.0);
-    let keys_w = natural(rows.iter().map(|i| i.keys.join(", ")), k.ty.mono, 36.0);
+    let sql = super::active(s)
+        .map(|(_, e)| e.sql.to_string())
+        .unwrap_or_default();
+    let conds: Arc<Vec<(Option<String>, bool)>> = Arc::new(
+        (0..rows.len())
+            .map(|i| match &rows[i].condition {
+                Some(c) => (Some(c.clone()), false),
+                None => (skip_condition(&sql, &rows, i), true),
+            })
+            .collect(),
+    );
+    // A skip index's type and granularity go in the caption (the Type cell keeps its name).
+    caption.extend(rows.iter().filter_map(|i| {
+        let (n, d) = (i.name.as_ref()?, i.description.as_ref()?);
+        Some(format!("{n}: {d}"))
+    }));
+    let type_w = natural(rows.iter().map(kind_name), k.ty.ui, 60.0).max(natural(
+        std::iter::once("Type".to_owned()),
+        style.header_font,
+        0.0,
+    ));
+    let keys_w = natural(rows.iter().map(|i| i.keys.join(", ")), k.ty.mono, 0.0).max(natural(
+        std::iter::once("Keys".to_owned()),
+        style.header_font,
+        0.0,
+    ));
+    let cond_w = natural(
+        conds.iter().filter_map(|c| c.0.clone()),
+        k.ty.mono,
+        CONDITION_FLOOR,
+    )
+    .min(CONDITION_CAP);
     let parts_w = natural(
         rows.iter().map(|i| format!("{}/{}", i.parts.0, i.parts.1)),
         k.ty.mono,
@@ -142,28 +289,28 @@ pub fn table(s: &AppState, idx: &[IndexUse], vcx: &mut ViewCtx<'_>) -> El {
         style.header_font,
         0.0,
     ));
-    let granules_w = natural(
+    let granules_w = (natural(
         rows.iter()
             .map(|i| format!("{}/{}", i.granules.0, i.granules.1)),
         k.ty.mono,
         0.0,
-    )
-    .max(natural(
-        std::iter::once("Granules".to_owned()),
-        style.header_font,
-        0.0,
-    ));
-    let mut min_w = type_w + keys_w + CONDITION_MIN + parts_w + granules_w + SKIPPED_W;
+    ) + BAR_W
+        + 4.0)
+        .max(natural(
+            std::iter::once("Granules".to_owned()),
+            style.header_font,
+            0.0,
+        ));
+    let mut min_w = type_w + cond_w + parts_w + granules_w + keys_w;
     if tables.len() > 1 {
         min_w += 90.0;
     }
     t = t
         .column(TableColumn::new("type", "Type").width(type_w))
-        .column(TableColumn::new("keys", "Keys").width(keys_w))
         .column(
             TableColumn::new("condition", "Condition")
                 .flex(1.0)
-                .min(CONDITION_MIN),
+                .min(cond_w),
         )
         .column(
             TableColumn::new("parts", "Parts")
@@ -175,7 +322,7 @@ pub fn table(s: &AppState, idx: &[IndexUse], vcx: &mut ViewCtx<'_>) -> El {
                 .width(granules_w)
                 .align(Align::End),
         )
-        .column(TableColumn::new("skipped", "Skipped").width(SKIPPED_W));
+        .column(TableColumn::new("keys", "Keys").width(keys_w));
 
     let t = t
         .cell(move |_: &AppState, r: usize, c: &str| {
@@ -184,47 +331,36 @@ pub fn table(s: &AppState, idx: &[IndexUse], vcx: &mut ViewCtx<'_>) -> El {
             };
             match c {
                 "table" => Cell::text(i.table.clone().unwrap_or_default()).muted(),
-                "type" => {
-                    let t = kind(i);
-                    Cell::el(
-                        text(t.clone())
-                            .font(kit.ty.ui)
-                            .color(kit.c.text_base)
-                            .truncate()
-                            .help_when_truncated(t)
-                            .w_full()
-                            .min_w(0.0),
-                    )
-                }
-                "keys" => {
-                    let keys = i.keys.join(", ");
-                    Cell::el(
-                        text(keys.clone())
-                            .font(kit.ty.mono)
-                            .color(kit.c.text_base)
-                            .truncate()
-                            .help_when_truncated(keys)
-                            .w_full()
-                            .min_w(0.0),
-                    )
-                }
-                // A skip index's JSON carries no condition (26.9 sends only its name and
-                // description), so "—" is what the server said, not a parse miss.
-                "condition" => match &i.condition {
-                    Some(c) => Cell::el(
+                "type" => Cell::el(
+                    text(kind_name(i))
+                        .font(kit.ty.ui)
+                        .color(kit.c.text_base)
+                        .help(kind(i)),
+                ),
+                "keys" => Cell::text(i.keys.join(", ")).mono(),
+                "condition" => match conds.get(r) {
+                    Some((Some(c), inferred)) => Cell::el(
                         text(c.clone())
+                            .key(format!("explain/indexes/condition/{r}"))
                             .font(kit.ty.mono)
-                            .color(kit.c.text_base)
+                            .color(if *inferred {
+                                kit.c.text_muted
+                            } else {
+                                kit.c.text_base
+                            })
                             .truncate()
-                            .help_when_truncated(c.clone())
+                            .help(if *inferred {
+                                format!("{c} · {INFERRED_HELP}")
+                            } else {
+                                c.clone()
+                            })
                             .w_full()
                             .min_w(0.0),
                     ),
-                    None => Cell::text("—").muted(),
+                    _ => Cell::text("—").muted(),
                 },
                 "parts" => Cell::text(format!("{}/{}", i.parts.0, i.parts.1)).mono(),
-                "granules" => Cell::text(format!("{}/{}", i.granules.0, i.granules.1)).mono(),
-                "skipped" => Cell::el(skipped_bar(&kit, i, bar_ink)),
+                "granules" => Cell::el(granules_cell(&kit, i, bar_ink)),
                 _ => Cell::text(""),
             }
         })
@@ -237,7 +373,9 @@ pub fn table(s: &AppState, idx: &[IndexUse], vcx: &mut ViewCtx<'_>) -> El {
             text(caption.join(" · "))
                 .key("explain/indexes/table")
                 .font(k.ty.small)
-                .color(k.c.text_muted),
+                .color(k.c.text_muted)
+                .wrap()
+                .w_full(),
         );
     }
     c.child(
@@ -272,4 +410,45 @@ pub fn view(s: &AppState, plan: &Arc<Vec<PlanNode>>, vcx: &mut ViewCtx<'_>) -> E
         .grow(1.0)
         .min_h(0.0)
         .child(table(s, &idx, vcx))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn where_terms_split_at_top_level_and_only() {
+        assert_eq!(
+            where_terms(
+                "SELECT 1 FROM t WHERE a = 'x AND y' AND (b OR c AND d) AND e IN (1, 2) ORDER BY a"
+            ),
+            ["a = 'x AND y'", "(b OR c AND d)", "e IN (1, 2)"]
+        );
+        assert!(where_terms("SELECT 1 FROM t").is_empty());
+        assert_eq!(where_terms("select * from t where k <= 299;"), ["k <= 299"]);
+    }
+
+    /// The plan cassette's skip index (`iv`, bloom_filter on `v`): the server sends no condition,
+    /// so it is read from the statement's WHERE: `v = 7`, the one term no other index keys.
+    #[test]
+    fn the_skip_index_condition_is_parsed_from_the_fixture() {
+        let mut s = AppState::default();
+        crate::features::explain::scenes::indexes(&mut s);
+        let plan = match &super::super::current(&s).plan {
+            super::super::Load::Ready(p) => p.clone(),
+            _ => panic!("the indexes scene has no plan"),
+        };
+        let idx = indexes(&plan);
+        let skip = idx
+            .iter()
+            .position(|i| i.kind == "Skip")
+            .unwrap_or_else(|| panic!("no skip index in {idx:?}"));
+        assert_eq!(idx[skip].condition, None, "the server now sends it");
+        let stmt = crate::features::explain::scenes::STMT;
+        assert_eq!(skip_condition(stmt, &idx, skip).as_deref(), Some("v = 7"));
+        // Indexes with their own condition are left as the server gave them.
+        for i in (0..idx.len()).filter(|i| *i != skip) {
+            assert_eq!(skip_condition(stmt, &idx, i), None);
+        }
+    }
 }

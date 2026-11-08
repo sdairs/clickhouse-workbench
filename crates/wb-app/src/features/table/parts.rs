@@ -272,13 +272,13 @@ pub fn view(s: &AppState, id: TabId, p: &TablePage, vcx: &ViewCtx<'_>) -> El {
     let loaded = if p.parts.grouped {
         match &p.parts.groups {
             Load::Ready(_) => None,
-            Load::Failed(e) => Some(super::header::error_box(e, id, vcx)),
+            Load::Failed(e) => Some(super::header::error_box(e, id, p, vcx)),
             _ => Some(super::header::loading(k, "Reading parts…")),
         }
     } else {
         match &p.parts.rows {
             Load::Ready(_) => None,
-            Load::Failed(e) => Some(super::header::error_box(e, id, vcx)),
+            Load::Failed(e) => Some(super::header::error_box(e, id, p, vcx)),
             _ => Some(super::header::loading(k, "Reading parts…")),
         }
     };

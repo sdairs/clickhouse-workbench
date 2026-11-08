@@ -116,7 +116,7 @@ Small fixes from the post-wave snapshot reviews, built in the next wave like any
 | [FU-13](FU-13-cloud-auth-real-run.md) | Cloud auth in a real run: create the Cloud cwd, show spawn failures, always offer Sign in, notice outside logins | wb-app | S | 016, 017 | done |
 | [FU-14](FU-14-chctl-notice-masks-errors.md) | chctl's update notice masks real errors (strip it, schema pane error envelope) | wb-chctl, wb-app | S | 004, 024-c, 029 | done |
 | [FU-15](FU-15-scene-fixtures-and-determinism.md) | Scene fixtures and determinism (auth status rule everywhere, `fake-chctl:` guard, scene clock, failed-check chip); do first | wb-chctl, wb-app | S | 005, FU-13 | done |
-| [FU-16](FU-16-results-explain-table.md) | Results, explain and table page: FU-11 items that did not land (Export/Chart clip, indexes, columns), query/history fixes | wb-app | M | FU-15, FU-11 | todo |
+| [FU-16](FU-16-results-explain-table.md) | Results, explain and table page: FU-11 items that did not land (Export/Chart clip, indexes, columns), query/history fixes | wb-app | M | FU-15, FU-11 | done |
 | [FU-17](FU-17-activity-and-recent-activity.md) | Activity, Fleet and command log: failure/unknown wording, log on completion, one summary mapper, Fleet agrees with the sidebar | wb-core, wb-app | M | FU-15, 046, FU-11 | todo |
 | [FU-18](FU-18-cloud-services-and-auth.md) | Cloud services and auth (Postgres create row, prod tag + typed Stop, scrim, wizard gates, auth actions), local/versions fixes | wb-core, wb-app | L | FU-15, FU-12, FU-13 | todo |
 | [FU-19](FU-19-map-migration-lineage-dock.md) | Map, migration, compare, lineage, dock, toasts and palette (ClickPipes sign-in, lane headers, fit, expected counts) | wb-lineage, wb-app | M | FU-15, FU-10, FU-12 | todo |

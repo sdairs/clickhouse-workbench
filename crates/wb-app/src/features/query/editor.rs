@@ -255,6 +255,84 @@ pub fn error_position(
     }
 }
 
+/// The server's message with its positions in editor terms (FU-16 item 5): each "position N"
+/// (1-based, counted from the start of the statement sent) becomes "line L, col C" of the
+/// editor, and the server's own "(line N, col M)", which counts from that statement, is
+/// dropped. In a multi-statement buffer the message then agrees with "At line 3, column 11" and
+/// the status bar. The message's positions are mapped by the same shift as the parsed one, so a
+/// marker or clause the app put before the statement doesn't count. Without a range or a parsed
+/// position the message is left as it is.
+pub fn editor_message(
+    text: &str,
+    range: Option<&std::ops::Range<usize>>,
+    se: &wb_query::error::ServerError,
+) -> String {
+    const WORD: &str = "position ";
+    let msg = &se.message;
+    let (Some(r), Some(p)) = (range, se.position) else {
+        return msg.clone();
+    };
+    if r.end > text.len() {
+        return msg.clone();
+    }
+    let number = |from: usize| -> Option<(usize, usize, usize)> {
+        let i = from + msg[from..].find(WORD)?;
+        let at = i + WORD.len();
+        let len = msg[at..].bytes().take_while(u8::is_ascii_digit).count();
+        let n = msg[at..at + len].parse().ok()?;
+        Some((i, at + len, n))
+    };
+    let Some(shift) = number(0).and_then(|(_, _, n)| n.checked_sub(p.byte + 1)) else {
+        return msg.clone();
+    };
+    let mut out = String::with_capacity(msg.len());
+    let mut at = 0;
+    while let Some((i, end, n)) = number(at) {
+        out.push_str(&msg[at..i]);
+        match n.checked_sub(shift + 1) {
+            Some(b) => {
+                let mut abs = (r.start + b).min(r.end);
+                while !text.is_char_boundary(abs) {
+                    abs -= 1;
+                }
+                let (l, c) = line_col(text, abs);
+                out.push_str(&format!("line {l}, col {c}"));
+            }
+            None => out.push_str(&msg[i..end]),
+        }
+        at = end;
+    }
+    out.push_str(&msg[at..]);
+    strip_line_col(&out)
+}
+
+/// `s` without the server's " (line N, col M)" groups.
+fn strip_line_col(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find(" (line ") {
+        let tail = &rest[i + " (line ".len()..];
+        let n1 = tail.bytes().take_while(u8::is_ascii_digit).count();
+        let after = &tail[n1..];
+        let ok = n1 > 0 && after.starts_with(", col ");
+        let n2 = after
+            .get(", col ".len()..)
+            .map_or(0, |a| a.bytes().take_while(u8::is_ascii_digit).count());
+        let close = after
+            .get(", col ".len() + n2..)
+            .is_some_and(|a| a.starts_with(')'));
+        if ok && n2 > 0 && close {
+            out.push_str(&rest[..i]);
+            rest = &after[", col ".len() + n2 + 1..];
+        } else {
+            out.push_str(&rest[..i + 1]);
+            rest = &rest[i + 1..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// The status bar: `Ln 12, Col 5 · statement 2/3 · UTF-8`, or a flash. The route (`HTTP` /
 /// `Query API`) is the toolbar's chip beside the target, not repeated here (FU-11 item 15).
 pub fn status_bar(tab: &QueryTab, now: f64, k: &Kit) -> El {
@@ -409,5 +487,29 @@ mod tests {
         assert_eq!(line_col(text, abs), (3, 11), "the status bar's Ln/Col");
         // No statement range: the server's own numbers.
         assert_eq!(error_position(text, None, &p), "At line 2, column 11");
+    }
+
+    /// `query-error-mark` (FU-16 item 5): the server counts "position 21 … (line 2, col 11)" in
+    /// the second statement; the message names the editor's line 3, column 11, as the chip and
+    /// the status bar do.
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn a_multi_statement_error_message_names_editor_lines() {
+        let text = crate::features::query::scenes::ERRORING;
+        let start = text.find("SELECT 1,").unwrap();
+        let range = start..text.rfind(';').unwrap();
+        let se =
+            wb_query::error::parse_exception(crate::features::query::scenes::SYNTAX_ERROR).unwrap();
+        let msg = editor_message(text, Some(&range), &se);
+        assert!(msg.contains("failed at line 3, col 11 ('2')"), "{msg}");
+        assert!(!msg.contains("position 21"), "{msg}");
+        assert!(!msg.contains("(line 2, col 11)"), "{msg}");
+        let p = se.position.unwrap();
+        assert_eq!(
+            error_position(text, Some(&range), &p),
+            "At line 3, column 11"
+        );
+        // No range: the server's own words.
+        assert_eq!(editor_message(text, None, &se), se.message);
     }
 }

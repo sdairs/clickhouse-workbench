@@ -318,10 +318,14 @@ fn actions(s: &AppState, id: TabId, ready: &Readiness, vcx: &ViewCtx<'_>) -> El 
     let running = s.query.tabs.get(&id).is_some_and(|t| t.running());
     // FU-07: the Query API can't send `{name:Type}` parameters.
     let blocked = super::run::params_need_direct(s, id);
+    // On the guessed Query API route Run stays enabled (FU-07) and says what it needs (FU-16 8).
+    let guessed = !blocked && params_on_guessed_api(s, id);
     let small = |b: Button| {
         let b = b.control_size(ControlSize::Small);
         if blocked {
             b.help(crate::features::history::params::NEEDS_DIRECT)
+        } else if guessed {
+            b.help(crate::features::history::params::NEEDS_DIRECT_GUESS)
         } else {
             b
         }
@@ -426,4 +430,23 @@ fn run_fix(s: &mut AppState, id: TabId, fix: Fix, tx: &mut Tx) {
         kind: ToastKind::Info,
         action: None,
     });
+}
+
+/// Whether `tab` has `{name:Type}` parameters on the inventory's guessed Query API route, before
+/// a resolve: Run stays enabled (a saved password resolves to HTTP, FU-07), but says why it may
+/// fail, so the bar's note and the buttons agree (FU-16 item 8).
+pub fn params_on_guessed_api(s: &AppState, tab: TabId) -> bool {
+    let guessed = s.query.tabs.get(&tab).is_some_and(|t| t.route.is_none())
+        && matches!(
+            super::run::readiness(s, tab),
+            Readiness::Ready {
+                route: Route::QueryApi,
+                ..
+            }
+        );
+    guessed
+        && s.history
+            .params
+            .get(&tab)
+            .is_some_and(|p| !p.list.is_empty())
 }

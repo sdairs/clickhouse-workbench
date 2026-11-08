@@ -166,6 +166,18 @@ pub fn line(s: &AppState, id: TabId, vcx: &mut ViewCtx<'_>) -> El {
     )
 }
 
+/// `(i, n)` for entry `e`, the `i`-th of the run's `n` statements, once an earlier one of them has
+/// answered: the connection is up, so the line says which statement runs, not "connecting…"
+/// (FU-16 item 6). `None` before any statement answered.
+pub fn statement_of(t: &super::state::QueryTab, e: &ResultEntry) -> Option<(usize, usize)> {
+    let entries = &t.results.entries;
+    let i = entries.iter().position(|x| std::ptr::eq(x, e))?;
+    let answered = entries.iter().any(|x| {
+        !std::ptr::eq(x, e) && (x.status.source.is_some() || matches!(x.state, EntryState::Done(_)))
+    });
+    (answered && entries.len() > 1).then_some((i + 1, entries.len()))
+}
+
 fn running(
     s: &AppState,
     id: TabId,
@@ -196,7 +208,10 @@ fn running(
                     .map_or_else(|| "the service".to_owned(), |t| t.display_name.clone());
                 format!("waking {name}…")
             }
-            _ => "connecting…".to_owned(),
+            _ => match statement_of(t, e) {
+                Some((i, n)) => format!("running statement {i}/{n}…"),
+                None => "connecting…".to_owned(),
+            },
         };
         return bar
             .child(glyph("⟳", amber, k))

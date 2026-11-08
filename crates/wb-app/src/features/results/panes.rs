@@ -49,39 +49,125 @@ pub fn tabs(e: &ResultEntry) -> Vec<(&'static str, &'static str)> {
     v
 }
 
-/// The segmented control over the sub-tabs, with the sort spinner at its end.
+/// The "More ▾" chip's key: the sub-tabs that don't fit beside Export (FU-16 item 1).
+pub const MORE_KEY: &str = "results/panes-more";
+/// The bar's width before its first layout: the query column beside the schema pane and the
+/// inspector at 1280 × 800, so a one-frame snapshot already lays out as the settled one.
+const GUESS_W: f32 = 410.0;
+/// Room the sort spinner takes when it shows.
+const SPINNER_W: f32 = 84.0;
+/// Space kept between the sub-tabs and Export.
+const BAR_GAP: f32 = 8.0;
+
+/// A small ghost button's width for `label`.
+fn button_w(label: &str, k: &rune_kit::Kit) -> f32 {
+    rune::text::measure(label, &[], k.ty.small_medium, None).0 + 2.0 * 10.0 + 2.0
+}
+
+/// One segment's width: the control's equal segments are as wide as the widest label.
+fn segment_w(titles: &[&str], k: &rune_kit::Kit) -> f32 {
+    let font = rune::TextStyle {
+        line_height: 13.0,
+        ..k.ty.ui
+    };
+    titles
+        .iter()
+        .map(|t| rune::text::measure(t, &[], font, None).0)
+        .fold(0.0_f32, f32::max)
+        + 2.0 * 12.0
+        + 2.0
+}
+
+/// Which of `n` sub-tabs show in a bar `avail` points wide, the rest going into "More ▾": as many
+/// as fit in order, the selected one always shown (it takes the last shown place). Returns the
+/// shown indexes in order and whether "More ▾" is needed.
+pub fn fit_tabs(
+    n: usize,
+    sel: Option<usize>,
+    avail: f32,
+    seg: f32,
+    export_w: f32,
+    more_w: f32,
+) -> (Vec<usize>, bool) {
+    let room = (avail - export_w - BAR_GAP).max(0.0);
+    if seg * n as f32 <= room {
+        return ((0..n).collect(), false);
+    }
+    let k = (((room - more_w - BAR_GAP).max(0.0) / seg).floor() as usize).clamp(1, n);
+    let mut shown: Vec<usize> = (0..k).collect();
+    if let Some(sel) = sel.filter(|s| *s >= k && *s < n) {
+        shown.pop();
+        shown.push(sel);
+    }
+    (shown, true)
+}
+
+/// The segmented control over the sub-tabs, with the sort spinner at its end. Export ▾ is laid
+/// out first, pinned right at its natural width; the sub-tabs take what is left, and those that
+/// don't fit go into "More ▾". Nothing is clipped (FU-16 item 1).
 pub fn switcher(s: &AppState, id: TabId, e: &ResultEntry, vcx: &mut ViewCtx<'_>) -> El {
     let k = vcx.th.kit;
     let tabs = tabs(e);
     let current = e.pane_id();
     let titles: Vec<&str> = tabs.iter().map(|t| t.1).collect();
     let sel = tabs.iter().position(|t| t.0 == current);
-    let ids: Vec<&'static str> = tabs.iter().map(|t| t.0).collect();
-    let control = SegmentedControl::new(&titles, sel)
+    let seg = segment_w(&titles, k);
+    let mut export_w = button_w("Export ▾", k);
+    if e.sorting() {
+        export_w += SPINNER_W;
+    }
+    let more_w = button_w("More ▾", k);
+    let avail = rune::memo::layout_with("results/bar", |r| r[2]).unwrap_or(GUESS_W);
+    let (shown, more) = fit_tabs(tabs.len(), sel, avail, seg, export_w, more_w);
+    let shown_titles: Vec<&str> = shown.iter().map(|i| titles[*i]).collect();
+    let shown_sel = sel.and_then(|s| shown.iter().position(|i| *i == s));
+    let ids: Vec<&'static str> = shown.iter().map(|i| tabs[*i].0).collect();
+    let control = SegmentedControl::new(&shown_titles, shown_sel)
         .label("Result view")
         .fit()
-        .on_pick(move |s: &mut AppState, i: usize, _| {
-            if let Some(t) = s.query.tabs.get_mut(&id) {
-                let a = t.results.active;
-                if let (Some(e), Some(p)) = (t.results.entries.get_mut(a), ids.get(i)) {
-                    e.pane = Some(p);
-                }
-            }
-        })
+        .on_pick(move |s: &mut AppState, i: usize, _| pick(s, id, ids.get(i).copied()))
         .build(k)
         .key("results/panes");
-    // No row gap: beside the side pane four sub-tabs and Export ▾ fit in the query column only
-    // with every point the spacer would otherwise spend on two gaps.
-    let mut bar = row()
-        .w_full()
+    let mut left = row()
+        .key("results/bar-tabs")
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .gap(6.0)
         .center_y()
-        .child(control)
-        .child(rune::el().grow(1.0).min_w(2.0));
+        .child(control);
+    if more {
+        let hidden: Vec<(&'static str, &'static str)> = (0..tabs.len())
+            .filter(|i| !shown.contains(i))
+            .map(|i| tabs[i])
+            .collect();
+        left = left.child(
+            Button::new("More ▾")
+                .control_size(ControlSize::Small)
+                .variant(ButtonVariant::Ghost)
+                .help(hidden.iter().map(|t| t.1).collect::<Vec<_>>().join(", "))
+                .on_press(move |s: &mut AppState| {
+                    if let Some(e) = active_entry_mut(s, id) {
+                        e.more_open = !e.more_open;
+                    }
+                })
+                .build(k)
+                .key(MORE_KEY),
+        );
+        if e.more_open {
+            more_menu(id, &hidden, vcx);
+        }
+    }
+    let mut bar = row()
+        .key("results/bar")
+        .w_full()
+        .gap(BAR_GAP)
+        .center_y()
+        .child(left);
     if e.sorting() {
         bar = bar.child(
             row()
                 .key("results/sort-spinner")
-                .pr(10.0)
                 .gap(6.0)
                 .center_y()
                 .child(
@@ -93,12 +179,83 @@ pub fn switcher(s: &AppState, id: TabId, e: &ResultEntry, vcx: &mut ViewCtx<'_>)
                 .child(text("Sorting…").font(k.ty.small).color(k.c.text_muted)),
         );
     }
-    // Export stays pinned right and never clipped, and the sub-tabs keep their natural width
-    // (no tab label is ellipsized); the row count is the status line's, not repeated here
-    // (FU-11 item 6).
-    bar = bar.child(crate::features::export::menu::button(id, e, vcx)); // WB-032
+    // Export never shrinks: it keeps its natural width at the right edge (FU-16 item 1). The row
+    // count is the status line's, not repeated here (FU-11 item 6).
+    bar = bar.child(
+        row()
+            .key("results/bar-export")
+            .min_w(export_w - if e.sorting() { SPINNER_W } else { 0.0 })
+            .child(crate::features::export::menu::button(id, e, vcx)), // WB-032
+    );
     let _ = s;
     bar
+}
+
+fn active_entry_mut(s: &mut AppState, id: TabId) -> Option<&mut ResultEntry> {
+    let t = s.query.tabs.get_mut(&id)?;
+    let a = t.results.active;
+    t.results.entries.get_mut(a)
+}
+
+fn pick(s: &mut AppState, id: TabId, pane: Option<&'static str>) {
+    if let (Some(e), Some(p)) = (active_entry_mut(s, id), pane) {
+        e.pane = Some(p);
+        e.more_open = false;
+    }
+}
+
+/// "More ▾"'s menu: the sub-tabs that didn't fit.
+fn more_menu(id: TabId, hidden: &[(&'static str, &'static str)], vcx: &mut ViewCtx<'_>) {
+    let k = vcx.th.kit;
+    let mut body = col()
+        .key("results/panes-more-menu")
+        .role("menu")
+        .label("More result views")
+        .w(180.0)
+        .padding(4.0)
+        .gap(2.0);
+    for (pid, title) in hidden.iter().copied() {
+        body = body.child(
+            k.interactive(
+                row()
+                    .key(format!("results/panes-more/{pid}"))
+                    .role("menuitem")
+                    .label(title)
+                    .w_full()
+                    .min_h(28.0)
+                    .px(10.0)
+                    .center_y()
+                    .radius(k.radius.sm)
+                    .child(
+                        text(title)
+                            .font(k.ty.ui)
+                            .color(k.c.text_strong)
+                            .a11y_hidden(),
+                    )
+                    .on_press(move |s: &mut AppState| pick(s, id, Some(pid))),
+            ),
+        );
+    }
+    vcx.layer.push(
+        rune::el()
+            .key("results/panes-more-scrim")
+            .role("none")
+            .absolute(0.0, 0.0)
+            .w_full()
+            .h_full()
+            .on_press(move |s: &mut AppState| {
+                if let Some(e) = active_entry_mut(s, id) {
+                    e.more_open = false;
+                }
+            }),
+    );
+    vcx.layer.push(rune_kit::popover::anchored(
+        k,
+        rune_kit::popover::raised(k, body, k.radius.md),
+        MORE_KEY,
+        rune_kit::Placement::BottomStart,
+        4.0,
+    ));
 }
 
 /// The current sub-tab's content.
@@ -205,7 +362,11 @@ fn messages(s: &AppState, id: TabId, e: &ResultEntry, vcx: &mut ViewCtx<'_>) -> 
                             .map(|n| format!(" · {n}"))
                             .unwrap_or_default()
                     ),
-                    se.message.clone(),
+                    crate::features::query::editor::editor_message(
+                        &s.query.tabs[&id].edit.text,
+                        e.range.as_ref(),
+                        se,
+                    ),
                 ),
                 other => ("Failed".to_owned(), other.to_string()),
             };
@@ -381,6 +542,21 @@ fn raw(e: &ResultEntry, vcx: &mut ViewCtx<'_>) -> El {
                 })
                 .child(rows),
         );
+    // Export ▾ is disabled for a statement with its own FORMAT: say why in one line, as the
+    // Parquet entry does in the menu (FU-16 item 12); the button's tooltip has it too.
+    if let Some(why) = crate::features::export::menu::statement_reason(e) {
+        c = c.child(
+            text(format!(
+                "Export needs a tabular result: {}.",
+                lower_first(why)
+            ))
+            .key("results/raw-export-reason")
+            .font(k.ty.small)
+            .color(k.c.text_muted)
+            .truncate()
+            .w_full(),
+        );
+    }
     if e.bytes.len() > RAW_LIMIT {
         c = c.child(
             text("Truncated at 2 MiB; export to see all.")
@@ -392,6 +568,14 @@ fn raw(e: &ResultEntry, vcx: &mut ViewCtx<'_>) -> El {
     c
 }
 
+fn lower_first(s: &str) -> String {
+    let mut c = s.chars();
+    match c.next() {
+        Some(f) => f.to_lowercase().chain(c).collect(),
+        None => String::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -400,6 +584,27 @@ mod tests {
     fn raw_lines_split_at_newlines() {
         assert_eq!(raw_lines(b"a,b\n1,2\n"), [0, 4]);
         assert_eq!(raw_lines(b"x"), [0]);
+    }
+
+    #[test]
+    fn tabs_that_do_not_fit_go_into_more_and_the_selected_one_stays() {
+        // Five 80-point tabs, a 70-point Export, a 60-point More: 500 points fit them all.
+        assert_eq!(
+            fit_tabs(5, Some(0), 500.0, 80.0, 70.0, 60.0),
+            (vec![0, 1, 2, 3, 4], false)
+        );
+        // 410 points: room for three beside More.
+        assert_eq!(
+            fit_tabs(5, Some(0), 410.0, 80.0, 70.0, 60.0),
+            (vec![0, 1, 2], true)
+        );
+        // The selected tab (Chart, last) takes the last shown place.
+        assert_eq!(
+            fit_tabs(5, Some(4), 410.0, 80.0, 70.0, 60.0),
+            (vec![0, 1, 4], true)
+        );
+        // Never fewer than one.
+        assert_eq!(fit_tabs(5, None, 100.0, 80.0, 70.0, 60.0), (vec![0], true));
     }
 
     #[test]

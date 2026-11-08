@@ -52,7 +52,7 @@ impl Default for GridOptions {
 }
 
 /// The right-edge fade of a grid that scrolls sideways.
-const FADE_W: f32 = 28.0;
+const FADE_W: f32 = 40.0;
 /// The grid's width before its first layout (the query pane beside the schema pane).
 const GUESS_W: f32 = 660.0;
 
@@ -70,7 +70,11 @@ pub fn scroll_fade(k: &Kit) -> El {
         .inert()
         .child(el().w(FADE_W).h_full().linear_gradient(
             std::f32::consts::FRAC_PI_2,
-            [(0.0, bg.alpha(0.0)), (1.0, bg.alpha(0.95))],
+            [
+                (0.0, bg.alpha(0.0)),
+                (0.6, bg.alpha(0.85)),
+                (1.0, bg.alpha(1.0)),
+            ],
         ))
 }
 
@@ -102,6 +106,25 @@ pub fn header_fit(name: &str, ty: &str, w: f32, hg: f32) -> String {
     }
     let cut: String = ty.chars().take(keep).collect();
     format!("{name}  {cut}…")
+}
+
+/// The header of a column that starts `from` points into a viewport `view` points wide and is
+/// `w` wide, as the grid first shows it (unscrolled): a column the edge cuts keeps its name
+/// whole and ellipsizes its type to the part left of the edge (FU-16 item 4); a column wholly
+/// inside or wholly past the edge gets [`header_fit`] at its own width.
+pub fn header_at_edge(name: &str, ty: &str, from: f32, w: f32, view: f32, hg: f32) -> String {
+    let fitted = header_fit(name, ty, w, hg);
+    if from >= view || from + w <= view {
+        return fitted;
+    }
+    // The visible part, less the fade's width, so the cut type reads "…" and not a clipped glyph.
+    let visible = (view - from - FADE_W * 0.5).max(0.0);
+    let edge = header_fit(name, ty, visible, hg);
+    if edge.chars().count() < fitted.chars().count() {
+        edge
+    } else {
+        fitted
+    }
 }
 
 /// Each schema column's width from its header and the first [`SAMPLE_ROWS`] rows' text.
@@ -262,6 +285,8 @@ pub fn grid<E: EntrySource>(opts: GridOptions, s: &AppState, vcx: &mut ViewCtx<'
                 .resizable(false),
         );
     let mut total = num_w;
+    // The viewport's width (last layout), to fit the header the right edge cuts.
+    let view_w = rune::memo::layout_with("results/grid-scroll", |r| r[2]).unwrap_or(GUESS_W);
     for (j, c) in schema.columns.iter().enumerate() {
         let id = format!("c{j}");
         let w = e
@@ -269,6 +294,7 @@ pub fn grid<E: EntrySource>(opts: GridOptions, s: &AppState, vcx: &mut ViewCtx<'
             .column_width(&id)
             .unwrap_or_else(|| widths.get(j).copied().unwrap_or(120.0))
             .clamp(40.0, 1200.0);
+        let from = total;
         total += w;
         let align = if c.ty.is_numeric() {
             Align::End
@@ -277,13 +303,16 @@ pub fn grid<E: EntrySource>(opts: GridOptions, s: &AppState, vcx: &mut ViewCtx<'
         };
         let hg = TableStyle::from_kit(k).header_font.size * 0.52;
         table = table.column(
-            TableColumn::new(id, header_fit(&c.name, &c.type_text, w, hg))
-                .width(widths.get(j).copied().unwrap_or(120.0))
-                .min(40.0)
-                .max(1200.0)
-                .align(align)
-                .sortable()
-                .resizable(true),
+            TableColumn::new(
+                id,
+                header_at_edge(&c.name, &c.type_text, from, w, view_w, hg),
+            )
+            .width(widths.get(j).copied().unwrap_or(120.0))
+            .min(40.0)
+            .max(1200.0)
+            .align(align)
+            .sortable()
+            .resizable(true),
         );
     }
     let from = opts.row_numbers_from;

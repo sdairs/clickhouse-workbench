@@ -48,7 +48,7 @@ pub fn show(s: &mut AppState, sql: &str, body: &str) -> TabId {
         id,
         planned,
         Route::Http,
-        vec![decode(body, 100_000, None)],
+        vec![started_in(SERVER_TZ, decode(body, 100_000, None))],
     );
     for e in &mut s.query.tab_mut(id).results.entries {
         e.elapsed = Duration::from_millis(38);
@@ -62,6 +62,22 @@ pub fn show(s: &mut AppState, sql: &str, body: &str) -> TabId {
         s.chart.entries.insert((id, 0), c);
     }
     id
+}
+
+/// The scenes' server zone (`X-ClickHouse-Timezone`), as the demo rows are Berlin hours.
+pub const SERVER_TZ: &str = "Europe/Berlin";
+
+/// `events` as a transport sends them: the response headers first, with the server's zone.
+fn started_in(
+    tz: &str,
+    mut events: Vec<wb_query::transport::QueryEvent>,
+) -> Vec<wb_query::transport::QueryEvent> {
+    let h = wb_query::transport::ServerHeaders {
+        timezone: Some(tz.to_owned()),
+        ..Default::default()
+    };
+    events.insert(0, wb_query::transport::QueryEvent::Started(h));
+    events
 }
 
 /// The plot container's size in the scenes' 1280×800 window.

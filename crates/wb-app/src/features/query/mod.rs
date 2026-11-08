@@ -25,6 +25,8 @@ pub mod editor;
 pub mod files;
 pub mod highlight;
 pub mod run;
+#[cfg(test)]
+mod scene_tests;
 pub mod scenes;
 pub mod side_pane;
 pub mod side_panes;
