@@ -76,7 +76,7 @@ pub(super) fn command(args: &str, at: &str) -> CommandRecord {
     r
 }
 
-fn journal(actor: &str, command: &str, at: &str, mutating: bool) -> JournalEntry {
+pub(super) fn journal(actor: &str, command: &str, at: &str, mutating: bool) -> JournalEntry {
     JournalEntry {
         v: 1,
         id: Uuid::new_v4().to_string(),
@@ -335,7 +335,7 @@ fn rule_7_native_ddl_from_this_machine_matched_by_time() {
     let a = attribution::ddl(&d, &c, &[&j]).unwrap();
     assert_eq!((a.rule, a.confidence), (7, Confidence::Inferred));
     assert_eq!(a.link.as_deref(), Some(j.id.as_str()));
-    assert!(a.why.unwrap().contains("claude · acme"));
+    assert!(a.why.unwrap().contains("Claude Code · acme"));
     // 20 s later: no entry within ±5 s, a session merely running → Unknown, never a guess.
     let mut late = d.clone();
     late.row.event_us = Some(t("2026-11-06T12:04:40Z"));
@@ -343,7 +343,7 @@ fn rule_7_native_ddl_from_this_machine_matched_by_time() {
     assert_eq!(
         a.actor,
         Actor::Unknown {
-            hint: "this machine, during claude · acme".into()
+            hint: "this machine, during Claude Code · acme".into()
         }
     );
     // Another machine: rule 8.
@@ -565,10 +565,7 @@ fn ddl_under_a_local_client_run_is_a_child_of_its_event_in_any_arrival_order() {
         let p = top[0];
         assert_eq!(p.children.len(), 1);
         assert_eq!(p.confidence, Confidence::Inferred);
-        assert!(
-            p.summary
-                .starts_with("CREATE TABLE analytics.events_hourly")
-        );
+        assert_eq!(p.summary, "created analytics.events_hourly");
         let child = s.get(&p.children[0]).unwrap();
         assert_eq!(child.parent.as_deref(), Some(p.id.as_str()));
         assert!(child.sql().unwrap().contains("events_hourly"));

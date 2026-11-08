@@ -112,7 +112,8 @@ pub fn previous_session(s: &mut AppState) {
         let r = CommandRecord {
             outcome,
             duration_ms: Some(ms),
-            started_at: base() - Duration::from_secs(86_400 - 60 * id),
+            // The day before, in the morning: earlier by date and by clock (FU-17).
+            started_at: base() - Duration::from_secs(86_400 + 3 * 3_600 - 60 * id),
             ..CommandRecord::for_invocation(
                 id,
                 Uuid::from_u128(u128::from(id)),

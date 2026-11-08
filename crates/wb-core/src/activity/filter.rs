@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use super::{ActivityEvent, ActivityKind, SessionId, SourceKind};
+use super::{ActivityEvent, ActivityKind, SessionId};
 use crate::TargetId;
 
 /// The actor chips.
@@ -64,7 +64,8 @@ pub struct ActivityFilter {
     pub sessions: BTreeSet<SessionId>,
     pub target: Option<TargetId>,
     pub kinds: BTreeSet<ActivityKind>,
-    /// Failed DDL statements (the DDL read also asks for them).
+    /// Failed events from every source: commands, the journal, Cloud and DDL (FU-17). The DDL
+    /// read also asks for failed statements only when this is on.
     pub include_failed: bool,
     /// Case-insensitive, over the summary, the SQL and the actor.
     pub text: String,
@@ -95,8 +96,7 @@ impl ActivityFilter {
         if !self.kinds.is_empty() && !self.kinds.contains(&e.kind) {
             return false;
         }
-        let ddl_only = e.sources.iter().all(|r| r.kind() == SourceKind::QueryLog);
-        if !self.include_failed && ddl_only && e.outcome.failed() {
+        if !self.include_failed && e.outcome.failed() {
             return false;
         }
         let needle = self.text.trim().to_lowercase();

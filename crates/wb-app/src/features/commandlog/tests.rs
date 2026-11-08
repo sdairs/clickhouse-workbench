@@ -51,6 +51,13 @@ fn copied(rt: &Runtime<AppState>) -> Option<String> {
         .map(|c| c.content().text().to_owned())
 }
 
+fn label(rt: &Runtime<AppState>, key: &str) -> Option<String> {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key))
+        .and_then(|e| e.label)
+}
+
 fn texts(rt: &Runtime<AppState>) -> String {
     rt.elements()
         .iter()
@@ -208,6 +215,24 @@ fn the_previous_session_sits_under_a_divider() {
     let rows = &rt.state.commandlog.rows;
     assert_eq!(rows[0], Row::Previous);
     assert_eq!(rows.iter().position(|r| *r == Row::This), Some(4));
+    // FU-17 item 6: the previous session's rows sort before this one's and carry their date.
+    let at = |r: &Row| match r {
+        Row::Record(r) => Some(r.started_at),
+        _ => None,
+    };
+    let prev: Vec<_> = rows[1..4].iter().filter_map(at).collect();
+    let this: Vec<_> = rows[5..].iter().filter_map(at).collect();
+    assert!(prev.iter().all(|p| this.iter().all(|t| p < t)));
+    for t in &prev {
+        let shown = super::view::time_text(&rt.state, *t);
+        assert!(shown.starts_with(&super::view::day_label(*t)), "{shown}");
+    }
+    assert!(!super::view::time_text(&rt.state, this[0]).contains(' '));
+    let divider = label(&rt, "commandlog/previous-session").unwrap_or_default();
+    assert!(
+        divider.contains(&super::view::day_label(prev[0])),
+        "{divider}"
+    );
 }
 
 #[test]

@@ -1,5 +1,6 @@
 //! Source 1: WB-008's command log, live and in-process. Only `mutating` records become events
-//! (start, stop, create, delete, scale, install, auth login/logout…); reads never. Records are
+//! (start, stop, create, delete, scale, install, auth login/logout…); reads never. A record is
+//! an event once it has ended (FU-17): a start still running isn't "started dev" yet. Records are
 //! already redacted by the log (flag values, then WB-048's value redaction).
 //!
 //! A batch carries every mutating record the log holds and replaces the source's previous
@@ -18,7 +19,7 @@ pub fn batch(records: &[CommandRecord], _now: Ts) -> SourceBatch {
     SourceBatch {
         records: records
             .iter()
-            .filter(|r| r.mutating)
+            .filter(|r| r.mutating && r.outcome.is_finished())
             .cloned()
             .map(SourceRecord::Command)
             .collect(),
@@ -44,9 +45,8 @@ pub fn outcome(r: &CommandRecord) -> crate::activity::Outcome {
             code: code.clone().or_else(|| Some(format!("exit {exit}"))),
         },
         C::Cancelled => O::Cancelled,
-        C::TimedOut => O::Failed {
-            code: Some("timeout".to_owned()),
-        },
+        // A timed-out command may still have done its work (FU-17): unknown, not failed.
+        C::TimedOut => O::Unknown,
         C::SpawnFailed => O::Failed {
             code: Some("spawn".to_owned()),
         },

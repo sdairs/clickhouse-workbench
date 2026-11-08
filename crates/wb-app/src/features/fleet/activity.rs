@@ -1,8 +1,10 @@
 //! Recent activity: the last [`SHOWN`] lifecycle actions, newest first, from a
 //! [`RecentActivity`] provider. Until WB-046 registers its `ActivityStore` provider ([`provider`],
 //! one line), the fallback reads WB-008's command log: only records whose invocation was
-//! `mutating`, rendered "12:04 · Workbench · started test in ~/acme" with ✕ and the exit code
-//! for failures. Clicking an entry opens that record in the Command log dock.
+//! `mutating` and has ended (FU-17: a running start isn't "started dev" yet), rendered "12:04 ·
+//! Workbench · started test in ~/acme", a failure as "couldn't start dev: port in use" with ✕
+//! and an unknown ending with the faint `?`. Clicking an entry opens that record in the Command
+//! log dock.
 //!
 //! `poll` lands the command log into `State::activity` only when its generation moves.
 
@@ -11,14 +13,15 @@ use std::time::Duration;
 
 use rune::{El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
-use wb_chctl::{CommandRecord, Outcome};
+use wb_chctl::CommandRecord;
 use wb_core::TargetId;
+use wb_core::activity::Outcome;
+use wb_core::activity::sources::command_log;
 use wb_core::command_log::utc_hms;
 use wb_core::projects::abbreviate_home;
 
 use crate::feature::ViewCtx;
 use crate::state::AppState;
-use crate::theme::{self, StatusHue};
 
 /// Entries shown.
 pub const SHOWN: usize = 8;
@@ -32,8 +35,8 @@ pub struct ActivityLine {
     pub actor: String,
     /// "started test in ~/acme".
     pub summary: String,
-    /// The exit code of a failure.
-    pub failed: Option<i32>,
+    /// How it ended (never running: only ended commands are listed).
+    pub outcome: Outcome,
     /// The command-log record it opens.
     pub record: Option<u64>,
 }
@@ -79,18 +82,15 @@ impl CommandLogActivity<'_> {
         if let Some(cwd) = &r.cwd
             && super::summarize::known(&r.args).is_some()
             && r.args.first().is_some_and(|a| a == "local")
+            && command_log::outcome(r) == Outcome::Ok
         {
             summary = format!("{summary} in {}", abbreviate_home(cwd));
         }
-        let failed = match &r.outcome {
-            Outcome::Failed { exit, .. } => Some(*exit),
-            _ => None,
-        };
         ActivityLine {
             time,
             actor: actor(&r.actor),
             summary,
-            failed,
+            outcome: command_log::outcome(r),
             record: Some(r.id),
         }
     }
@@ -98,7 +98,11 @@ impl CommandLogActivity<'_> {
 
 impl RecentActivity for CommandLogActivity<'_> {
     fn recent(&self, n: usize) -> Vec<ActivityLine> {
-        let mut mine: Vec<&CommandRecord> = self.records.iter().filter(|r| r.mutating).collect();
+        let mut mine: Vec<&CommandRecord> = self
+            .records
+            .iter()
+            .filter(|r| r.mutating && r.outcome.is_finished())
+            .collect();
         mine.sort_by(|a, b| b.started_at.cmp(&a.started_at).then(b.id.cmp(&a.id)));
         mine.into_iter()
             .take(n)
@@ -133,12 +137,18 @@ pub fn provider<'a>(
 pub fn land(s: &mut AppState) -> bool {
     let log = &s.commandlog.log;
     // Names come from the inventory, so a landed service list renames old lines too.
-    let g = (log.generation(), s.inventory.store.generation());
-    if s.fleet.seen_log == Some(g) {
+    // A command whose job still runs isn't listed until the job ends (FU-17).
+    let running = crate::features::activity::fetch::running_jobs(s);
+    let g = (
+        log.generation(),
+        s.inventory.store.generation(),
+        crate::features::activity::fetch::running_key(&running),
+    );
+    if s.fleet.seen_log.as_ref() == Some(&g) {
         return false;
     }
     s.fleet.seen_log = Some(g);
-    let records = log.records();
+    let records = crate::features::activity::fetch::unheld(log.records(), &running);
     let lines = provider(&records, cloud_names(s)).recent(SHOWN);
     if lines == s.fleet.activity {
         return false;
@@ -200,15 +210,10 @@ pub fn view(s: &AppState, vcx: &ViewCtx<'_>) -> Option<El> {
                     .shrink()
                     .a11y_hidden(),
             );
-        if let Some(exit) = l.failed {
-            r = r
-                .child(theme::status_dot(th.t, StatusHue::Failed, false))
-                .child(
-                    text(format!("exit {exit}"))
-                        .key("exit")
-                        .font(k.ty.small)
-                        .color(k.c.text_faint),
-                );
+        if l.outcome != Outcome::Ok {
+            r = r.child(crate::features::activity::fleet_strip::outcome_mark(
+                &l.outcome, *th,
+            ));
         }
         if let Some(id) = l.record {
             r = r.on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_record(s, id, tx));

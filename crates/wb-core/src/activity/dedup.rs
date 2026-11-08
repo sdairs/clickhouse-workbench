@@ -18,6 +18,7 @@ use wb_chctl::CommandRecord;
 
 use super::attribution::{self, Attribution};
 use super::sources::{command_kind, command_path, command_target, produces};
+use super::summary;
 use super::{
     ActivityEvent, ActivityKind, Actor, CloudActivity, Confidence, Context, DdlRow, EventId,
     JournalEntry, SECOND, SourceKind, SourceRecord, Ts, short_id, sources, ts_of,
@@ -29,12 +30,13 @@ pub const CLOUD_WINDOW: Ts = 120 * SECOND;
 /// How far apart a command record and an unlinked `app:workbench` journal entry may start.
 pub const ARGV_WINDOW: Ts = SECOND;
 
-/// A command record's one-line summary.
-pub type Summarize = fn(&CommandRecord, &Context) -> String;
-
-/// The default summary: the command as the log shows it.
-pub fn default_summary(r: &CommandRecord, _ctx: &Context) -> String {
-    crate::command_log::command_text(r)
+/// A command record's one-line summary in the form its outcome asks for (FU-17: "started dev",
+/// "couldn't start dev: port in use"); a command the mapper doesn't know is the command itself.
+pub fn command_summary(r: &CommandRecord, ctx: &Context) -> String {
+    match summary::of_args(&r.args, &|id| ctx.names.get(id).cloned()) {
+        Some(p) => summary::text(&p, &sources::command_log::outcome(r)),
+        None => crate::command_log::command_text(r),
+    }
 }
 
 /// A target's name for summaries: a Cloud id's name from `ctx.names` (else its short id), a
@@ -76,10 +78,17 @@ fn event(
     }
 }
 
-fn journal_summary(j: &JournalEntry, ctx: &Context) -> String {
-    match j.target() {
-        Some(t) => format!("{} {}", j.command, target_name(&t, ctx)),
-        None => j.command.clone(),
+/// A journal entry through the same mapper as command records ("started test", "scaled
+/// prod-eu"); a command it doesn't know is "clickhousectl <command> <target>".
+pub fn journal_summary(j: &JournalEntry, ctx: &Context) -> String {
+    let target = j.target().map(|t| target_name(&t, ctx));
+    let words: Vec<&str> = j.command.split_whitespace().collect();
+    match summary::of_path(&words, target.as_deref()) {
+        Some(p) => summary::text(&p, &j.outcome()),
+        None => match target {
+            Some(t) => format!("clickhousectl {} {t}", j.command),
+            None => format!("clickhousectl {}", j.command),
+        },
     }
 }
 
@@ -104,19 +113,15 @@ fn cloud_summary(c: &CloudActivity, ctx: &Context) -> String {
 }
 
 /// Every event from `records`, newest first, at most `capacity` (the oldest dropped).
-pub fn derive(
-    records: &[&SourceRecord],
-    ctx: &Context,
-    summarize: Summarize,
-    capacity: usize,
-) -> Vec<ActivityEvent> {
+pub fn derive(records: &[&SourceRecord], ctx: &Context, capacity: usize) -> Vec<ActivityEvent> {
     let mut commands: Vec<&CommandRecord> = Vec::new();
     let mut journal: Vec<&JournalEntry> = Vec::new();
     let mut cloud: Vec<&CloudActivity> = Vec::new();
     let mut ddl: Vec<&DdlRow> = Vec::new();
     for r in records {
         match r {
-            SourceRecord::Command(c) if c.mutating => commands.push(c),
+            // A command is logged when it ends (FU-17): a running one isn't an event yet.
+            SourceRecord::Command(c) if c.mutating && c.outcome.is_finished() => commands.push(c),
             SourceRecord::Command(_) => {}
             SourceRecord::Journal(j) => journal.push(j),
             SourceRecord::Cloud(c) => cloud.push(c),
@@ -141,7 +146,7 @@ pub fn derive(
             attribution::command(c),
             command_target(&c.args, c.cwd.as_deref()),
             command_kind(&path),
-            summarize(c, ctx),
+            command_summary(c, ctx),
             sources::command_log::outcome(c),
         ));
     }
@@ -167,7 +172,7 @@ pub fn derive(
             }
             continue;
         };
-        if j.mutating {
+        if j.mutating && !j.running() {
             journal_events.insert(j.id.clone(), events.len());
             events.push(journal_event(j, a, ctx));
         }
@@ -228,7 +233,7 @@ pub fn derive(
             a,
             Some(d.target.clone()),
             d.row.kind(),
-            d.row.summary(),
+            d.row.summary_text(),
             d.row.outcome(),
         );
         if let Some(entry) = link.and_then(|id| journal.iter().find(|j| j.id == id).copied()) {

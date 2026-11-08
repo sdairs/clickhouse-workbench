@@ -148,3 +148,12 @@ Use the labels FU-18 fixes for the sidebar, as written here, so the two match wi
 `features/{activity,fleet,commandlog}`, `wb-core/src/activity/` (summary helper, `filter.rs`,
 `sources/{command_log,journal}.rs`), `fixtures/activity/`. Not `features/env_tags` (FU-18; call its helper only),
 `features/cloud_*` (FU-18), `features/jobs` (FU-19).
+
+## Log
+
+- 2026-11-08 — merged. Activity summaries say failed/unknown; a start is logged only when it ends (only the running
+  job's newest matching record is held back); one summary mapper; "Include failed" filters; previous session reads as
+  earlier; Recent activity fits; Attention uses `?` for unknown; Fleet's Cloud card mirrors the sidebar's states for
+  the active org, with Retry and Locate… on spawn failure (`nochctl::locate_pick` made `pub(crate)`, accepted at
+  merge). Passed round 2 (fix: held records, seen_log keyed on job ids, Locate…). Open: FU-18 item 24
+  (projects-none CTAs in fleet/empty.rs) was not in this issue's scope.

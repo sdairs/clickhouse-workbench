@@ -27,6 +27,8 @@ pub mod inspector;
 pub mod scenes;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_fu17;
 pub mod timeline;
 
 use std::collections::HashSet;
@@ -153,7 +155,8 @@ pub struct State {
     derived: Option<(u64, ActivityFilter, i32, String)>,
     /// What context sync last saw: sessions, history, inventory generations.
     seen: (u64, u64, u64),
-    seen_log: Option<u64>,
+    /// The command log's generation and the running jobs' count `land_commands` last saw.
+    seen_log: Option<(u64, Vec<u64>)>,
     /// The Fleet strip's lines as last shown.
     pub strip: Vec<String>,
     seen_auth: Option<crate::features::cloud_auth::state::Check>,
@@ -165,10 +168,8 @@ pub struct State {
 impl Default for State {
     fn default() -> Self {
         let (tx, rx) = channel();
-        let mut store = ActivityStore::default();
-        store.set_summarizer(fetch::summarize);
         State {
-            store,
+            store: ActivityStore::default(),
             poller: Poller::default(),
             filter: ActivityFilter::default(),
             search: TextEdit::new(""),
@@ -217,6 +218,28 @@ pub fn target_name(s: &AppState, t: &TargetId) -> String {
         || wb_core::activity::dedup::target_name(t, s.activity.store.context()),
         |x| x.display_name.clone(),
     )
+}
+
+/// An agent's name as the sidebar shows it ("Claude Code"), from its profile id; the id when
+/// no profile has it.
+pub fn agent_name(s: &AppState, profile: &str) -> String {
+    let find = |list: &[crate::features::agents::profiles::AgentProfile]| {
+        list.iter()
+            .find(|p| p.id == profile)
+            .map(|p| p.name.clone())
+    };
+    find(&s.agents.profiles)
+        .or_else(|| find(&crate::features::agents::profiles::builtins()))
+        .unwrap_or_else(|| profile.to_owned())
+}
+
+/// A dock session as the sidebar's row names it (FU-17): "Claude Code · acme".
+pub fn session_text(s: &AppState, info: &wb_core::agents::AgentSessionInfo) -> String {
+    let name = agent_name(s, &info.profile);
+    match info.project.file_name() {
+        Some(base) => format!("{name} · {}", base.to_string_lossy()),
+        None => name,
+    }
 }
 
 /// Opens (or re-activates) the Activity tab; Cloud activity is read at once.

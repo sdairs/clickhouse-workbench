@@ -9,18 +9,15 @@
 use std::collections::BTreeSet;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use rune::{El, Icon, Tx, col, el, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant};
-use wb_chctl::models::cloud_auth::AuthState;
+use rune::Tx;
+use wb_chctl::models::cloud_auth::{AuthSource, AuthState};
 use wb_core::remotes::HealthState;
 use wb_core::{Engine, TargetId};
 use wb_core::{EnvTag, EnvTags, JobId, JobState, Location, Scope, ScopeHealth, Status, Target};
 
-use crate::feature::ViewCtx;
 use crate::features::cloud_auth::CloudAuthState;
 use crate::features::cloud_auth::state::Check;
 use crate::state::AppState;
-use crate::theme::{self, StatusHue};
 
 /// Items shown before "<n> more".
 pub const SHOWN: usize = 5;
@@ -90,6 +87,8 @@ pub enum Severity {
 pub enum AttentionAction {
     SelectTarget(TargetId),
     SignIn,
+    /// The API-key dialog (a rejected key is replaced, not signed in again).
+    UseApiKey,
     OpenJob(JobId),
     /// Refresh this source now.
     Retry(Scope),
@@ -113,6 +112,8 @@ pub struct AttentionItem {
     pub since: Option<SystemTime>,
     /// The table row it comes from (1–11), the tie-breaker.
     pub rule: u8,
+    /// The outcome isn't known (a job that ended unknown): the faint `?`, not ✕ (FU-17).
+    pub unknown: bool,
 }
 
 /// "40 s", "3 min", "2 h", "5 d".
@@ -147,6 +148,7 @@ fn item(
         dismissible: matches!(rule, 5 | 8 | 11),
         since: None,
         rule,
+        unknown: false,
     }
 }
 
@@ -222,27 +224,33 @@ pub fn attention(i: &AttentionInputs<'_>) -> Vec<AttentionItem> {
             _ => {}
         }
     }
-    // 4: Cloud credentials need a sign-in.
+    // 4: Cloud credentials need a sign-in, in the sidebar's words (FU-17): a whole line, never a
+    // cut chctl message; a rejected key is replaced with "Use API key…".
     if let Check::Known(st) = &i.auth.check {
-        let message = match st {
-            AuthState::NeedsSignIn { message, .. } | AuthState::LoginRequired { message } => {
-                Some(message.as_str())
-            }
+        let found = match st {
+            AuthState::LoginRequired { .. } => Some((
+                "Saved Cloud login can't be used: sign in again",
+                AttentionAction::SignIn,
+            )),
+            AuthState::NeedsSignIn { source, .. } => Some(match source {
+                Some(AuthSource::OAuth) | None => {
+                    ("Cloud needs you to sign in again", AttentionAction::SignIn)
+                }
+                Some(_) => (
+                    "Cloud rejected the saved API key",
+                    AttentionAction::UseApiKey,
+                ),
+            }),
             _ => None,
         };
-        if let Some(m) = message {
-            let text = if m.trim().is_empty() {
-                "Cloud sign-in needed".to_owned()
-            } else {
-                format!("Cloud sign-in needed: {}", m.trim())
-            };
+        if let Some((text, action)) = found {
             out.push(item(
                 4,
                 Severity::Critical,
                 "cloud-sign-in".to_owned(),
-                text,
+                text.to_owned(),
                 None,
-                AttentionAction::SignIn,
+                action,
             ));
         }
     }
@@ -254,9 +262,11 @@ pub fn attention(i: &AttentionInputs<'_>) -> Vec<AttentionItem> {
             (JobState::Failed { .. } | JobState::Unknown { .. }, Some(end))
                 if ago(i.now, end) <= JOB_WINDOW =>
             {
-                let text = match j.state {
-                    JobState::Failed { .. } => format!("{} failed", j.title),
-                    _ => format!("{} needs a re-check", j.title),
+                let unknown = !matches!(j.state, JobState::Failed { .. });
+                let text = if unknown {
+                    format!("{} needs a re-check", j.title)
+                } else {
+                    format!("{} failed", j.title)
                 };
                 let mut it = item(
                     5,
@@ -266,6 +276,7 @@ pub fn attention(i: &AttentionInputs<'_>) -> Vec<AttentionItem> {
                     None,
                     AttentionAction::OpenJob(j.id),
                 );
+                it.unknown = unknown;
                 it.since = Some(end);
                 out.push(it);
             }
@@ -303,6 +314,17 @@ pub fn attention(i: &AttentionInputs<'_>) -> Vec<AttentionItem> {
                 Severity::Critical,
                 format!("docker-{}", src.key),
                 format!("Docker isn't running (Postgres in {})", src.place),
+                None,
+                AttentionAction::Retry(src.scope.clone()),
+            )
+        } else if let Some(what) = cloud_list(&src.scope) {
+            // A Cloud list that failed: the sidebar shows "Couldn't refresh" at once, so does
+            // this (FU-17).
+            item(
+                8,
+                Severity::Warning,
+                format!("stale-{}", src.key),
+                format!("Couldn't refresh {} {what}", src.place),
                 None,
                 AttentionAction::Retry(src.scope.clone()),
             )
@@ -386,6 +408,15 @@ pub fn attention(i: &AttentionInputs<'_>) -> Vec<AttentionItem> {
     out
 }
 
+/// "services" or "Postgres" for an organization's list scope.
+fn cloud_list(scope: &Scope) -> Option<&'static str> {
+    match scope {
+        Scope::CloudOrg(org) if !org.is_empty() => Some("services"),
+        Scope::CloudPostgresOrg(_) => Some("Postgres"),
+        _ => None,
+    }
+}
+
 /// Forgets dismissals whose condition has cleared (`current` is every item key, dismissed or
 /// not). True when it dropped one.
 pub fn prune(dismissed: &mut Dismissals, current: &BTreeSet<String>) -> bool {
@@ -459,7 +490,11 @@ fn sources(s: &AppState, wall: SystemTime, now: f64) -> Vec<SourceHealth> {
             "all projects".to_owned(),
         ));
     }
-    for o in crate::features::cloud_services::orgs::sorted(inv) {
+    // The active organization's lists only (FU-21, D-18): Fleet's Cloud is that organization.
+    for o in crate::features::cloud_services::orgs::sorted(inv)
+        .into_iter()
+        .filter(|o| inv.active_org() == Some(o.id.as_str()))
+    {
         let key = super::cards::part(&o.id);
         let section = format!("Cloud · {}", o.name);
         scopes.push((
@@ -577,7 +612,12 @@ pub fn run(s: &mut AppState, a: &AttentionAction, tx: &mut Tx) {
     match a {
         AttentionAction::SelectTarget(id) => super::cards::select_target(s, id),
         AttentionAction::SignIn => {
-            if let Some(act) = crate::action::find("cloud.sign-in") {
+            if let Some(act) = crate::action::find(super::empty::SIGN_IN_ACTION) {
+                (act.run)(s, tx);
+            }
+        }
+        AttentionAction::UseApiKey => {
+            if let Some(act) = crate::action::find(super::empty::API_KEY_ACTION) {
                 (act.run)(s, tx);
             }
         }
@@ -598,166 +638,4 @@ pub fn run(s: &mut AppState, a: &AttentionAction, tx: &mut Tx) {
     tx.wake_after(Duration::ZERO);
 }
 
-/// ▲ (Inter has no triangle glyph at this size).
-static TRIANGLE: Icon = Icon {
-    name: "wb-fleet-warning",
-    view: 8.0,
-    body: r#"<path d="M4 0.8L7.4 7.2H0.6Z" fill="currentColor"/>"#,
-};
-
-/// The severity glyph: ✕ red, ▲ and • neutral (amber is for transitions only).
-fn glyph(vcx: &ViewCtx<'_>, sev: Severity) -> El {
-    let th = vcx.th;
-    let k = th.kit;
-    let (g, label) = match sev {
-        Severity::Critical => {
-            return el()
-                .size(12.0, 12.0)
-                .center()
-                .role("image")
-                .label("critical")
-                .child(theme::status_dot(th.t, StatusHue::Failed, false).a11y_hidden());
-        }
-        Severity::Progress => {
-            return el()
-                .size(12.0, 12.0)
-                .center()
-                .role("image")
-                .label("in progress")
-                .child(theme::status_dot(th.t, StatusHue::Transition, false).a11y_hidden());
-        }
-        Severity::Warning => (
-            icon(&TRIANGLE, 8.0).color(k.c.text_base).a11y_hidden(),
-            "warning",
-        ),
-        Severity::Info => (
-            el().size(5.0, 5.0)
-                .radius(2.5)
-                .fill(k.c.text_faint)
-                .a11y_hidden(),
-            "info",
-        ),
-    };
-    el().size(12.0, 12.0)
-        .center()
-        .role("image")
-        .label(label)
-        .child(g)
-}
-
-fn action_label(a: &AttentionAction) -> &'static str {
-    match a {
-        AttentionAction::SelectTarget(_) => "Show",
-        AttentionAction::SignIn => "Sign in",
-        AttentionAction::OpenJob(_) => "Open job",
-        AttentionAction::Retry(_) => "Retry",
-        AttentionAction::OpenOverview(_) => "Open Overview",
-        AttentionAction::OpenJobsDock => "Show jobs",
-        AttentionAction::ShowSuggested => "Show them",
-    }
-}
-
-fn item_row(it: &AttentionItem, vcx: &ViewCtx<'_>) -> El {
-    let k = vcx.th.kit;
-    let key = format!("fleet/attention/{}", it.key);
-    let ink = match it.severity {
-        Severity::Info => k.c.text_muted,
-        _ => k.c.text_base,
-    };
-    let act = it.action.clone();
-    let button = Button::new(action_label(&it.action))
-        .variant(ButtonVariant::GhostMuted)
-        .control_size(ControlSize::Small)
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| run(s, &act, tx))
-        .build(k)
-        .key(format!("{key}/action"));
-    let mut r = row()
-        .key(key.clone())
-        .role("listitem")
-        .label(it.text.clone())
-        .w_full()
-        .h(30.0)
-        .px(8.0)
-        .gap(8.0)
-        .center_y()
-        .radius(k.radius.md)
-        .child(glyph(vcx, it.severity))
-        .child(
-            text(it.text.clone())
-                .font(k.ty.ui)
-                .color(ink)
-                .truncate()
-                .help_when_truncated(it.text.clone())
-                .grow(1.0)
-                .shrink()
-                .a11y_hidden(),
-        )
-        .child(button);
-    if it.dismissible {
-        let dkey = it.key.clone();
-        r = r.child(
-            IconButton::new(k.glyph.close)
-                .variant(IconButtonVariant::GhostMuted)
-                .control_size(ControlSize::Small)
-                .label("Dismiss")
-                .help("Dismiss until this clears and comes back")
-                .on_press(move |s: &mut AppState| {
-                    s.fleet.dismissed.insert(dkey.clone());
-                })
-                .build(k)
-                .key(format!("{key}/dismiss")),
-        );
-    }
-    k.interactive(r)
-}
-
-/// The strip, or nothing when there are no items (an empty strip is hidden, not "All good").
-pub fn view(s: &AppState, items: &[AttentionItem], vcx: &ViewCtx<'_>) -> Option<El> {
-    if items.is_empty() {
-        return None;
-    }
-    let k = vcx.th.kit;
-    let all = s.fleet.attention_all;
-    let n = if all {
-        items.len()
-    } else {
-        items.len().min(SHOWN)
-    };
-    let mut list = col()
-        .key("fleet/attention")
-        .role("list")
-        .label("Attention")
-        .w_full()
-        .padding(4.0)
-        .gap(2.0)
-        .radius(k.radius.md)
-        .fill(k.c.layer_01)
-        .border(1.0, k.c.border_muted);
-    for it in &items[..n] {
-        list = list.child(item_row(it, vcx));
-    }
-    if items.len() > SHOWN {
-        let label = if all {
-            "Show fewer".to_owned()
-        } else {
-            format!("{} more", items.len() - SHOWN)
-        };
-        list = list.child(
-            row().w_full().px(4.0).child(
-                Button::new(label)
-                    .variant(ButtonVariant::GhostMuted)
-                    .control_size(ControlSize::Small)
-                    .on_press(|s: &mut AppState| s.fleet.attention_all ^= true)
-                    .build(k)
-                    .key("fleet/attention/more"),
-            ),
-        );
-    }
-    Some(
-        col()
-            .w_full()
-            .gap(6.0)
-            .child(super::heading(vcx, "Attention"))
-            .child(list),
-    )
-}
+pub use super::attention_view::view;

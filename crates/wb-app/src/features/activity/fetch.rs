@@ -15,13 +15,12 @@
 use std::collections::BTreeMap;
 
 use wb_chctl::CommandRecord;
+
 use wb_core::activity::poller::TargetView;
 use wb_core::activity::sources::{
     cloud as cloud_src, command_log, journal as journal_src, query_log,
 };
-use wb_core::activity::{
-    Context, HealthState, QueryLogRow, SourceBatch, SourceRecord, Ts, journal_tail,
-};
+use wb_core::activity::{HealthState, QueryLogRow, SourceBatch, SourceRecord, Ts, journal_tail};
 use wb_core::secrets::Redactor;
 use wb_core::{Engine, Status, TargetId};
 use wb_query::transport::{QueryRequest, Route, collect};
@@ -29,11 +28,6 @@ use wb_query::transport::{QueryRequest, Route, collect};
 use super::{CloudCall, DdlMsg, context};
 use crate::features::cloud_auth::status::backend;
 use crate::state::AppState;
-
-/// A command record's summary: the Fleet's phrasing ("started test", "stopped prod-eu").
-pub fn summarize(r: &CommandRecord, ctx: &Context) -> String {
-    crate::features::fleet::summarize::summarize_named(r, &|id| ctx.names.get(id).cloned())
-}
 
 /// Fills in this machine once a real window runs: the time zone, host name, user and journal.
 fn init_machine(s: &mut AppState) {
@@ -67,14 +61,75 @@ pub fn sync_context(s: &mut AppState) -> bool {
     s.activity.store.set_context(ctx)
 }
 
-/// The command log's mutating records, when it moved.
+/// A job still running: its commands aren't logged yet (FU-17).
+#[derive(Clone, Debug, PartialEq)]
+pub struct RunningJob {
+    pub id: u64,
+    /// `TargetId::key()`, when the job has a target.
+    pub target: Option<String>,
+    /// Every invocation it has issued, as `command_log::command_text` writes it.
+    pub commands: Vec<String>,
+}
+
+/// The jobs still running, by id.
+pub fn running_jobs(s: &AppState) -> Vec<RunningJob> {
+    s.jobs
+        .runner
+        .jobs()
+        .filter(|j| !j.state.is_finished())
+        .map(|j| RunningJob {
+            id: j.id.0,
+            target: j.spec.target.clone(),
+            commands: j.commands.clone(),
+        })
+        .collect()
+}
+
+/// What the landed log depends on among running jobs: their ids, so one ending in the same
+/// poll as another starting still re-lands.
+pub fn running_key(running: &[RunningJob]) -> Vec<u64> {
+    running.iter().map(|j| j.id).collect()
+}
+
+/// The log ids of running jobs' own records (FU-17): a start whose command has returned but
+/// whose server isn't up yet isn't "started dev" until the job ends. Per job and issued
+/// command, only the newest record on the job's target with that command is held, so the
+/// target's earlier history (yesterday's stop, an earlier start) stays listed. Ids and the
+/// clock can't link them: the log numbers records itself and scenes pin record times.
+pub fn held_ids(records: &[CommandRecord], running: &[RunningJob]) -> Vec<u64> {
+    let mut held = Vec::new();
+    for j in running {
+        let Some(target) = &j.target else { continue };
+        for cmd in &j.commands {
+            if let Some(r) = records.iter().rev().find(|r| {
+                r.target.as_ref() == Some(target) && wb_core::command_log::command_text(r) == *cmd
+            }) {
+                held.push(r.id);
+            }
+        }
+    }
+    held
+}
+
+/// `records` without the running jobs' own ([`held_ids`]).
+pub fn unheld(records: Vec<CommandRecord>, running: &[RunningJob]) -> Vec<CommandRecord> {
+    let held = held_ids(&records, running);
+    records
+        .into_iter()
+        .filter(|r| !held.contains(&r.id))
+        .collect()
+}
+
+/// The command log's mutating records, when it or the running jobs moved. A record is landed
+/// once its command and its job have ended.
 pub fn land_commands(s: &mut AppState, ts: Ts) -> bool {
-    let g = s.commandlog.log.generation();
-    if s.activity.seen_log == Some(g) {
+    let running = running_jobs(s);
+    let g = (s.commandlog.log.generation(), running_key(&running));
+    if s.activity.seen_log.as_ref() == Some(&g) {
         return false;
     }
     s.activity.seen_log = Some(g);
-    let records = s.commandlog.log.records();
+    let records = unheld(s.commandlog.log.records(), &running);
     let rev = s.activity.store.revision();
     s.activity.store.ingest(command_log::batch(&records, ts));
     rev != s.activity.store.revision()

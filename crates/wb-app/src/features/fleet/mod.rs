@@ -22,6 +22,7 @@
 
 pub mod activity;
 pub mod attention;
+pub mod attention_view;
 pub mod cards;
 pub mod empty;
 pub mod filters;
@@ -90,7 +91,7 @@ pub struct State {
     pub expanded: BTreeSet<String>,
     /// The newest recent-activity lines, landed by `poll`.
     pub activity: Vec<activity::ActivityLine>,
-    pub(crate) seen_log: Option<(u64, u64)>,
+    pub(crate) seen_log: Option<(u64, u64, Vec<u64>)>,
     /// App time of the last `poll`.
     pub now: f64,
     /// What the last poll saw: the attention items' keys and texts.
@@ -316,8 +317,8 @@ pub fn page(s: &AppState, cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) -> El {
             body = body.child(strip);
         }
         body = body.child(grid(s, cx, vcx));
-        if let Some(a) =
-            crate::features::activity::fleet_strip::view(s, vcx).or_else(|| activity::view(s, vcx))
+        if let Some(a) = crate::features::activity::fleet_strip::view(s, cx, vcx)
+            .or_else(|| activity::view(s, vcx))
         {
             body = body.child(a);
         }
@@ -335,5 +336,7 @@ pub fn page(s: &AppState, cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) -> El {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_fu17;
 #[cfg(test)]
 mod tests_runtime;

@@ -63,14 +63,10 @@ fn a_journal_run_and_its_ddl_are_one_linked_event_with_the_statement_inspected()
     let listed = tree("activity-populated", script, "mark:listed");
     let row = find(&listed, ROW).expect("the agent's run");
     let label = row["label"].as_str().expect("label");
-    assert!(
-        label.contains("Agent · claude-code (claude · acme)"),
-        "{label}"
-    );
-    assert!(
-        label.contains("CREATE TABLE analytics.events_hourly"),
-        "{label}"
-    );
+    // FU-17: the session as the sidebar names it, the DDL as prose (the SQL is inspected).
+    assert!(label.contains("Claude Code · acme"), "{label}");
+    assert!(label.contains("analytics.events_hourly"), "{label}");
+    assert!(!label.contains("CREATE TABLE"), "{label}");
     assert!(find(&listed, CHILD).is_some(), "the statement under it");
     assert!(find(&listed, "activity/inspector").is_none());
 
@@ -97,11 +93,15 @@ fn degraded_sources_are_chips() {
             .to_owned()
     };
     assert!(chip("journal").contains("not available (CHG-02)"));
-    assert!(chip("cloud-00000000-0000-4000-8000-000000000001").contains("exit 4"));
+    // FU-17: chips say what is missing (the permission, the table), not the code.
+    assert!(
+        chip("cloud-00000000-0000-4000-8000-000000000001")
+            .contains("control-plane:organization:view-activities")
+    );
     let ddl = chip(
         "ddl-cloud-service:00000000-0000-4000-8000-000000000001:00000000-0000-4000-8000-000000000011",
     );
-    assert!(ddl.contains("error 497"), "{ddl}");
+    assert!(ddl.contains("system.query_log"), "{ddl}");
     assert!(
         find(&els, "activity/list").is_some(),
         "the other sources still list"

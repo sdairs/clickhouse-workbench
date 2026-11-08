@@ -162,7 +162,7 @@ fn the_activity_strip_reads_wb_046s_store_newest_first() {
     };
     assert_eq!(
         label(&rt, 0).as_deref(),
-        Some("12:24 · You · clickhousectl local init --json")
+        Some("12:24 · You · initialised project")
     );
     // A press opens that record in the Command log dock.
     rt.state.shell.dock.open = false;
@@ -312,21 +312,30 @@ fn the_home_is_the_fleet_when_no_tab_is_open() {
 #[test]
 fn card_headers_show_their_status_counts_in_full() {
     let rt = runtime(scenes::populated);
-    let counts: Vec<_> = rt
-        .elements()
+    let els = rt.elements();
+    // Each counts group: its label and its lines (one text per line, FU-17).
+    let counts: Vec<(String, Vec<String>)> = els
         .iter()
-        .filter(|e| e.key.as_deref() == Some("counts"))
-        .map(|e| (e.label.clone().unwrap_or_default(), e.text.clone()))
+        .enumerate()
+        .filter(|(_, e)| e.key.as_deref() == Some("counts"))
+        .map(|(i, e)| {
+            let lines = els
+                .iter()
+                .filter(|c| c.parent == Some(i))
+                .filter_map(|c| c.text.clone())
+                .collect();
+            (e.label.clone().unwrap_or_default(), lines)
+        })
         .collect();
     assert!(
         counts.iter().any(|(l, _)| l == "2 running · 1 stopped"),
         "{counts:?}"
     );
-    for (label, shown) in &counts {
-        let shown = shown.clone().unwrap_or_default();
-        assert!(!shown.contains('…'), "{label}: {shown}");
-        assert_eq!(shown.replace('\n', " · "), *label);
-        assert!(!shown.lines().any(|l| l.ends_with('·')), "{shown}");
+    for (label, lines) in &counts {
+        assert!(!lines.is_empty(), "{label}");
+        assert!(lines.iter().all(|l| !l.contains('…')), "{label}: {lines:?}");
+        assert_eq!(lines.join(" · "), *label);
+        assert!(!lines.iter().any(|l| l.ends_with('·')), "{lines:?}");
     }
 }
 

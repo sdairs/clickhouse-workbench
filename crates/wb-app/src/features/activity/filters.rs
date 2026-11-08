@@ -6,7 +6,7 @@ use rune::{El, Tx, col, el, row, text};
 use rune_kit::{Checkbox, Kit, Select, TextInput};
 use wb_core::TargetId;
 use wb_core::activity::{
-    ActivityKind, ActorClass, HealthState, SessionId, SourceHealth, local_hm, session_label,
+    ActivityKind, ActorClass, HealthState, SessionId, SourceHealth, SourceKind, local_hm,
 };
 
 use super::key_part;
@@ -157,17 +157,25 @@ pub fn bar(s: &AppState, target: Option<&TargetId>, vcx: &mut ViewCtx<'_>) -> El
         .cloned()
         .collect();
     if !sessions.is_empty() {
-        actors = actors.child(group_label(k, "Session"));
+        // The label and its chips wrap as one group (FU-17), never "Session" alone at a line's
+        // end.
+        let mut group = row()
+            .key("activity/filter/sessions")
+            .gap(6.0)
+            .center_y()
+            .flex_wrap()
+            .child(group_label(k, "Session"));
         for x in sessions {
             let id = x.session;
-            actors = actors.child(chip(
+            group = group.child(chip(
                 k,
                 format!("activity/filter/session/{id}"),
-                &session_label(&x),
+                &super::session_text(s, &x),
                 f.sessions.contains(&id),
                 move |s: &mut AppState| toggle_session(s, id),
             ));
         }
+        actors = actors.child(group);
     }
     let mut kinds = row()
         .key("activity/filter/kinds")
@@ -244,28 +252,53 @@ pub fn bar(s: &AppState, target: Option<&TargetId>, vcx: &mut ViewCtx<'_>) -> El
         .child(tools)
 }
 
-/// The chip text for one source: "ok · 12:04", "not available (CHG-02)", "exit 4 · auth_required".
-pub fn state_text(h: &SourceHealth, offset: i32) -> (StatusHue, String) {
+/// What one source's chip says: its hue, the main text and a faint second part.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChipText {
+    pub hue: StatusHue,
+    /// "Command log", "DDL history unavailable on prod-eu: no access to system.query_log".
+    pub main: String,
+    /// "ok · 12:04", "retrying in 5 min", "paused until you sign in again".
+    pub state: String,
+}
+
+/// The chip for one source (FU-17): an ok source is its label and "ok · 12:04"; a failed one
+/// says why in WB-046's words ("DDL history unavailable on prod-eu: no access to
+/// system.query_log"; Cloud names the permission the key needs), with the retry or paused
+/// state as the faint second part. Codes stay in the tooltip.
+pub fn state_text(h: &SourceHealth, offset: i32) -> ChipText {
     let at = h.last_fetched.map(|t| local_hm(t, offset));
+    let chip = |hue, main: String, state: String| ChipText { hue, main, state };
     match &h.state {
-        HealthState::Ok => (
+        HealthState::Ok => chip(
             StatusHue::Running,
+            h.label.clone(),
             match at {
                 Some(t) => format!("ok · {t}"),
                 None => "ok".to_owned(),
             },
         ),
-        HealthState::Loading => (StatusHue::Transition, "reading…".to_owned()),
-        HealthState::NotAvailable(why) => (StatusHue::Unknown, why.clone()),
-        HealthState::Skipped(why) => (StatusHue::Stopped, why.clone()),
-        HealthState::Error { code, held, .. } => (
-            StatusHue::Failed,
-            if *held {
-                format!("{code} · paused")
+        HealthState::Loading => chip(StatusHue::Transition, h.label.clone(), "reading…".into()),
+        HealthState::NotAvailable(why) => chip(StatusHue::Unknown, h.label.clone(), why.clone()),
+        HealthState::Skipped(why) => chip(StatusHue::Stopped, h.label.clone(), why.clone()),
+        HealthState::Error { message, held, .. } => {
+            let main = if h.kind == SourceKind::Cloud && *held {
+                format!(
+                    "Cloud activity unavailable: the key needs {}",
+                    wb_core::activity::sources::cloud::PERMISSION
+                )
+            } else if message.trim().is_empty() {
+                format!("{} unavailable", h.label)
             } else {
-                format!("error {code} · retrying in 5 min")
-            },
-        ),
+                message.lines().next().unwrap_or_default().to_owned()
+            };
+            let state = if *held {
+                "paused until you sign in again"
+            } else {
+                "retrying in 5 min"
+            };
+            chip(StatusHue::Failed, main, state.to_owned())
+        }
     }
 }
 
@@ -303,11 +336,11 @@ pub fn sources(s: &AppState, target: Option<&TargetId>, vcx: &mut ViewCtx<'_>) -
     // The command log first, then the journal, Cloud, DDL.
     all.sort_by_key(|h| (h.kind, h.label.clone()));
     for h in all.into_iter().filter(|h| relevant(h, target)) {
-        let (hue, state) = state_text(&h, s.activity.offset_secs);
+        let ChipText { hue, main, state } = state_text(&h, s.activity.offset_secs);
         let mut c = row()
             .key(format!("activity/source/{}", key_part(&h.name)))
             .role("listitem")
-            .label(format!("{}: {state}", h.label))
+            .label(format!("{main} · {state}"))
             .h(24.0)
             .px(8.0)
             .gap(6.0)
@@ -315,25 +348,26 @@ pub fn sources(s: &AppState, target: Option<&TargetId>, vcx: &mut ViewCtx<'_>) -
             .radius(k.radius.sm)
             .fill(k.c.layer_01)
             .border(1.0, k.c.border_muted)
-            .max_w(420.0)
+            .max_w(640.0)
             .child(status_dot(th.t, hue, hue == StatusHue::Transition))
             .child(
-                text(h.label.clone())
+                text(main.clone())
                     .font(k.ty.small_medium)
                     .color(k.c.text_base)
+                    .truncate()
+                    .help_when_truncated(main)
+                    .shrink()
+                    .min_w(0.0)
                     .a11y_hidden(),
             )
             .child(
                 text(state)
                     .font(k.ty.small)
-                    .color(k.c.text_muted)
-                    .truncate()
-                    .shrink()
-                    .min_w(0.0)
+                    .color(k.c.text_faint)
                     .a11y_hidden(),
             );
-        if let HealthState::Error { message, .. } = &h.state {
-            c = c.help(message.clone());
+        if let HealthState::Error { code, message, .. } = &h.state {
+            c = c.help(format!("{message} ({code})"));
         }
         strip = strip.child(c);
     }

@@ -1,32 +1,72 @@
 //! The Fleet's "Recent activity" strip, read from the same store as the timeline (WB-046
 //! replaces WB-023's command-log fallback at its mount point): the newest
-//! [`crate::features::fleet::activity::SHOWN`] events, "12:04 · Agent · claude-code (claude ·
-//! acme) · CREATE TABLE …", keyed `fleet/activity/<i>` as before. A command-log event opens its
-//! record in the Command log dock, as the fallback did; any other opens it in the Activity tab.
+//! [`crate::features::fleet::activity::SHOWN`] events, failures included, "12:04 · Claude Code ·
+//! acme · created analytics.events_hourly on default", keyed `fleet/activity/<i>` as before. A
+//! summary that doesn't name its target gets " on <target>" (FU-17: every row names it the same
+//! way); a failed row ends in ✕, an unknown one in the faint `?`.
+//!
+//! The card never runs past the main pane's bottom edge (FU-17): it lists the rows that fit
+//! below the cards (at least [`MIN_ROWS`]), and "Show all" opens the timeline. A command-log
+//! event opens its record in the Command log dock, as the fallback did; any other opens it in
+//! the Activity tab.
 
 use std::time::Duration;
 
-use rune::{El, Tx, col, row, text};
+use rune::{Cx, El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use wb_core::activity::{ActivityEvent, ActivityFilter, Outcome, SourceRecord, local_hm};
 
-use super::timeline::actor_text;
+use super::timeline::{actor_text, outcome_glyph, outcome_hue};
 use super::{select, target_name};
 use crate::feature::ViewCtx;
 use crate::features::fleet::activity::SHOWN;
 use crate::state::AppState;
-use crate::theme::{self, StatusHue};
+use crate::theme::Theme;
+
+/// The fewest rows the strip lists, however little room is left (the page scrolls past it).
+pub const MIN_ROWS: usize = 3;
+/// A row's height and the gap under it.
+const ROW_H: f32 = 26.0;
+const ROW_GAP: f32 = 1.0;
+/// The Fleet page's bottom padding and the card's own padding and border.
+const PAGE_PAD: f32 = 20.0;
+const CARD_INSET: f32 = 4.0 * 2.0 + 1.0 * 2.0;
 
 /// `("12:04", "You", "started test")`.
 pub fn parts(s: &AppState, e: &ActivityEvent) -> (String, String, String) {
     let time = local_hm(e.at, s.activity.offset_secs);
     let mut summary = e.summary.clone();
-    if let Some(t) = &e.target
-        && (e.sql().is_some() || e.children.len() == 1)
-    {
-        summary = format!("{summary} on {}", target_name(s, t));
+    if let Some(t) = &e.target {
+        let name = target_name(s, t);
+        if !summary.split([' ', ':']).any(|w| w == name) {
+            summary = format!("{summary} on {name}");
+        }
     }
     (time, actor_text(s, e), summary)
+}
+
+/// A non-ok outcome's mark at a row's end: ✕ failed, `?` unknown, ◐ running, ○ cancelled.
+pub fn outcome_mark(o: &Outcome, th: Theme) -> El {
+    let (hue, word) = outcome_hue(o);
+    row()
+        .key("outcome")
+        .role("image")
+        .label(word)
+        .size(14.0, 14.0)
+        .center()
+        .child(outcome_glyph(o, hue, th))
+}
+
+/// How many rows fit between the card's top and the main pane's bottom edge, from the last
+/// frame's layout; [`SHOWN`] before the first.
+pub fn rows_that_fit(cx: &Cx<AppState>) -> usize {
+    let (Some(pane), Some(card)) = (cx.layout("fleet/tab"), cx.layout("fleet/activity-card"))
+    else {
+        return SHOWN;
+    };
+    let room = pane[1] + pane[3] - PAGE_PAD - card[1] - CARD_INSET + ROW_GAP;
+    let fit = (room / (ROW_H + ROW_GAP)).floor().max(0.0) as usize;
+    fit.clamp(MIN_ROWS, SHOWN)
 }
 
 /// "12:04 · You · started test".
@@ -39,7 +79,11 @@ pub fn line(s: &AppState, e: &ActivityEvent) -> String {
 pub fn recent(s: &AppState, n: usize) -> Vec<&ActivityEvent> {
     s.activity
         .store
-        .query(&ActivityFilter::default())
+        // Failures are what the strip is for: they show whatever the timeline's checkbox says.
+        .query(&ActivityFilter {
+            include_failed: true,
+            ..ActivityFilter::default()
+        })
         .into_iter()
         .take(n)
         .collect()
@@ -89,8 +133,8 @@ pub fn moved(s: &mut AppState) -> bool {
 }
 
 /// The strip, or nothing when there is no activity yet.
-pub fn view(s: &AppState, vcx: &ViewCtx<'_>) -> Option<El> {
-    let events = recent(s, SHOWN);
+pub fn view(s: &AppState, cx: &Cx<AppState>, vcx: &ViewCtx<'_>) -> Option<El> {
+    let events = recent(s, rows_that_fit(cx));
     if events.is_empty() {
         return None;
     }
@@ -136,15 +180,8 @@ pub fn view(s: &AppState, vcx: &ViewCtx<'_>) -> Option<El> {
                     .shrink()
                     .a11y_hidden(),
             );
-        if let Outcome::Failed { code } = &e.outcome {
-            r = r
-                .child(theme::status_dot(th.t, StatusHue::Failed, false))
-                .child(
-                    text(code.clone().unwrap_or_else(|| "failed".to_owned()))
-                        .key("exit")
-                        .font(k.ty.small)
-                        .color(k.c.text_faint),
-                );
+        if e.outcome != Outcome::Ok {
+            r = r.child(outcome_mark(&e.outcome, *th));
         }
         let (id, record) = (e.id.clone(), record_id(s, e));
         r = r.on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
@@ -152,7 +189,7 @@ pub fn view(s: &AppState, vcx: &ViewCtx<'_>) -> Option<El> {
         });
         list = list.child(k.interactive(r));
     }
-    let footer = Button::new("Activity")
+    let footer = Button::new("Show all")
         .variant(ButtonVariant::GhostMuted)
         .control_size(ControlSize::Small)
         .help("Open the activity timeline")
@@ -175,6 +212,7 @@ pub fn view(s: &AppState, vcx: &ViewCtx<'_>) -> Option<El> {
             )
             .child(
                 col()
+                    .key("fleet/activity-card")
                     .w_full()
                     .padding(4.0)
                     .radius(k.radius.md)
