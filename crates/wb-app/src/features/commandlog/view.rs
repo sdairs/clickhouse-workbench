@@ -144,7 +144,7 @@ fn table(s: &AppState, vcx: &ViewCtx<'_>) -> El {
     .style(style)
     .column(
         TableColumn::new("time", "Time (UTC)")
-            .width(104.0)
+            .width(124.0)
             .min(84.0),
     )
     .column(TableColumn::new("command", "Command").flex(3.0).min(200.0))
@@ -166,7 +166,14 @@ fn table(s: &AppState, vcx: &ViewCtx<'_>) -> El {
             .min(90.0),
     )
     .cell(move |s: &AppState, i, col| match &s.commandlog.rows[i] {
-        Row::Previous => divider(&th, col, "Previous session", "commandlog/previous-session"),
+        Row::Previous => {
+            // The previous session's date, so its rows don't read as later than this one's.
+            let label = match s.commandlog.rows.get(i + 1) {
+                Some(Row::Record(r)) => format!("Previous session · {}", day_label(r.started_at)),
+                _ => "Previous session".to_owned(),
+            };
+            divider(&th, col, &label, "commandlog/previous-session")
+        }
         Row::This => divider(&th, col, "This session", "commandlog/this-session"),
         Row::Record(r) => record_cell(s, &th, r, col, &style),
     })
@@ -179,6 +186,34 @@ fn table(s: &AppState, vcx: &ViewCtx<'_>) -> El {
     .build(s, k)
     .grow(1.0)
     .min_h(0.0)
+}
+
+/// "5 Nov" (UTC, as the log's times).
+pub fn day_label(t: std::time::SystemTime) -> String {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let (_, m, d, ..) = wb_core::activity::civil(wb_core::activity::ts_of(t), 0);
+    format!("{d} {}", MONTHS[(m.clamp(1, 12) - 1) as usize])
+}
+
+/// The UTC day of `t`, for comparing.
+fn day_of(t: std::time::SystemTime) -> String {
+    wb_core::activity::utc_date(wb_core::activity::ts_of(t))
+}
+
+/// A record's time: `12:04:51`, with its date ("5 Nov 12:04:51") when it isn't the newest
+/// record's day (FU-17: a previous session's rows carry their date).
+pub fn time_text(s: &AppState, t: std::time::SystemTime) -> String {
+    let hms = command_log::utc_hms(t);
+    let newest = s.commandlog.rows.iter().rev().find_map(|r| match r {
+        Row::Record(r) => Some(r.started_at),
+        _ => None,
+    });
+    match newest {
+        Some(n) if day_of(n) != day_of(t) => format!("{} {hms}", day_label(t)),
+        _ => hms,
+    }
 }
 
 /// A divider row's cell: its label under Command, nothing elsewhere.
@@ -207,7 +242,7 @@ fn divider(th: &Theme, col: &str, label: &str, key: &str) -> Cell {
 fn record_cell(s: &AppState, th: &Theme, r: &CommandRecord, col: &str, style: &TableStyle) -> Cell {
     let id = r.id;
     let content = match col {
-        "time" => mono(command_log::utc_hms(r.started_at), style, style.muted),
+        "time" => mono(time_text(s, r.started_at), style, style.muted),
         "command" => {
             let cmd = command_log::command_text(r);
             text(cmd.clone())

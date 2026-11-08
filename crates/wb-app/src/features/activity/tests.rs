@@ -91,14 +91,23 @@ fn degraded_sources_show_as_chips_back_off_and_never_toast_or_start_auth() {
         key_part(&wb_core::activity::sources::cloud::name(scenes::ORG))
     );
     let cloud = label(&rt, &org).expect("the Cloud chip");
-    assert!(cloud.contains("exit 4"), "{cloud}");
+    // FU-17: the chip names what is missing, not the code; the paused state is the second part.
+    assert!(
+        cloud.contains(wb_core::activity::sources::cloud::PERMISSION),
+        "{cloud}"
+    );
+    assert!(!cloud.contains("exit 4"), "{cloud}");
     assert!(cloud.contains("paused"), "{cloud}");
     let ddl = format!(
         "activity/source/{}",
         key_part(&query_log::name(&scenes::prod_eu()))
     );
     let ddl = label(&rt, &ddl).expect("the prod-eu DDL chip");
-    assert!(ddl.contains("497"), "{ddl}");
+    assert!(
+        ddl.contains("prod-eu") && ddl.contains("system.query_log"),
+        "{ddl}"
+    );
+    assert!(!ddl.contains("497"), "{ddl}");
     let journal = label(&rt, "activity/source/journal").expect("the journal chip");
     assert!(journal.contains("not available (CHG-02)"), "{journal}");
     // The rest still shows: the command log and default's DDL.
@@ -157,6 +166,12 @@ fn days_group_in_local_time_newest_first() {
 #[test]
 fn a_live_insert_keeps_the_viewports_top_row() {
     let mut rt = runtime(scenes::populated);
+    // Failures listed too, so the timeline is taller than its viewport and scrolls.
+    rt.update(|s, _| {
+        s.activity.filter.include_failed = true;
+        s.activity.version += 1;
+    });
+    settle(&mut rt);
     // Scrolled down to the oldest day.
     let oldest = rt
         .state

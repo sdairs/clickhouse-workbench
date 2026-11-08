@@ -5,7 +5,9 @@
 //! virtual rows keep their first visible row, and the viewport is a `scroll_anchor`.
 //!
 //! Row: time, actor badge (an inferred one is an outline with "?" and the reason in a tooltip:
-//! Rune has no dashed strokes at the pinned rev), target chip, one-line summary, outcome glyph.
+//! Rune has no dashed strokes at the pinned rev), target chip (not on a Service page, which is
+//! one target's), one-line summary (prose from `wb_core::activity::summary`: a failure reads
+//! "couldn't …: <reason>", so no raw code follows it), outcome glyph.
 //! Children (DDL under a `local client` run) are indented under their parent.
 
 use std::borrow::Cow;
@@ -230,7 +232,7 @@ fn body(s: &AppState, days: Vec<Day>, scoped: bool, th: Theme) -> El {
                 ))
             },
             move |s: &AppState, i| match days.get(i) {
-                Some(d) => day_view(s, d, th),
+                Some(d) => day_view(s, d, th, scoped),
                 None => el(),
             },
         );
@@ -253,7 +255,7 @@ fn body(s: &AppState, days: Vec<Day>, scoped: bool, th: Theme) -> El {
         .child(list)
 }
 
-fn day_view(s: &AppState, d: &Day, th: Theme) -> El {
+fn day_view(s: &AppState, d: &Day, th: Theme, scoped: bool) -> El {
     let k = th.kit;
     let header = row()
         .key("header")
@@ -287,9 +289,9 @@ fn day_view(s: &AppState, d: &Day, th: Theme) -> El {
         let Some(e) = s.activity.store.get(id) else {
             continue;
         };
-        c = c.child(event_row(s, e, 0, th));
+        c = c.child(event_row(s, e, 0, th, scoped));
         for child in s.activity.store.children(e) {
-            c = c.child(event_row(s, child, 1, th));
+            c = c.child(event_row(s, child, 1, th, scoped));
         }
     }
     if d.more > 0 {
@@ -331,9 +333,10 @@ pub fn outcome_glyph(o: &Outcome, hue: StatusHue, th: Theme) -> El {
     }
 }
 
-/// The actor as the row and the inspector name it: "Agent · claude-code (claude · acme)".
+/// The actor as the row and the inspector name it: an agent by its dock session as the sidebar
+/// names it ("Claude Code · acme", FU-17), else by its profile ("Claude Code"); others by
+/// their label ("You", "Cloud console · ana@…").
 pub fn actor_text(s: &AppState, e: &ActivityEvent) -> String {
-    let base = e.actor.label();
     let session = e.session.and_then(|id| {
         s.activity
             .store
@@ -341,12 +344,15 @@ pub fn actor_text(s: &AppState, e: &ActivityEvent) -> String {
             .sessions
             .iter()
             .find(|x| x.session == id)
-            .map(wb_core::activity::session_label)
+            .map(|x| super::session_text(s, x))
     });
     match (&e.actor, session) {
-        (_, Some(l)) => format!("{base} ({l})"),
-        (Actor::Unknown { hint }, None) if !hint.is_empty() => format!("{base} · {hint}"),
-        _ => base,
+        (Actor::Agent { .. }, Some(l)) => l,
+        (Actor::Agent { id, .. }, None) => super::agent_name(s, id),
+        (Actor::Unknown { hint }, None) if !hint.is_empty() => {
+            format!("{} · {hint}", e.actor.label())
+        }
+        _ => e.actor.label(),
     }
 }
 
@@ -398,12 +404,17 @@ pub fn badge(s: &AppState, e: &ActivityEvent, th: Theme) -> El {
     b
 }
 
-fn event_row(s: &AppState, e: &ActivityEvent, depth: u8, th: Theme) -> El {
+fn event_row(s: &AppState, e: &ActivityEvent, depth: u8, th: Theme, scoped: bool) -> El {
     let k = th.kit;
     let off = s.activity.offset_secs;
     let id = e.id.clone();
     let selected = s.activity.selected.as_deref() == Some(e.id.as_str());
-    let target = e.target.as_ref().map(|t| target_name(s, t));
+    // A Service page is one target's: its chip would repeat on every row.
+    let target = e
+        .target
+        .as_ref()
+        .filter(|_| !scoped)
+        .map(|t| target_name(s, t));
     let actor = actor_text(s, e);
     let (hue, word) = outcome_hue(&e.outcome);
     let time = local_hm(e.at, off);
@@ -470,11 +481,7 @@ fn event_row(s: &AppState, e: &ActivityEvent, depth: u8, th: Theme) -> El {
     }
     let summary = text(e.summary.clone())
         .key("summary")
-        .font(if e.sql().is_some() {
-            k.ty.mono
-        } else {
-            k.ty.ui
-        })
+        .font(k.ty.ui)
         .color(k.c.text_base)
         .truncate()
         .help_when_truncated(e.summary.clone())
@@ -493,15 +500,6 @@ fn event_row(s: &AppState, e: &ActivityEvent, depth: u8, th: Theme) -> El {
             .font(k.ty.small)
             .color(k.c.text_faint)
             .a11y_hidden(),
-        );
-    }
-    if let Outcome::Failed { code: Some(c) } = &e.outcome {
-        r = r.child(
-            text(c.clone())
-                .key("code")
-                .font(k.ty.small)
-                .color(k.c.text_muted)
-                .a11y_hidden(),
         );
     }
     r = r.child(outcome_glyph(&e.outcome, hue, th));

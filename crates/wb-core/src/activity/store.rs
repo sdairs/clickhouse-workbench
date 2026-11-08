@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use tokio::sync::watch;
 
-use super::dedup::{Summarize, default_summary, derive};
+use super::dedup::derive;
 use super::{
     ActivityEvent, ActivityFilter, CAPACITY, Context, EventId, SourceBatch, SourceHealth,
     SourceKind, SourceRecord,
@@ -32,7 +32,6 @@ pub struct ActivityStore {
     index: HashMap<EventId, usize>,
     health: BTreeMap<String, SourceHealth>,
     ctx: Context,
-    summarize: Summarize,
     capacity: usize,
     revision: u64,
     tx: watch::Sender<u64>,
@@ -64,17 +63,10 @@ impl ActivityStore {
             index: HashMap::new(),
             health: BTreeMap::new(),
             ctx: Context::default(),
-            summarize: default_summary,
             capacity: capacity.max(1),
             revision: 0,
             tx,
         }
-    }
-
-    /// How command records are summarized (the app passes the Fleet's phrasing).
-    pub fn set_summarizer(&mut self, f: Summarize) {
-        self.summarize = f;
-        self.rederive();
     }
 
     pub fn context(&self) -> &Context {
@@ -181,7 +173,7 @@ impl ActivityStore {
 
     fn rederive(&mut self) {
         let records: Vec<&SourceRecord> = self.records.values().collect();
-        self.events = derive(&records, &self.ctx, self.summarize, self.capacity);
+        self.events = derive(&records, &self.ctx, self.capacity);
         self.index = self
             .events
             .iter()

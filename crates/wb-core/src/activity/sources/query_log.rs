@@ -129,15 +129,22 @@ impl QueryLogRow {
         }
     }
 
-    /// The statement on one line, at most 160 characters (`TRUNCATE` reads as itself, though
-    /// `query_kind` says `Drop`).
+    /// The statement as prose ("created analytics.events_hourly"), never a cut statement
+    /// (FU-17); the inspector shows the whole SQL.
     pub fn summary(&self) -> String {
-        let one: String = self.query.split_whitespace().collect::<Vec<_>>().join(" ");
-        if one.chars().count() > 160 {
-            format!("{}…", one.chars().take(159).collect::<String>())
-        } else {
-            one
-        }
+        crate::activity::summary::ddl(&self.query, &self.current_database, &self.query_kind)
+    }
+
+    /// [`Self::summary`] in the form this row's outcome asks for ("couldn't create …: Code 57").
+    pub fn summary_text(&self) -> String {
+        crate::activity::summary::text(
+            &crate::activity::summary::ddl_phrase(
+                &self.query,
+                &self.current_database,
+                &self.query_kind,
+            ),
+            &self.outcome(),
+        )
     }
 
     /// Native protocol (`clickhouse-client`, `clickhousectl local client`).
@@ -328,7 +335,7 @@ mod tests {
         );
         assert!(rows[4].is_app_internal());
         assert_eq!(rows[5].kind(), ActivityKind::Auth);
-        assert!(rows[7].summary().starts_with("TRUNCATE TABLE"));
+        assert_eq!(rows[7].summary(), "truncated analytics.staging_events");
         let t = TargetId::Remote {
             id: uuid::Uuid::nil(),
         };

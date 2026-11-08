@@ -24,6 +24,7 @@ pub mod filter;
 pub mod poller;
 pub mod sources;
 pub mod store;
+pub mod summary;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -380,9 +381,22 @@ pub struct Context {
     pub names: std::collections::HashMap<String, String>,
 }
 
-/// "claude · acme": the profile's first word and the project folder's name.
+/// An agent profile's name as the app's sidebar shows it ("Claude Code" for `claude-code`), for
+/// the built-in profiles; any other id as it is.
+pub fn profile_name(id: &str) -> &str {
+    match id {
+        "claude-code" => "Claude Code",
+        "codex" => "Codex",
+        "clickcode" => "ClickCode",
+        "opencode" => "OpenCode",
+        other => other,
+    }
+}
+
+/// "Claude Code · acme": the profile's name and the project folder's name, as the sidebar's
+/// Agents row names the session (FU-17).
 pub fn session_label(s: &AgentSessionInfo) -> String {
-    let who = s.profile.split('-').next().unwrap_or(&s.profile);
+    let who = profile_name(&s.profile);
     let project = s
         .project
         .file_name()

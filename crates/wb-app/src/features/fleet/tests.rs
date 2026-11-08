@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use uuid::Uuid;
-use wb_chctl::models::cloud_auth::AuthState;
+use wb_chctl::models::cloud_auth::{AuthSource, AuthState};
 use wb_core::jobs::JobError;
 use wb_core::persist::WorkspaceFile;
 use wb_core::{
@@ -240,23 +240,36 @@ fn row_3_unreachable_remotes_with_their_age_or_never_reached() {
     );
 }
 
+/// FU-17 item 9: whole lines, never chctl's message cut short; a rejected key's action is
+/// "Use API key…".
 #[test]
 fn row_4_sign_in_needed_but_not_signed_out() {
+    const CHCTL: &str = "Run `clickhousectl cloud auth login` to sign in again";
     let mut i = In::default();
     i.auth.check = Check::Known(AuthState::NeedsSignIn {
-        message: "The API rejected the key".into(),
-        source: None,
+        message: CHCTL.into(),
+        source: Some(AuthSource::ApiKey),
     });
     let items = i.run();
-    assert_eq!(
-        items[0].text,
-        "Cloud sign-in needed: The API rejected the key"
-    );
-    assert_eq!(items[0].action, AttentionAction::SignIn);
-    i.auth.check = Check::Known(AuthState::LoginRequired {
-        message: String::new(),
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].action, AttentionAction::UseApiKey);
+    assert!(!items[0].text.contains(CHCTL));
+    i.auth.check = Check::Known(AuthState::NeedsSignIn {
+        message: CHCTL.into(),
+        source: Some(AuthSource::OAuth),
     });
-    assert_eq!(i.texts(), ["Cloud sign-in needed"]);
+    assert_eq!(i.run()[0].action, AttentionAction::SignIn);
+    i.auth.check = Check::Known(AuthState::LoginRequired {
+        message: CHCTL.into(),
+    });
+    let items = i.run();
+    assert_eq!(items[0].action, AttentionAction::SignIn);
+    assert_eq!(items[0].key, "cloud-sign-in");
+    assert!(
+        !items[0].text.contains("clickhousectl"),
+        "{}",
+        items[0].text
+    );
     i.auth.check = Check::Known(AuthState::SignedOut);
     assert!(i.run().is_empty(), "signed out is a choice, not attention");
 }
@@ -282,6 +295,8 @@ fn row_5_jobs_failed_or_unknown_in_the_last_hour_and_dismissal() {
     assert_eq!(i.texts(), ["Stop etl needs a re-check", "Start dev failed"]);
     let items = i.run();
     assert!(items.iter().all(|it| it.dismissible));
+    // FU-17 item 8: an unknown ending is the faint `?`, a failure the ✕.
+    assert!(items[0].unknown && !items[1].unknown);
     assert_eq!(items[1].action, AttentionAction::OpenJob(JobId(1)));
     i.dismissed.insert("job-1".into());
     assert_eq!(i.texts(), ["Stop etl needs a re-check"]);
@@ -344,6 +359,31 @@ fn row_8_sources_failing_for_more_than_two_minutes() {
     assert!(items[0].dismissible);
     i.sources = vec![source("io_error", scope, 90)];
     assert!(i.run().is_empty(), "under two minutes");
+}
+
+/// FU-17 item 9: a failed Cloud services or Postgres list is an item at once, naming the org.
+#[test]
+fn row_8_a_failed_cloud_list_is_an_item_at_once() {
+    let mut svc = source("http_5xx", Scope::CloudOrg("o1".into()), 10);
+    svc.key = "cloud-o1".into();
+    svc.place = "Acme".into();
+    let mut pg = source("http_5xx", Scope::CloudPostgresOrg("o1".into()), 10);
+    pg.key = "cloud-pg-o1".into();
+    pg.place = "Acme".into();
+    let i = In {
+        sources: vec![svc, pg],
+        ..In::default()
+    };
+    let items = i.run();
+    assert_eq!(items.len(), 2);
+    assert!(items.iter().all(|it| it.text.contains("Acme")));
+    assert!(items.iter().any(|it| it.key == "stale-cloud-o1"));
+    assert!(items.iter().any(|it| it.text.contains("Postgres")));
+    assert!(
+        items
+            .iter()
+            .all(|it| matches!(it.action, AttentionAction::Retry(_)))
+    );
 }
 
 #[test]
@@ -466,7 +506,7 @@ fn summarize_covers_every_lifecycle_command() {
     let got: Vec<String> = scenes::activity_records().iter().map(summarize).collect();
     let want = [
         "started test",
-        "stopped test",
+        "couldn't stop test: server not running",
         "clickhousectl local clickhouse list --json",
         "stopped all servers",
         "removed old",
@@ -484,8 +524,8 @@ fn summarize_covers_every_lifecycle_command() {
         "signed in to Cloud",
         "signed out of Cloud",
         "started 00000000…",
-        "stopped 00000000…",
-        "clickhousectl local init --json",
+        "couldn't stop 00000000…: sign-in needed",
+        "initialised project",
     ];
     assert_eq!(got, want);
     let pg = |a: &[&str]| {
@@ -514,9 +554,14 @@ fn activity_is_mutating_records_newest_first() {
     );
     assert_eq!(
         lines[0].text(),
-        "12:24 · Workbench · clickhousectl local init --json"
+        "12:24 · Workbench · initialised project in /fixture/acme"
     );
-    assert_eq!(lines[1].failed, Some(4));
+    assert!(lines[1].outcome.failed());
+    assert!(
+        lines[1].summary.starts_with("couldn't "),
+        "a failure reads as one: {}",
+        lines[1].summary
+    );
     assert_eq!(lines[1].actor, "Agent · claude");
     let all = super::activity::provider(&records, Default::default()).recent(100);
     let first = all.last().unwrap();
@@ -601,7 +646,13 @@ fn activity_names_cloud_services_from_the_inventory() {
     scenes::filtered_none(&mut s);
     super::activity::land(&mut s);
     let texts: Vec<String> = s.fleet.activity.iter().map(|l| l.summary.clone()).collect();
-    assert!(texts.iter().any(|t| t == "stopped prod-eu"), "{texts:?}");
+    // The fixture's stop of prod-eu failed with exit 4: it reads as the attempt (FU-17).
+    assert!(
+        texts
+            .iter()
+            .any(|t| t == "couldn't stop prod-eu: sign-in needed"),
+        "{texts:?}"
+    );
     let names = super::activity::cloud_names(&s);
     assert_eq!(
         names.get(scenes::PROD_EU).map(String::as_str),
@@ -609,7 +660,7 @@ fn activity_names_cloud_services_from_the_inventory() {
     );
     let records = scenes::activity_records();
     let unknown = super::activity::provider(&records, Default::default()).recent(8);
-    assert!(unknown.iter().any(|l| l.summary == "stopped 00000000…"));
+    assert!(unknown.iter().any(|l| l.summary.contains("stop 00000000…")));
 }
 
 /// FU-11 item 3: counts break between items, never leaving a "·" at a line's end.

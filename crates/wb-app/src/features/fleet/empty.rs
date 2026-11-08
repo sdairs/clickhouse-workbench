@@ -13,7 +13,7 @@
 use std::time::Duration;
 
 use rune::{Align, El, Tx, col, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant};
 use wb_core::projects::ProjectId;
 
 use crate::feature::{Selection, ViewCtx};
@@ -27,13 +27,18 @@ pub const START_ACTION: &str = "local.start";
 pub const CREATE_ACTION: &str = "cloud.create";
 pub const SIGN_IN_ACTION: &str = "cloud.sign-in";
 pub const API_KEY_ACTION: &str = "cloud.use-api-key";
+/// WB-020's Postgres create dialog.
+pub const CREATE_PG_ACTION: &str = "cloud.pg.create";
+/// WB-016's status re-check (the failed check's Retry).
+pub const CHECK_ACTION: &str = "cloud.auth-status";
 /// WB-021's Register dialog.
 pub const REGISTER_ACTION: &str = "remotes.add";
 /// WB-011's folder dialog.
 pub const OPEN_PROJECT_ACTION: &str = "projects.open";
 
-/// An entry with a command card is this wide, so the card shows the whole subcommand.
-const COMMAND_W: f32 = 320.0;
+/// An entry with a command card is this wide, so the card shows the whole subcommand
+/// (`cloud auth login --interactive` included, FU-17). Entries wrap inside their card.
+const COMMAND_W: f32 = 380.0;
 
 /// The remotes note in place of a command (CHG-03 isn't built).
 pub const REMOTES_NOTE: &str = "(stored by Workbench until clickhousectl supports remotes)";
@@ -48,6 +53,8 @@ pub enum Run {
     /// The create wizard on this org.
     CreateIn(String),
     ClearFilters,
+    /// Point Workbench at a clickhousectl binary: the no-chctl page's Locate… file dialog.
+    Locate,
 }
 
 /// One way in: a button, and the command (or note) under it.
@@ -124,6 +131,10 @@ pub fn run(s: &mut AppState, r: &Run, tx: &mut Tx) {
         Run::StartIn(p) => start_in(s, p, tx),
         Run::CreateIn(org) => create_in(s, Some(org.clone()), tx),
         Run::ClearFilters => super::filters::clear(s),
+        Run::Locate => {
+            crate::features::nochctl::locate_pick(s, tx);
+            tx.wake_after(Duration::ZERO);
+        }
     }
 }
 
@@ -145,9 +156,22 @@ pub fn create_entry(s: &AppState, org: &str) -> Entry {
     e
 }
 
-/// The sidebar's sign-in labels (`cloud_auth/section`), so both say the same thing.
+/// The sidebar's sign-in labels and headings (`cloud_auth/section`, FU-18), so both say the
+/// same thing.
 pub const SIGN_IN_LABEL: &str = "Sign in to Cloud";
 pub const API_KEY_LABEL: &str = "Use API key…";
+pub const SIGNED_OUT_TITLE: &str = "Not signed in to ClickHouse Cloud";
+pub const REJECTED_TITLE: &str = "Cloud needs you to sign in again";
+
+/// Retry a Cloud check that couldn't run (no sign-in: the problem is clickhousectl itself).
+pub fn retry_check_entry() -> Entry {
+    Entry::new("retry", "Retry", Run::Action(CHECK_ACTION))
+}
+
+/// Locate clickhousectl, as the no-chctl page does (its file dialog and check).
+pub fn locate_entry() -> Entry {
+    Entry::new("locate", "Locate…", Run::Locate)
+}
 
 pub fn sign_in_entries() -> Vec<Entry> {
     vec![
@@ -192,6 +216,42 @@ pub fn first_run_entries() -> Vec<Entry> {
     ]
 }
 
+/// The shell's command card, but wrapping between words instead of cutting the end (FU-17: a
+/// narrow card showed "…--intera…"); flags never break inside themselves.
+fn command_block(k: &rune_kit::Kit, cmd: &str, copy_key: String) -> El {
+    let copy = cmd.to_owned();
+    row()
+        .w_full()
+        .gap(6.0)
+        .center_y()
+        .padding(8.0)
+        .radius(6.0)
+        .fill(k.c.layer_01)
+        .border(1.0, k.c.border_muted)
+        .child(
+            text(crate::shell::no_break(&format!("$ {cmd}")))
+                .label(cmd.to_owned())
+                .font(k.ty.mono)
+                .color(k.c.text_base)
+                .selectable(true)
+                .selection_color(k.selection())
+                .wrap()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0),
+        )
+        .child(
+            IconButton::new(k.glyph.copy)
+                .variant(IconButtonVariant::GhostMuted)
+                .control_size(ControlSize::Small)
+                .label("Copy command")
+                .help("Copy command")
+                .on_press_tx(move |_: &mut AppState, tx: &mut Tx| tx.copy(copy.clone()))
+                .build(k)
+                .key(copy_key),
+        )
+}
+
 fn entry_view(key: &str, e: &Entry, vcx: &ViewCtx<'_>) -> El {
     let k = vcx.th.kit;
     let r = e.run.clone();
@@ -210,11 +270,14 @@ fn entry_view(key: &str, e: &Entry, vcx: &ViewCtx<'_>) -> El {
         .max_w(260.0)
         .child(b.build(k).key("button"));
     if let Some(cmd) = &e.command {
-        // The shell's one command card: one line, cut at the end, copy beside it.
+        // The shell's one command card: one line, cut at the end, copy beside it. It gives way
+        // to a narrower card rather than running past its edge (FU-17).
         c = c
             .w(COMMAND_W)
             .max_w(COMMAND_W)
-            .child(crate::shell::command_card(k, cmd, format!("{ekey}/copy")).key("command"));
+            .shrink()
+            .min_w(0.0)
+            .child(command_block(k, cmd, format!("{ekey}/copy")).key("command"));
     } else if let Some(note) = e.note {
         c = c.child(
             text(note)

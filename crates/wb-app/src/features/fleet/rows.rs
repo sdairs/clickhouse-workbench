@@ -12,7 +12,7 @@ use wb_core::{
 };
 
 use crate::feature::{Selection, ViewCtx};
-use crate::features::env_tags::badge;
+use crate::features::env_tags::{badge, suggest_ui};
 use crate::features::{cloud_services, local_postgres, local_servers};
 use crate::shell;
 use crate::state::AppState;
@@ -43,7 +43,18 @@ pub fn source_stale(s: &AppState, t: &Target) -> bool {
     matches!(s.inventory.store.health(&scope), ScopeHealth::Stale { .. })
 }
 
-/// `["3 running", "1 stopped"]`, in a fixed status order, by [`shown_status`].
+/// Whether `t` is a hibernating Cloud target: unknown in the status vocabulary (its glyph stays
+/// `?`), but counted as "hibernating", not "unknown" (FU-17).
+pub fn hibernating(t: &Target) -> bool {
+    t.facts
+        .cloud_state
+        .as_deref()
+        .or(t.facts.raw_state.as_deref())
+        .is_some_and(|w| w.eq_ignore_ascii_case("hibernating"))
+}
+
+/// `["3 running", "1 stopped"]`, in a fixed status order, by [`shown_status`]; hibernating
+/// rows count as "hibernating", before "unknown".
 pub fn counts(s: &AppState, rows: &[&Target]) -> Vec<String> {
     const ORDER: [Status; 11] = [
         Status::Running,
@@ -58,13 +69,25 @@ pub fn counts(s: &AppState, rows: &[&Target]) -> Vec<String> {
         Status::Unreachable,
         Status::Unknown,
     ];
-    ORDER
-        .iter()
-        .filter_map(|st| {
-            let n = rows.iter().filter(|t| shown_status(s, t) == *st).count();
-            (n > 0).then(|| format!("{n} {}", super::state_word(*st)))
-        })
-        .collect()
+    let mut out: Vec<String> = Vec::new();
+    for st in ORDER {
+        let of = |t: &&&Target| shown_status(s, t) == st;
+        if st == Status::Unknown {
+            let h = rows.iter().filter(of).filter(|t| hibernating(t)).count();
+            if h > 0 {
+                out.push(format!("{h} hibernating"));
+            }
+        }
+        let n = rows
+            .iter()
+            .filter(of)
+            .filter(|t| st != Status::Unknown || !hibernating(t))
+            .count();
+        if n > 0 {
+            out.push(format!("{n} {}", super::state_word(st)));
+        }
+    }
+    out
 }
 
 /// `25.8.1.8909` → `25.8`.
@@ -173,10 +196,36 @@ fn name_floor(name: &str) -> f32 {
     (name.chars().count() as f32 * 7.0 + 2.0).min(150.0)
 }
 
+/// The kit sidebar's indent per level, so a nested row lines up with the sidebar's.
+pub const INDENT: f32 = 16.0;
+
+/// A faint group heading inside a card ("Read replicas", as the sidebar's group).
+pub(super) fn group_row(card: &str, label: &str, vcx: &ViewCtx<'_>) -> El {
+    let k = vcx.th.kit;
+    row()
+        .key(format!(
+            "fleet/card/{card}/group/{}",
+            label.to_lowercase().replace(' ', "-")
+        ))
+        .role("heading")
+        .label(label.to_owned())
+        .w_full()
+        .h(24.0)
+        .px(8.0)
+        .center_y()
+        .child(
+            text(label.to_owned())
+                .font(k.ty.small_medium)
+                .color(k.c.text_muted)
+                .a11y_hidden(),
+        )
+}
+
 pub(super) fn target_row(
     s: &AppState,
     card: &str,
     t: &Target,
+    depth: u8,
     dim: bool,
     vcx: &mut ViewCtx<'_>,
 ) -> El {
@@ -227,7 +276,8 @@ pub(super) fn target_row(
         .description(row_said(t, status, &detail))
         .w_full()
         .h(28.0)
-        .px(8.0)
+        .pl(8.0 + INDENT * f32::from(depth))
+        .pr(8.0)
         .gap(6.0)
         .center_y()
         .radius(k.radius.md)
@@ -245,6 +295,9 @@ pub(super) fn target_row(
     }
     if let Some(b) = badge::row_badge(&key, t.env.as_ref(), th) {
         r = r.child(b);
+    } else if let Some(sg) = suggest_ui::row_suggestion(s, vcx, &key, t) {
+        // The sidebar's dashed suggestion, so "n targets look like prod" can be traced (FU-17).
+        r = r.child(sg);
     }
     r = r.child(el().grow(1.0).min_w(0.0));
     if !version.is_empty() {
@@ -291,13 +344,14 @@ pub(super) fn loading_row(card: &str, line: &str, vcx: &ViewCtx<'_>) -> El {
 pub(super) fn stale_row(
     s: &AppState,
     card: &str,
+    slug: &str,
     (since, code, retry, command): &(f64, String, RefreshKind, String),
     vcx: &ViewCtx<'_>,
 ) -> El {
     let th = vcx.th;
     let k = th.kit;
     let age = cloud_services::overview::age(s.fleet.now - since);
-    let key = format!("fleet/card/{card}/stale");
+    let key = format!("fleet/card/{card}/{slug}");
     let kind = retry.clone();
     let retry_b = Button::new("Retry")
         .variant(ButtonVariant::GhostMuted)

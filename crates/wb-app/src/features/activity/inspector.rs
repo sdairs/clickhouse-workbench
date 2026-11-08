@@ -5,7 +5,7 @@
 //! not run) and "Copy". The commands behind it close the panel, each with a copy button.
 
 use rune::{El, col, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
 use wb_core::activity::{
     ActivityEvent, Confidence, SourceRecord, local_day, local_hms, utc_micros,
 };
@@ -43,6 +43,28 @@ fn field(k: &Kit, name: &str, value: impl Into<String>) -> El {
                 .w(88.0),
         )
         .child(v)
+}
+
+/// An id field (FU-17): the value cut with "…" as [`field`] does, and a copy button beside it
+/// that copies the whole id. `key` keys the button.
+fn id_field(k: &Kit, name: &str, value: impl Into<String>, key: String) -> El {
+    let value = value.into();
+    let copy = value.clone();
+    field(k, name, value).center_y().child(
+        IconButton::new(k.glyph.copy)
+            .variant(IconButtonVariant::GhostMuted)
+            .control_size(ControlSize::Small)
+            .label(format!("Copy {name}"))
+            .help(format!("Copy {name}"))
+            .on_press_tx(move |_: &mut AppState, tx: &mut rune::Tx| tx.copy(copy.clone()))
+            .build(k)
+            .key(key),
+    )
+}
+
+/// `activity/inspector/copy/<i>/<name>`, spaces as `-`.
+fn copy_key(i: usize, name: &str) -> String {
+    format!("activity/inspector/copy/{i}/{}", name.replace(' ', "-"))
 }
 
 fn section(k: &Kit, key: String, title: &str) -> El {
@@ -100,14 +122,19 @@ fn record_view(s: &AppState, e: &ActivityEvent, r: &SourceRecord, i: usize, k: &
             if let Some(ms) = c.duration_ms {
                 sec = sec.child(field(k, "duration", format!("{ms} ms")));
             }
-            sec.child(field(k, "invocation", c.invocation_id.to_string()))
+            sec.child(id_field(
+                k,
+                "invocation",
+                c.invocation_id.to_string(),
+                copy_key(i, "invocation"),
+            ))
         }
         SourceRecord::Journal(j) => {
             let mut sec = section(k, format!("activity/inspector/source/{i}"), "chctl journal")
                 .child(field(k, "command", format!("clickhousectl {}", j.command)))
                 .child(field(k, "actor", j.actor.id.clone()));
             if let Some(sid) = &j.session {
-                sec = sec.child(field(k, "session", sid.clone()));
+                sec = sec.child(id_field(k, "session", sid.clone(), copy_key(i, "session")));
             }
             if let Some(o) = &j.outcome {
                 let code = j
@@ -153,24 +180,31 @@ fn record_view(s: &AppState, e: &ActivityEvent, r: &SourceRecord, i: usize, k: &
             ];
             for (n, v) in pairs {
                 if let Some(v) = v.filter(|v| !v.is_empty()) {
-                    sec = sec.child(field(k, n, v));
+                    sec = sec.child(if matches!(n, "actor id" | "service" | "id") {
+                        id_field(k, n, v, copy_key(i, n))
+                    } else {
+                        field(k, n, v)
+                    });
                 }
             }
             let ev = e.id.clone();
             let busy = s.activity.refresh_call.is_some();
+            // A real button (FU-17), on its own line under the fields it refreshes.
             sec.child(
-                Button::new(if busy {
-                    "Refreshing…"
-                } else {
-                    "Refresh record"
-                })
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Small)
-                .disabled(busy)
-                .help("Read this entry again with `cloud activity get`")
-                .on_press(move |s: &mut AppState| super::fetch::refresh_record(s, &ev))
-                .build(k)
-                .key("activity/inspector/refresh"),
+                row().w_full().pt(4.0).child(
+                    Button::new(if busy {
+                        "Refreshing…"
+                    } else {
+                        "Refresh record"
+                    })
+                    .variant(ButtonVariant::Outline)
+                    .control_size(ControlSize::Small)
+                    .disabled(busy)
+                    .help("Read this entry again with `cloud activity get`")
+                    .on_press(move |s: &mut AppState| super::fetch::refresh_record(s, &ev))
+                    .build(k)
+                    .key("activity/inspector/refresh"),
+                ),
             )
         }
         SourceRecord::Ddl(d) => ddl_view(s, d, i, k, off, true),
@@ -197,7 +231,12 @@ fn ddl_view(
         "when",
         format!("{} {}", local_day(r.at(), off), local_hms(r.at(), off)),
     ))
-    .child(field(k, "query_id", r.query_id.clone()))
+    .child(id_field(
+        k,
+        "query_id",
+        r.query_id.clone(),
+        copy_key(i, "query_id"),
+    ))
     .child(field(k, "user", r.user.clone()));
     let client = [r.client_name.as_str(), r.http_user_agent.as_str()]
         .into_iter()

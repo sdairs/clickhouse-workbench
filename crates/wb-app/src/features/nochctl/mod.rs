@@ -398,7 +398,7 @@ fn ready(s: &mut AppState, located: Located) {
 }
 
 /// Locate…: a native file dialog; the pick is checked off the UI thread.
-fn locate_pick(s: &mut AppState, tx: &mut Tx) {
+pub(crate) fn locate_pick(s: &mut AppState, tx: &mut Tx) {
     s.nochctl.pick = Pick::None;
     let opts = FileDialogOptions {
         title: "Locate clickhousectl".into(),

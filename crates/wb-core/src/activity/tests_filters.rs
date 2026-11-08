@@ -4,7 +4,7 @@
 
 use uuid::Uuid;
 
-use super::tests::{ORG, PROD, S1, command, ctx, ddl, local, prod, store_with, t};
+use super::tests::{ORG, PROD, S1, command, ctx, ddl, journal, local, prod, store_with, t};
 use super::*;
 
 #[test]
@@ -64,6 +64,73 @@ fn filters_combine_actor_target_kind_and_text() {
     let mut f = all;
     f.sessions.insert(Uuid::parse_str(S1).unwrap());
     assert_eq!(n(&f), 1, "the session chip");
+}
+
+/// FU-17 item 4: "Include failed" hides and shows failures from every source, not only DDL.
+#[test]
+fn include_failed_applies_to_every_source() {
+    let mut cmd = command("local clickhouse start dev --json", "2026-11-06T11:00:00Z");
+    cmd.outcome = wb_chctl::Outcome::Failed {
+        exit: 1,
+        code: Some("port_in_use".into()),
+    };
+    let mut j = journal(
+        "human",
+        "local clickhouse stop",
+        "2026-11-06T11:10:00Z",
+        true,
+    );
+    j.outcome = Some("error".into());
+    j.error_code = Some("server_not_running".into());
+    let mut failed_ddl = ddl(local(), "DROP TABLE a.b", "2026-11-06T11:20:00Z");
+    failed_ddl.row.kind = "ExceptionWhileProcessing".into();
+    failed_ddl.row.exception_code = Some(60);
+    let ok = command("local clickhouse stop test --json", "2026-11-06T11:30:00Z");
+    let s = store_with(
+        vec![
+            SourceRecord::Command(cmd),
+            SourceRecord::Journal(j),
+            SourceRecord::Ddl(failed_ddl),
+            SourceRecord::Command(ok),
+        ],
+        ctx(),
+    );
+    let hidden = s.query(&ActivityFilter::default());
+    assert_eq!(hidden.len(), 1, "unchecked: only the success");
+    assert!(hidden.iter().all(|e| !e.outcome.failed()));
+    let shown = s.query(&ActivityFilter {
+        include_failed: true,
+        ..ActivityFilter::default()
+    });
+    assert_eq!(shown.len(), 4, "checked: every source's failures");
+    let summaries: Vec<&str> = shown.iter().map(|e| e.summary.as_str()).collect();
+    assert!(
+        summaries.contains(&"couldn't start dev: port in use"),
+        "{summaries:?}"
+    );
+    assert!(
+        summaries.contains(&"couldn't drop a.b: Code 60"),
+        "{summaries:?}"
+    );
+}
+
+/// FU-17 item 1: a start is logged when it ends — no "started dev" while it runs, one after.
+#[test]
+fn a_start_is_an_event_only_once_it_ends() {
+    let mut r = command("local clickhouse start dev --json", "2026-11-06T11:00:00Z");
+    r.outcome = wb_chctl::Outcome::Running;
+    let mut s = ActivityStore::default();
+    s.ingest(sources::command_log::batch(std::slice::from_ref(&r), 0));
+    let started = |s: &ActivityStore| {
+        s.query(&ActivityFilter::default())
+            .iter()
+            .filter(|e| e.summary == "started dev")
+            .count()
+    };
+    assert!(s.is_empty(), "nothing while the start runs");
+    r.outcome = wb_chctl::Outcome::Ok;
+    s.ingest(sources::command_log::batch(std::slice::from_ref(&r), 0));
+    assert_eq!(started(&s), 1);
 }
 
 #[test]

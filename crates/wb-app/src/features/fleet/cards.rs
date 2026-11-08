@@ -13,6 +13,7 @@
 //! dimmed under the shared "Couldn't refresh" row while stale, an empty state that teaches the
 //! command, and Cloud's sign-in state.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -62,6 +63,9 @@ pub enum CardKind {
     CloudLoading,
     /// Cloud with no usable credentials.
     CloudSignedOut,
+    /// Signed in, but the organization list failed: the shared "Couldn't refresh" row and
+    /// Retry (FU-17: the card stays).
+    CloudOrgsFailed,
     Remote {
         group: String,
     },
@@ -88,7 +92,20 @@ pub struct Card<'a> {
     pub body: Body,
     /// The last refresh failed: `(since, code, what Retry refreshes, the command)`.
     pub stale: Option<(f64, String, RefreshKind, String)>,
+    /// The Postgres list's own failure (a Cloud card), shown under the Postgres rows.
+    pub pg_stale: Option<(f64, String, RefreshKind, String)>,
     pub auth_required: bool,
+    /// Rows nested as the sidebar nests them (FU-17), by target key: a warehouse member or
+    /// a linked read replica under its primary ([`Nest::Under`]), an unlinked replica in the
+    /// "Read replicas" group ([`Nest::Replicas`]). A row missing here sits at the top level.
+    pub nest: HashMap<String, Nest>,
+}
+
+/// Where a nested row sits (see [`Card::nest`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Nest {
+    Under,
+    Replicas,
 }
 
 impl Card<'_> {
@@ -97,9 +114,10 @@ impl Card<'_> {
             CardKind::Local { .. } | CardKind::Global | CardKind::NoProject => {
                 LocationFilter::Local
             }
-            CardKind::Cloud { .. } | CardKind::CloudLoading | CardKind::CloudSignedOut => {
-                LocationFilter::Cloud
-            }
+            CardKind::Cloud { .. }
+            | CardKind::CloudLoading
+            | CardKind::CloudSignedOut
+            | CardKind::CloudOrgsFailed => LocationFilter::Cloud,
             CardKind::Remote { .. } | CardKind::NoRemotes => LocationFilter::Remote,
         }
     }
@@ -216,7 +234,9 @@ pub fn build(s: &AppState) -> Vec<Card<'_>> {
             shown: Vec::new(),
             body: Body::Empty,
             stale: None,
+            pg_stale: None,
             auth_required: false,
+            nest: HashMap::new(),
         });
     }
     for p in s.projects.projects.ordered() {
@@ -250,7 +270,9 @@ pub fn build(s: &AppState) -> Vec<Card<'_>> {
             shown: Vec::new(),
             body,
             stale,
+            pg_stale: None,
             auth_required: false,
+            nest: HashMap::new(),
         });
     }
     if inv.scheduler.is_watched(&local_servers::GLOBAL) {
@@ -290,7 +312,9 @@ pub fn build(s: &AppState) -> Vec<Card<'_>> {
             shown: Vec::new(),
             body,
             stale,
+            pg_stale: None,
             auth_required: false,
+            nest: HashMap::new(),
         });
     }
     let auth = &s.cloud_auth;
@@ -304,10 +328,33 @@ pub fn build(s: &AppState) -> Vec<Card<'_>> {
             shown: Vec::new(),
             body: Body::Empty,
             stale: None,
+            pg_stale: None,
             auth_required: false,
+            nest: HashMap::new(),
         });
     } else {
         let orgs = cloud_services::orgs::sorted(inv);
+        if orgs.is_empty()
+            && let ScopeHealth::Stale { since, code } = &inv.orgs_health
+        {
+            out.push(Card {
+                id: "cloud".to_owned(),
+                title: "Cloud".to_owned(),
+                kind: CardKind::CloudOrgsFailed,
+                all: Vec::new(),
+                shown: Vec::new(),
+                body: Body::Empty,
+                stale: Some((
+                    *since,
+                    code.clone(),
+                    RefreshKind::CloudOrgs,
+                    "clickhousectl cloud org list --json".to_owned(),
+                )),
+                pg_stale: None,
+                auth_required: false,
+                nest: HashMap::new(),
+            });
+        }
         // The sidebar's own test, so both show Cloud as checking at once.
         if cloud_services::sidebar::checking_orgs(s) {
             out.push(Card {
@@ -318,7 +365,9 @@ pub fn build(s: &AppState) -> Vec<Card<'_>> {
                 shown: Vec::new(),
                 body: Body::Loading,
                 stale: None,
+                pg_stale: None,
                 auth_required: false,
+                nest: HashMap::new(),
             });
         }
         // The active organization's card only (FU-21, D-18): switch it in the sidebar.
@@ -326,14 +375,29 @@ pub fn build(s: &AppState) -> Vec<Card<'_>> {
             .into_iter()
             .filter(|o| inv.active_org() == Some(o.id.as_str()))
         {
-            let mut all: Vec<&Target> = cloud_services::rows::ordered(inv.store.iter(), &o.id)
-                .into_iter()
-                .map(|(_, t)| t)
-                .collect();
-            let pg_scope = Scope::CloudPostgresOrg(o.id.clone());
-            let mut pg: Vec<&Target> = inv.store.iter().filter(|t| pg_scope.contains(t)).collect();
-            pg.sort_by(|a, b| (&a.display_name, a.id.key()).cmp(&(&b.display_name, b.id.key())));
-            all.extend(pg);
+            // The sidebar's order and nesting: members under their primary, then Postgres with
+            // linked replicas under theirs and the rest in "Read replicas" (FU-17).
+            let mut nest = HashMap::new();
+            let mut all: Vec<&Target> = Vec::new();
+            for (depth, t) in cloud_services::rows::ordered(inv.store.iter(), &o.id) {
+                if depth > 0 {
+                    nest.insert(t.id.key(), Nest::Under);
+                }
+                all.push(t);
+            }
+            use crate::features::cloud_postgres::rows::{Place, ordered};
+            for (place, t) in ordered(inv.store.iter(), &o.id, &s.cloud_postgres.replica_of) {
+                match place {
+                    Place::Primary => {}
+                    Place::Linked => {
+                        nest.insert(t.id.key(), Nest::Under);
+                    }
+                    Place::Unlinked => {
+                        nest.insert(t.id.key(), Nest::Replicas);
+                    }
+                }
+                all.push(t);
+            }
             let scope = Scope::CloudOrg(o.id.clone());
             let health = health_of(s, &scope);
             let stale = stale_of(
@@ -366,7 +430,14 @@ pub fn build(s: &AppState) -> Vec<Card<'_>> {
                 shown: Vec::new(),
                 body,
                 stale,
+                pg_stale: stale_of(
+                    s,
+                    &Scope::CloudPostgresOrg(o.id.clone()),
+                    RefreshKind::CloudPostgres { org: o.id.clone() },
+                    format!("clickhousectl cloud postgres list --org-id {} --json", o.id),
+                ),
                 auth_required: health == ScopeHealth::AuthRequired,
+                nest,
             });
         }
     }
@@ -380,7 +451,9 @@ pub fn build(s: &AppState) -> Vec<Card<'_>> {
             shown: Vec::new(),
             body: Body::Empty,
             stale: None,
+            pg_stale: None,
             auth_required: false,
+            nest: HashMap::new(),
         });
     }
     for g in groups {
@@ -404,14 +477,18 @@ pub fn build(s: &AppState) -> Vec<Card<'_>> {
             shown: Vec::new(),
             body,
             stale: None,
+            pg_stale: None,
             auth_required: false,
+            nest: HashMap::new(),
         });
     }
     out
 }
 
-/// The header's one action: Start server, Create service or Add remote.
-fn header_action(s: &AppState, c: &Card<'_>, vcx: &ViewCtx<'_>) -> Option<El> {
+/// The header's action: Start server, Create service (and Create Postgres… while the org has
+/// none) or Add remote. `true` when it is two buttons, which go on their own line under the
+/// title so the title keeps its width.
+fn header_action(s: &AppState, c: &Card<'_>, vcx: &ViewCtx<'_>) -> Option<(El, bool)> {
     let k = vcx.th.kit;
     let key = format!("fleet/card/{}/action", c.id);
     let b = |label: &str| {
@@ -442,7 +519,26 @@ fn header_action(s: &AppState, c: &Card<'_>, vcx: &ViewCtx<'_>) -> Option<El> {
                     empty::create_in(s, Some(o.clone()), tx)
                 });
             }
-            btn.build(k)
+            let mut both = row()
+                .gap(4.0)
+                .center_y()
+                .flex_wrap()
+                .child(btn.build(k).key(key.clone()));
+            let mut two = false;
+            // No Postgres yet: its create next to the service one (FU-17).
+            let has_pg = c.all.iter().any(|t| t.kind == Engine::Postgres);
+            if !has_pg && let Some(pg) = crate::action::find(empty::CREATE_PG_ACTION) {
+                let mut pb = b("Create Postgres…");
+                pb = match (pg.enabled)(s) {
+                    Ok(()) => pb.on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                        empty::run(s, &empty::Run::Action(empty::CREATE_PG_ACTION), tx)
+                    }),
+                    Err(why) => pb.disabled(true).help(why),
+                };
+                both = both.child(pb.build(k).key(format!("{key}/postgres")));
+                two = true;
+            }
+            return Some((both, two));
         }
         CardKind::Remote { group } => {
             let g = group.clone();
@@ -452,7 +548,7 @@ fn header_action(s: &AppState, c: &Card<'_>, vcx: &ViewCtx<'_>) -> Option<El> {
         }
         _ => return None,
     };
-    Some(built.key(key))
+    Some((built.key(key), false))
 }
 
 /// The card's empty state, by kind.
@@ -493,18 +589,41 @@ fn empty_body(s: &AppState, c: &Card<'_>, vcx: &mut ViewCtx<'_>) -> El {
                 vec![empty::open_project_entry()],
             );
         }
-        CardKind::CloudSignedOut => empty::sign_in_entries(),
+        CardKind::CloudSignedOut => {
+            let (title, entries) = signed_out(s);
+            return empty::state(vcx, &key, title, entries);
+        }
+        CardKind::CloudOrgsFailed => {
+            return empty::state(vcx, &key, "Couldn't load organizations", Vec::new());
+        }
         CardKind::NoRemotes => vec![empty::register_entry()],
         CardKind::CloudLoading | CardKind::Remote { .. } => Vec::new(),
     };
-    let title = match c.kind {
-        CardKind::CloudSignedOut => match s.cloud_auth.failure() {
-            Some(f) => f.title.clone(),
-            None => "Connect ClickHouse Cloud".to_owned(),
-        },
-        _ => "Self-hosted ClickHouse goes here".to_owned(),
-    };
-    empty::state(vcx, &key, &title, entries)
+    empty::state(vcx, &key, "Self-hosted ClickHouse goes here", entries)
+}
+
+/// The Cloud card without usable credentials, in the sidebar's words (FU-17): the check
+/// couldn't run (Retry, no sign-in), the saved credentials were rejected (a key's primary
+/// action is "Use API key…"), or not signed in.
+pub fn signed_out(s: &AppState) -> (&str, Vec<Entry>) {
+    use wb_chctl::models::cloud_auth::{AuthSource, AuthState};
+    let auth = &s.cloud_auth;
+    if let Some(f) = auth.failure() {
+        return (
+            f.title.as_str(),
+            vec![empty::retry_check_entry(), empty::locate_entry()],
+        );
+    }
+    match auth.state() {
+        Some(AuthState::NeedsSignIn { source, .. }) => {
+            let mut entries = empty::sign_in_entries();
+            if !matches!(source, Some(AuthSource::OAuth) | None) {
+                entries.reverse();
+            }
+            (empty::REJECTED_TITLE, entries)
+        }
+        _ => (empty::SIGNED_OUT_TITLE, empty::sign_in_entries()),
+    }
 }
 
 /// One card, `w` points wide.
@@ -530,29 +649,39 @@ pub fn view(s: &AppState, c: &Card<'_>, w: f32, vcx: &mut ViewCtx<'_>) -> El {
                 .shrink(),
         )
         .child(el().grow(1.0).min_w(0.0));
-    if let Some(a) = header_action(s, c, vcx) {
-        title_row = title_row.child(a);
+    let mut below = None;
+    match header_action(s, c, vcx) {
+        Some((a, false)) => title_row = title_row.child(a),
+        Some((a, true)) => below = Some(a),
+        None => {}
     }
     let mut header = col()
         .key(format!("fleet/card/{}/header", c.id))
         .w_full()
         .pl(8.0)
         .child(title_row);
+    if let Some(a) = below {
+        header = header.child(row().w_full().pb(2.0).child(a));
+    }
     let parts = counts(s, &c.all);
     if !parts.is_empty() {
         // Lines break only between counts, never leaving a "·" at a line's end (FU-11): the
         // lines are laid out here from an estimate of the small font's width.
         let lines = count_lines(&parts, w - 28.0);
-        header = header.child(
-            text(lines.join("\n"))
-                .label(parts.join(" · "))
-                .key("counts")
-                .font(k.ty.small)
-                .color(k.c.text_faint)
-                .w_full()
-                .pr(8.0)
-                .pb(2.0),
-        );
+        // One text per line at the small font's own leading, 2 pt apart (FU-17: a joined
+        // multi-line text read cramped).
+        let mut counts = col()
+            .key("counts")
+            .role("group")
+            .label(parts.join(" · "))
+            .w_full()
+            .gap(2.0)
+            .pr(8.0)
+            .pb(2.0);
+        for l in lines {
+            counts = counts.child(text(l).font(k.ty.small).color(k.c.text_faint).a11y_hidden());
+        }
+        header = header.child(counts);
     }
     let mut body = col().w_full().gap(1.0);
     let dim = c.stale.is_some() || c.auth_required;
@@ -566,7 +695,9 @@ pub fn view(s: &AppState, c: &Card<'_>, w: f32, vcx: &mut ViewCtx<'_>) -> El {
             };
             body = body.child(loading_row(&c.id, line, vcx));
         }
-        Body::Empty if c.stale.is_none() => body = body.child(empty_body(s, c, vcx)),
+        Body::Empty if c.stale.is_none() || c.kind == CardKind::CloudOrgsFailed => {
+            body = body.child(empty_body(s, c, vcx));
+        }
         _ => {}
     }
     let expanded = s.fleet.expanded.contains(&c.id);
@@ -575,9 +706,15 @@ pub fn view(s: &AppState, c: &Card<'_>, w: f32, vcx: &mut ViewCtx<'_>) -> El {
     } else {
         c.shown.len().min(ROWS)
     };
+    let mut replicas_head = false;
     for t in &c.shown[..n] {
         let dim = dim || super::rows::source_stale(s, t);
-        body = body.child(target_row(s, &c.id, t, dim, vcx));
+        let nest = c.nest.get(&t.id.key()).copied();
+        if nest == Some(Nest::Replicas) && !replicas_head {
+            replicas_head = true;
+            body = body.child(super::rows::group_row(&c.id, "Read replicas", vcx));
+        }
+        body = body.child(target_row(s, &c.id, t, nest.map_or(0, |_| 1), dim, vcx));
     }
     if c.shown.len() > ROWS {
         let id = c.id.clone();
@@ -611,8 +748,11 @@ pub fn view(s: &AppState, c: &Card<'_>, w: f32, vcx: &mut ViewCtx<'_>) -> El {
                 .py(4.0),
         );
     }
+    if let Some(st) = &c.pg_stale {
+        body = body.child(stale_row(s, &c.id, "pg-stale", st, vcx));
+    }
     if let Some(st) = &c.stale {
-        body = body.child(stale_row(s, &c.id, st, vcx));
+        body = body.child(stale_row(s, &c.id, "stale", st, vcx));
     }
     col()
         .key(format!("fleet/card/{}", c.id))
