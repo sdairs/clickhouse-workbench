@@ -23,6 +23,7 @@ recommendation; build agents treat the recommendation as taken until a person ch
 | D-16 | Theme: ClickHouse dark brand palette, dark only | Taken |
 | D-17 | ClickCode is a generic agent profile, no special integration | Taken |
 | D-18 | Cloud request budget (one token bucket, shared 429 pause) and one active organization scoping Cloud views | Taken |
+| D-19 | UX v2: projects hold local servers and one Cloud organization; no Inspector; terminal agents (`07-ux-v2.md`) | Proposed |
 
 ## D-01 — Rune
 
@@ -188,3 +189,12 @@ with 9 organizations and about 150 services. 64 of those calls got HTTP 429; the
 
 Rejected: concurrency limits per feature (they bound parallelism, not requests per second, and don't add up across
 features), and fetching every organization in the background "to be ready".
+
+## D-19 — UX v2: projects (proposed)
+
+Agreed in a mock-up review on 2026-11-10; not built. A project is a folder plus its local servers plus at most one
+Cloud organization and that organization's API key. The sidebar lists projects; organizations not in a project are
+"unassigned". The Inspector and dock tabs go away, the project page (Map) replaces Fleet, and agents stay
+terminal-based. This replaces the active-organization half of D-18; the request budget half stands. One
+organization per project was chosen because an API key is scoped to one organization and saved per folder; the
+cost is that one organization's services cannot be split across projects. Full design: `07-ux-v2.md`.
