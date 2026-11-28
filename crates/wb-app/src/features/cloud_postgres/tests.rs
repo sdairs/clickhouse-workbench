@@ -114,6 +114,8 @@ pub(super) fn app(scenario: &str, password: &str) -> (AppState, Arc<FakeChctl>, 
     ));
     crate::services::start_inline(&mut s, fake.clone());
     crate::features::projects::fixture(&mut s, PROJECT);
+    let pid = s.projects.active().unwrap().id.clone();
+    let _ = s.projects.projects.attach_cloud_org(&pid, ORG);
     s.inventory.cloud_cwd = crate::features::cloud_auth::cloud_cwd(&s);
     let keychain = Arc::new(MemoryStore::new());
     s.cloud_postgres.secrets = Some(keychain.clone());
@@ -390,6 +392,8 @@ fn pg_job_for_builds_the_steps() {
 
 #[test]
 fn postgres_rows_follow_the_clickhouse_rows_and_every_call_is_scoped() {
+    use crate::features::sidebar_v2::projects_section::cloud_row_key;
+
     let (s, fake, _) = app("cloud-pg-mixed", "x");
     let rt = runtime(s);
     let keys: Vec<String> = rt
@@ -397,28 +401,25 @@ fn postgres_rows_follow_the_clickhouse_rows_and_every_call_is_scoped() {
         .iter()
         .filter_map(|e| e.key.clone())
         .filter(|k| {
-            (k.starts_with("cloud_services/row/") || k.starts_with("cloud_postgres/row/"))
-                && !k.contains("/env")
-                || k.starts_with("cloud_postgres/replicas/") && !k.ends_with("/group")
+            k.starts_with("sidebar-v2/cloud/") && !k.contains("/env") && !k.ends_with("/dot")
         })
         .collect();
     let first_pg = keys
         .iter()
-        .position(|k| k.starts_with("cloud_postgres/"))
+        .position(|k| k.starts_with("sidebar-v2/cloud/cloud-postgres:"))
         .unwrap();
     assert!(first_pg > 0);
     assert!(
         keys[first_pg..]
             .iter()
-            .all(|k| k.starts_with("cloud_postgres/"))
+            .all(|k| k.starts_with("sidebar-v2/cloud/cloud-postgres:"))
     );
     assert_eq!(
         keys.last().map(String::as_str),
-        Some(rows::row_key(&pg(PG_REPLICA)).as_str())
+        Some(cloud_row_key(&pg(PG_REPLICA)).as_str())
     );
-    assert!(has(&rt, &rows::replicas_key(ORG)));
-    // The unlinked replica keeps its whole name and its version (FU-12).
-    assert!(shown(&rt, &rows::row_key(&pg(PG_REPLICA))).contains("pg-prod-replica"));
+    // The unlinked replica keeps its whole name in the v2 sidebar.
+    assert!(shown(&rt, &cloud_row_key(&pg(PG_REPLICA))).contains("pg-prod-replica"));
     let cwd = crate::features::cloud_auth::cloud_cwd(&rt.state).unwrap();
     let pgs = calls(&fake, &["cloud", "postgres"]);
     assert!(!pgs.is_empty());
@@ -449,10 +450,12 @@ pub(super) fn rect(rt: &Runtime<AppState>, key: &str, child: Option<&str>) -> [f
 }
 
 #[test]
-fn a_read_replica_row_shows_its_whole_name_and_version_and_drops_a_detail_that_cannot_fit() {
+fn a_read_replica_row_shows_its_whole_name_and_confirmed_prod_badge_only_in_v2() {
+    use crate::features::sidebar_v2::projects_section::cloud_row_key;
+
     let (s, _fake, _) = app("cloud-pg-mixed", "x");
     let rt = runtime(s);
-    let key = rows::row_key(&pg(PG_REPLICA));
+    let key = cloud_row_key(&pg(PG_REPLICA));
     let row = rect(&rt, &key, None);
     let name = rect(&rt, &key, Some("label"));
     let k = crate::theme::kit();
@@ -462,34 +465,9 @@ fn a_read_replica_row_shows_its_whole_name_and_version_and_drops_a_detail_that_c
         name[0] + name[2] <= row[0] + row[2] + 0.5,
         "{name:?} {row:?}"
     );
-    // The PG badge on every Postgres row (FU-18 34): beside the replica's long name and its
-    // suggestion the version gives way (names win, FU-08); the primary keeps "pg17".
-    let text = shown(&rt, &key);
-    assert!(text.contains("PG"), "{text}");
-    let primary = shown(&rt, &rows::row_key(&pg(PG_PROD)));
-    assert!(
-        primary.contains("PG") && primary.contains("pg17"),
-        "{primary}"
-    );
-    assert!(shown(&rt, &rows::row_key(&pg(PG_PROD))).contains("pg17"));
-    let suggest = |rt: &Runtime<AppState>, k: &str| has(rt, &format!("{k}/env-suggest"));
-    assert!(suggest(&rt, &key));
-    // pg-prod's Cloud tag `env=prod` is a confirmed tag (FU-18 2): the solid badge.
-    assert!(has(&rt, &format!("{}/env", rows::row_key(&pg(PG_PROD)))));
-    // Narrower, "pg17" goes whole (never a cut "pg1…") and the PG badge stays as the marker;
-    // the suggestion stays. (Near the narrowest widths the two chips alone can crowd the
-    // name; that is the fixed chips', not the detail's.)
-    let dropped = (180..260).rev().step_by(4).find_map(|w| {
-        let (mut s, _fake, _) = app("cloud-pg-mixed", "x");
-        s.shell.sidebar.set_width(w as f32);
-        let rt = runtime(s);
-        let text = shown(&rt, &key);
-        (!text.contains("pg17")).then(|| (w, text, suggest(&rt, &key)))
-    });
-    let (w, text, suggested) = dropped.expect("some narrower width drops the detail");
-    assert!(!text.contains("pg1"), "at {w}: {text}");
-    assert!(text.contains("PG"), "at {w}: {text}");
-    assert!(suggested, "at {w}");
+    // UX v2: confirmed `prod` tag appears on pg-prod; suggested tags and version move off the row.
+    assert!(has(&rt, &format!("{}/env", cloud_row_key(&pg(PG_PROD)))));
+    assert!(!has(&rt, &format!("{key}/env-suggest")));
 }
 
 #[test]
@@ -604,7 +582,10 @@ fn delete_needs_the_typed_name_and_ends_when_the_service_is_gone() {
     assert_eq!(job_state(&rt), Some(JobState::Succeeded));
     assert_eq!(calls(&fake, &["cloud", "postgres", "delete"]).len(), 1);
     assert!(rt.state.inventory.store.get(&pg(PG_PROD)).is_none());
-    assert!(!has(&rt, &rows::row_key(&pg(PG_PROD))));
+    assert!(!has(
+        &rt,
+        &crate::features::sidebar_v2::projects_section::cloud_row_key(&pg(PG_PROD))
+    ));
     assert!(
         keychain
             .get(&pg(PG_PROD), SecretKind::Password)
@@ -635,7 +616,10 @@ fn create_reveals_the_password_offers_the_uri_and_follows_to_running() {
     assert!(has(&rt, "secret_reveal"));
     // FU-18 1: the new row is in the sidebar behind the dialog, provisioning, and its job runs.
     assert!(
-        has(&rt, &rows::row_key(&pg(PG_NEW))),
+        has(
+            &rt,
+            &crate::features::sidebar_v2::projects_section::cloud_row_key(&pg(PG_NEW))
+        ),
         "the row behind the dialog"
     );
     assert_eq!(

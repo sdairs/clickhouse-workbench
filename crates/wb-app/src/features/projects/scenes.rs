@@ -81,7 +81,7 @@ pub fn three_open_with_recents(s: &mut AppState) {
         open(s, p);
     }
     tick(s);
-    super::picker::toggle(s);
+    crate::features::sidebar_v2::projects_section::open_new_project_dialog(s);
 }
 
 /// A file chosen in the folder dialog: the error shows in the picker.
@@ -91,9 +91,10 @@ pub fn picker_error(s: &mut AppState) {
     start(s, TWO, fs);
     open(s, ACME);
     tick(s);
-    super::picker::toggle(s);
+    crate::features::sidebar_v2::projects_section::open_new_project_dialog(s);
     if let Err(e) = super::open(s, Path::new("/fixture/notes.txt")) {
         s.projects.error = Some(e.to_string());
+        s.sidebar_v2.new_project.error = Some(e.to_string());
     }
 }
 

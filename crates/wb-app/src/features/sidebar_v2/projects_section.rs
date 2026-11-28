@@ -1,36 +1,50 @@
-//! Collapsible Projects sidebar section (`SidebarSpec { order: 50 }`) and New Managed Project
-//! dialog (`design/07-ux-v2.md` "Sidebar").
+//! Collapsible Projects sidebar section (`SidebarSpec { order: 50 }`), project context menu, and
+//! New / Open Project dialog (`design/07-ux-v2.md` "Sidebar").
 //!
 //! Each open project renders as a collapsible row (`sidebar-v2/project/<id>`):
-//! - Clicking the project row opens its Project Home tab (`project_home::open`).
-//! - Clicking the right-side Cloud access indicator (`sidebar-v2/project/<id>/access`: lock for
-//!   read-only, key for read/write, local dot for local-only) opens Cloud access
-//!   (`project_home::open_section(..., Section::CloudAccess)`).
-//! - Expanding a project lists its `Local` servers (ClickHouse & Postgres) and its attached
-//!   `Cloud` organization's services, triggering D-18 lazy Cloud fetching on expand.
+//! - Clicking the project row opens its Project Home tab (`project_home::open`) and activates it.
+//! - Right-clicking opens the project context menu (`sidebar-v2/project-menu`: Open project,
+//!   Cloud access / Connect Cloud organization, Start local ClickHouse / Postgres, Initialize
+//!   project, Close project).
+//! - Projects with an attached Cloud org or saved API key show a right-side Cloud access icon
+//!   (`sidebar-v2/project/<id>/access`: lock for read-only, key for read/write); clicking it
+//!   opens Cloud access (`project_home::open_section(..., Section::CloudAccess)`). Local-only
+//!   projects stay uncluttered.
+//! - Expanding a project lists only what exists: local servers without a redundant `"Local"`
+//!   sub-header when there is no Cloud org, Cloud services without `"No local servers"` clutter
+//!   when there are no local servers, both sub-headers when both are present, or a single quiet
+//!   `"No servers yet"` row when empty. Expanding triggers D-18 lazy Cloud fetching.
 //! - Service/server rows show ONLY state dot, name, and a confirmed `prod` tag; version, size
-//!   and other details move to the hover tooltip (`.help(...)`).
+//!   and other details live in the hover tooltip (`.help(...)`). Right-clicking opens the
+//!   target's lifecycle context menu.
 
 use std::path::PathBuf;
 use std::time::Duration;
 
-use rune::{El, Icon, TextEdit, Tx, col, el, icon, row, text};
+use rune::{El, Icon, PointerPress, TextEdit, Tx, col, el, icon, row, text};
 use rune_kit::{
-    Button, ButtonVariant, ControlSize, Dialog, IconButton, IconButtonVariant, SidebarRow,
-    SidebarSection, TextInput,
+    Button, ButtonVariant, ControlSize, Dialog, IconButton, IconButtonVariant, MenuItem,
+    SidebarRow, SidebarSection, TextInput,
 };
-use wb_core::projects::{Project, ProjectCloudAccess, ProjectId, abbreviate_home};
-use wb_core::{Engine, EnvTag, Location, Protocol, RefreshKind, Scope, Target, TargetId};
+use wb_core::projects::{Project, ProjectCloudAccess, ProjectId, RecentProject, abbreviate_home};
+use wb_core::{
+    Engine, EnvTag, Location, Protocol, RefreshKind, Scope, ScopeHealth, Target, TargetId,
+};
 
 use super::scope::focused_project;
+use super::unassigned;
 use crate::feature::{Selection, ViewCtx};
+use crate::features::cloud_auth;
 use crate::features::cloud_postgres::{page as pg_page, rows as pg_rows, status as pg_status};
-use crate::features::cloud_services::{page as cloud_page, rows as cloud_rows};
+use crate::features::cloud_services::{
+    inspector as cloud_inspector, overview as cloud_overview, page as cloud_page,
+    rows as cloud_rows, sidebar as cloud_sidebar,
+};
 use crate::features::env_tags::badge;
 use crate::features::local_postgres::rows as local_pg_rows;
 use crate::features::local_servers::rows as local_rows;
 use crate::features::project_home::{self, Section};
-use crate::features::projects;
+use crate::features::{cloud_lifecycle, local_lifecycle, local_postgres, local_servers, projects};
 use crate::shell;
 use crate::state::AppState;
 use crate::theme::{self, StatusHue};
@@ -54,6 +68,8 @@ static KEY_ICON: Icon = Icon {
 pub const SECTION_KEY: &str = "sidebar-v2/projects";
 /// Element key for the `+` header action.
 pub const ADD_KEY: &str = "sidebar-v2/projects/add";
+/// Element key for the project row context menu.
+pub const PROJECT_MENU_KEY: &str = "sidebar-v2/project-menu";
 
 /// Element key for a project row.
 pub fn project_row_key(id: &ProjectId) -> String {
@@ -80,22 +96,51 @@ pub fn cloud_row_key(id: &TargetId) -> String {
     format!("sidebar-v2/cloud/{}", id.key())
 }
 
-/// Opens the New Managed Project dialog.
+/// Opens the New / Open Project dialog (and refreshes missing recent-folder flags).
 pub fn open_new_project_dialog(s: &mut AppState) {
+    s.projects.projects.refresh_missing();
     s.sidebar_v2.new_project.open = true;
     s.sidebar_v2.new_project.name_edit = TextEdit::new("");
+    s.sidebar_v2.new_project.selected_org = None;
+    s.sidebar_v2.new_project.auto_filled_name = None;
     s.sidebar_v2.new_project.error = None;
     s.sidebar_v2.changed();
 }
 
-/// Closes the New Managed Project dialog without creating a project.
+/// Closes the New / Open Project dialog without creating a project.
 pub fn close_new_project_dialog(s: &mut AppState) {
     s.sidebar_v2.new_project.open = false;
+    s.sidebar_v2.new_project.selected_org = None;
+    s.sidebar_v2.new_project.auto_filled_name = None;
     s.sidebar_v2.new_project.error = None;
     s.sidebar_v2.changed();
 }
 
-/// Validates the dialog's name and creates a managed project under `<WB_HOME>/projects/<name>`.
+/// Selects (or clears) the optional ClickHouse Cloud organization inside the New Project dialog.
+pub fn select_new_project_org(s: &mut AppState, org_id: Option<String>) {
+    let prev_auto = s.sidebar_v2.new_project.auto_filled_name.clone();
+    let current = s.sidebar_v2.new_project.name_edit.text.trim().to_owned();
+    let can_autofill = current.is_empty() || prev_auto.as_deref() == Some(current.as_str());
+
+    if let Some(ref oid) = org_id {
+        if can_autofill {
+            let org_name = project_home::org_display_name(s, oid);
+            let slug = unassigned::sanitize_project_name(&org_name);
+            s.sidebar_v2.new_project.name_edit = TextEdit::new(slug.clone());
+            s.sidebar_v2.new_project.auto_filled_name = Some(slug);
+        }
+    } else if prev_auto.as_deref() == Some(current.as_str()) {
+        s.sidebar_v2.new_project.name_edit = TextEdit::new("");
+        s.sidebar_v2.new_project.auto_filled_name = None;
+    }
+
+    s.sidebar_v2.new_project.selected_org = org_id;
+    s.sidebar_v2.new_project.error = None;
+    s.sidebar_v2.changed();
+}
+
+/// Validates the dialog's name, creates a managed project under `<WB_HOME>/projects/<name>`,
+/// and attaches the selected ClickHouse Cloud organization if one was chosen.
 pub fn submit_new_project_dialog(s: &mut AppState) -> Result<PathBuf, String> {
     let raw = s.sidebar_v2.new_project.name_edit.text.trim().to_owned();
     if raw.is_empty() {
@@ -104,10 +149,21 @@ pub fn submit_new_project_dialog(s: &mut AppState) -> Result<PathBuf, String> {
         s.sidebar_v2.changed();
         return Err(msg);
     }
+    let selected_org = s.sidebar_v2.new_project.selected_org.clone();
     match projects::create_managed_project(s, &raw) {
         Ok(path) => {
+            if let Some(org_id) = selected_org
+                && let Some(pid) = s.projects.projects.by_path(&path).map(|p| p.id.clone())
+                && let Err(err) = unassigned::attach_org_to_project(s, &pid, &org_id)
+            {
+                s.sidebar_v2.new_project.error = Some(err.clone());
+                s.sidebar_v2.changed();
+                return Err(err);
+            }
             s.sidebar_v2.new_project.open = false;
             s.sidebar_v2.new_project.name_edit = TextEdit::new("");
+            s.sidebar_v2.new_project.selected_org = None;
+            s.sidebar_v2.new_project.auto_filled_name = None;
             s.sidebar_v2.new_project.error = None;
             s.sidebar_v2.changed();
             Ok(path)
@@ -149,6 +205,7 @@ pub fn toggle_project_collapsed(s: &mut AppState, id: &ProjectId) {
         }
     }
     s.sidebar_v2.changed();
+    crate::persist::save_workspace(s);
 }
 
 /// Builds the `"Projects"` sidebar section.
@@ -159,7 +216,7 @@ pub fn section(s: &AppState, vcx: &mut ViewCtx<'_>) -> SidebarSection {
         .variant(IconButtonVariant::GhostMuted)
         .control_size(ControlSize::Small)
         .label("New project")
-        .help("Create a managed project or link an existing folder")
+        .help("Create a managed project, attach a Cloud org, or open an existing folder")
         .on_press(open_new_project_dialog)
         .build(k)
         .key(ADD_KEY);
@@ -246,43 +303,55 @@ fn project_row(
         .projects
         .projects
         .cloud_access(&p.id, s.cloud_auth.signed_in());
-    let access_el = access_badge(p, access, vcx);
 
     let open_path = p.path.clone();
+    let open_pid = p.id.clone();
+    let is_project_tab = s
+        .shell
+        .tabs
+        .active()
+        .and_then(|tid| s.project_home.page_for_tab(tid))
+        .is_some_and(|(_, page)| page.path == p.path);
     let mut r = SidebarRow::new(p.name.clone())
         .avatar(toggle)
-        .trailing(access_el)
+        .selected(is_project_tab)
         .on_select(move |s: &mut AppState, tx: &mut Tx| {
+            projects::activate(s, &open_pid);
             project_home::open(s, &open_path);
             tx.wake_after(Duration::ZERO);
         });
-    if is_focused {
+    if p.cloud_org_id.is_some() || p.has_api_key {
+        r = r.trailing(access_badge(p, access, vcx));
+    }
+    if is_focused || is_project_tab {
         r = r.title_style(k.ty.ui_medium);
     }
 
+    let menu_pid = p.id.clone();
     let state_word = if expanded { "expanded" } else { "collapsed" };
-    shell::sidebar_row(th, r.build(k), is_focused)
+    shell::sidebar_row(th, r.build(k), is_project_tab)
         .key(key)
         .description(format!("{}, {}", access.label(), state_word))
         .help(format!("{} · {}", p.display, access.label()))
+        .on_secondary_press(move |s: &mut AppState, press: PointerPress, tx: &mut Tx| {
+            s.sidebar_v2.project_menu = Some((menu_pid.clone(), press));
+            s.sidebar_v2.changed();
+            tx.wake_after(Duration::ZERO);
+        })
 }
 
 fn access_badge(p: &Project, access: ProjectCloudAccess, vcx: &ViewCtx<'_>) -> El {
-    let th = vcx.th;
-    let k = th.kit;
+    let k = vcx.th.kit;
     let key = project_access_key(&p.id);
     let path = p.path.clone();
     let help = format!("{} — open Cloud access", access.label());
 
     let inner = match access {
-        ProjectCloudAccess::CloudReadOnly => {
-            icon(k.glyph.lock, 12.0).color(k.c.text_muted).a11y_hidden()
-        }
         ProjectCloudAccess::CloudReadWrite => {
             icon(&KEY_ICON, 12.0).color(k.c.success.fg).a11y_hidden()
         }
-        ProjectCloudAccess::LocalOnly => {
-            theme::status_dot(th.t, StatusHue::Stopped, false).a11y_hidden()
+        ProjectCloudAccess::CloudReadOnly | ProjectCloudAccess::LocalOnly => {
+            icon(k.glyph.lock, 12.0).color(k.c.text_muted).a11y_hidden()
         }
     };
 
@@ -329,30 +398,59 @@ fn append_project_children(
     p: &Project,
     vcx: &mut ViewCtx<'_>,
 ) -> SidebarSection {
-    // Local group (ClickHouse & Postgres in this project)
-    sec = sec.row(group_heading(
-        vcx,
-        format!("sidebar-v2/project/{}/local", p.id),
-        "Local".to_owned(),
-    ));
     let locals = local_rows::ordered(s.inventory.store.iter(), &p.path);
-    if locals.is_empty() {
-        let empty = SidebarRow::new("No local servers")
-            .depth(2)
+    let pending = local_rows::pending_starts(s, &p.path);
+    let local_health = s
+        .inventory
+        .store
+        .health(&local_servers::sections::scope(&p.path));
+    let local_stale = matches!(local_health, ScopeHealth::Stale { .. });
+    let cloud_org = p.cloud_org_id.as_deref();
+
+    if locals.is_empty() && pending.is_empty() && !local_stale && cloud_org.is_none() {
+        let open_path = p.path.clone();
+        let open_pid = p.id.clone();
+        let empty = SidebarRow::new("No servers yet")
+            .depth(1)
+            .on_select(move |s: &mut AppState, tx: &mut Tx| {
+                projects::activate(s, &open_pid);
+                project_home::open(s, &open_path);
+                tx.wake_after(Duration::ZERO);
+            })
             .build(vcx.th.kit);
-        sec = sec.row(
+        return sec.row(
             shell::sidebar_row(vcx.th, empty, false)
-                .key(format!("sidebar-v2/project/{}/local/empty", p.id))
+                .key(format!("sidebar-v2/project/{}/empty", p.id))
+                .help("Open project to start a local server or connect a Cloud organization")
                 .opacity(0.65),
         );
-    } else {
+    }
+
+    // Local servers: omit the "Local" sub-heading when there is no attached Cloud org.
+    if !locals.is_empty() || !pending.is_empty() || local_stale {
+        let depth = if cloud_org.is_some() {
+            sec = sec.row(group_heading(
+                vcx,
+                format!("sidebar-v2/project/{}/local", p.id),
+                "Local".to_owned(),
+            ));
+            2
+        } else {
+            1
+        };
         for t in locals {
-            sec = sec.row(local_server_row(s, t, vcx));
+            sec = sec.row(local_server_row(s, t, depth, local_stale, vcx));
+        }
+        for (id, ov) in &pending {
+            sec = sec.row(pending_local_row(id, ov, depth, vcx));
+        }
+        if let ScopeHealth::Stale { since, code } = &local_health {
+            sec = sec.row(local_stale_row(s, p, *since, code, depth, vcx));
         }
     }
 
     // Cloud group (only when this project has an attached Cloud org)
-    if let Some(org_id) = p.cloud_org_id.as_deref() {
+    if let Some(org_id) = cloud_org {
         let org_name = project_home::org_display_name(s, org_id);
         let heading = if org_name == org_id {
             "Cloud".to_owned()
@@ -383,6 +481,10 @@ fn append_cloud_rows(
         org_id,
         &s.cloud_postgres.replica_of,
     );
+    let health = s
+        .inventory
+        .store
+        .health(&Scope::CloudOrg(org_id.to_owned()));
 
     let lane = wb_core::Lane {
         kind: RefreshKind::CloudServices {
@@ -403,7 +505,10 @@ fn append_cloud_rows(
                     .key(format!("sidebar-v2/project/{}/cloud/loading", p.id))
                     .opacity(0.75),
             );
-        } else {
+        } else if !matches!(
+            health,
+            ScopeHealth::Stale { .. } | ScopeHealth::AuthRequired
+        ) {
             let empty = SidebarRow::new("No services").depth(2).build(vcx.th.kit);
             sec = sec.row(
                 shell::sidebar_row(vcx.th, empty, false)
@@ -411,26 +516,169 @@ fn append_cloud_rows(
                     .opacity(0.65),
             );
         }
-        return sec;
+    } else {
+        for (sub_depth, t) in ch_services {
+            sec = sec.row(cloud_service_row(s, t, 2 + sub_depth, vcx));
+        }
+        for (place, t) in pg_services {
+            let depth = if place == pg_rows::Place::Linked {
+                3
+            } else {
+                2
+            };
+            sec = sec.row(cloud_service_row(s, t, depth, vcx));
+        }
     }
 
-    for (sub_depth, t) in ch_services {
-        sec = sec.row(cloud_service_row(s, t, 2 + sub_depth, vcx));
+    if let ScopeHealth::Stale { since, code } = &health {
+        sec = sec.row(cloud_stale_row(s, p, org_id, *since, code, vcx));
     }
-    for (place, t) in pg_services {
-        let depth = if place == pg_rows::Place::Linked {
-            3
-        } else {
-            2
-        };
-        sec = sec.row(cloud_service_row(s, t, depth, vcx));
-    }
+
     sec
+}
+
+fn cloud_stale_row(
+    s: &AppState,
+    p: &Project,
+    org_id: &str,
+    since: f64,
+    code: &str,
+    vcx: &ViewCtx<'_>,
+) -> El {
+    let th = vcx.th;
+    let k = th.kit;
+    let id = cloud_sidebar::stale_id(org_id);
+    let is_sel = matches!(
+        &s.shell.selection,
+        Selection::Item { feature, id: i }
+            if *feature == crate::features::cloud_services::FEATURE_ID && i == &id
+    );
+    let age = cloud_overview::age(s.cloud_services.now - since);
+    let retry_org = org_id.to_owned();
+    let retry = Button::new("Retry")
+        .variant(ButtonVariant::GhostMuted)
+        .control_size(ControlSize::Small)
+        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            s.inventory
+                .scheduler
+                .refresh_now(&RefreshKind::CloudServices {
+                    org: retry_org.clone(),
+                });
+            tx.wake_after(Duration::ZERO);
+        })
+        .build(k)
+        .key(format!("sidebar-v2/project/{}/cloud/stale/retry", p.id));
+    let command = cloud_inspector::list_command(org_id);
+    let copy = IconButton::new(k.glyph.copy)
+        .variant(IconButtonVariant::GhostMuted)
+        .control_size(ControlSize::Small)
+        .label("Copy command")
+        .help("Copy command")
+        .on_press_tx(move |_: &mut AppState, tx: &mut Tx| tx.copy(command.clone()))
+        .build(k)
+        .key(format!("sidebar-v2/project/{}/cloud/stale/copy", p.id));
+    let label = format!("Couldn't refresh · {age}");
+    let r = shell::refresh_failed_row(th, &age)
+        .depth(2)
+        .trailing(row().gap(2.0).center_y().child(retry).child(copy))
+        .selected(is_sel)
+        .on_select(move |s: &mut AppState, _: &mut Tx| {
+            s.shell.selection = Selection::Item {
+                feature: crate::features::cloud_services::FEATURE_ID,
+                id: id.clone(),
+            };
+        })
+        .build(k);
+    shell::sidebar_row(th, r, is_sel)
+        .key(format!("sidebar-v2/project/{}/cloud/stale", p.id))
+        .role("listitem")
+        .label(label.clone())
+        .description(format!("{label} ({code})"))
 }
 
 /// Builds a clean UX v2 local server row: state dot, name, confirmed `prod` tag ONLY.
 /// Version, ports, engine and other metadata live in the hover tooltip.
-fn local_server_row(s: &AppState, t: &Target, vcx: &ViewCtx<'_>) -> El {
+fn pending_local_row(
+    id: &TargetId,
+    ov: &local_rows::JobOverlay,
+    depth: u8,
+    vcx: &ViewCtx<'_>,
+) -> El {
+    let th = vcx.th;
+    let key = local_row_key(id);
+    let name = match id {
+        TargetId::LocalClickHouse { name, .. } => name.clone(),
+        _ => String::new(),
+    };
+    let (hue, pulse) = local_rows::status_hue(ov.status);
+    let dot = theme::status_dot(th.t, hue, pulse).key(format!("{key}/dot"));
+    let r = SidebarRow::new(name.clone())
+        .avatar(dot)
+        .depth(depth)
+        .build(th.kit);
+    shell::sidebar_row(th, r, false)
+        .key(key)
+        .description(format!("{} · {name}", local_rows::status_word(ov.status)))
+        .help(ov.label.clone())
+}
+
+fn local_stale_row(
+    s: &AppState,
+    p: &Project,
+    since: f64,
+    code: &str,
+    depth: u8,
+    vcx: &ViewCtx<'_>,
+) -> El {
+    let th = vcx.th;
+    let k = th.kit;
+    let id = local_servers::sections::stale_id(&p.id.0);
+    let is_sel = matches!(
+        &s.shell.selection,
+        Selection::Item { feature, id: i }
+            if *feature == local_servers::FEATURE_ID && i == &id
+    );
+    let key = format!("sidebar-v2/project/{}/local/stale", p.id);
+    let when = local_servers::sections::age(s.local_servers.now - since);
+    let label = format!("Couldn't refresh · {when}");
+    let retry_kind = RefreshKind::LocalProject(p.path.clone());
+    let retry = Button::new("Retry")
+        .variant(ButtonVariant::GhostMuted)
+        .control_size(ControlSize::Small)
+        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            s.inventory.scheduler.refresh_now(&retry_kind);
+            tx.wake_after(Duration::ZERO);
+        })
+        .build(k)
+        .key(format!("{key}/retry"));
+    let command = local_servers::inspector::list_command(&p.path);
+    let copy = IconButton::new(k.glyph.copy)
+        .variant(IconButtonVariant::GhostMuted)
+        .control_size(ControlSize::Small)
+        .label("Copy command")
+        .help("Copy command")
+        .on_press_tx(move |_: &mut AppState, tx: &mut Tx| tx.copy(command.clone()))
+        .build(k)
+        .key(format!("{key}/copy"));
+    let r = shell::refresh_failed_row(th, &when)
+        .depth(depth)
+        .trailing(row().gap(2.0).center_y().child(retry).child(copy))
+        .selected(is_sel)
+        .on_select(move |s: &mut AppState, _: &mut Tx| {
+            s.shell.selection = Selection::Item {
+                feature: local_servers::FEATURE_ID,
+                id: id.clone(),
+            };
+        })
+        .build(k);
+    shell::sidebar_row(th, r, is_sel)
+        .key(key)
+        .role("listitem")
+        .label(label.clone())
+        .description(format!("{label} ({code})"))
+}
+
+fn local_server_row(s: &AppState, t: &Target, depth: u8, stale: bool, vcx: &ViewCtx<'_>) -> El {
     let th = vcx.th;
     let k = th.kit;
     let key = local_row_key(&t.id);
@@ -452,7 +700,7 @@ fn local_server_row(s: &AppState, t: &Target, vcx: &ViewCtx<'_>) -> El {
 
     let mut r = SidebarRow::new(t.display_name.clone())
         .avatar(dot)
-        .depth(2)
+        .depth(depth)
         .selected(is_sel);
 
     // UX v2: confirmed `prod` tag ONLY on rows (no suggested tags, no non-prod chips, no version).
@@ -464,16 +712,18 @@ fn local_server_row(s: &AppState, t: &Target, vcx: &ViewCtx<'_>) -> El {
 
     let sel_id = t.id.key();
     let feature_id = match t.kind {
-        Engine::ClickHouse => crate::features::local_servers::FEATURE_ID,
-        Engine::Postgres => crate::features::local_postgres::FEATURE_ID,
+        Engine::ClickHouse => local_servers::FEATURE_ID,
+        Engine::Postgres => local_postgres::FEATURE_ID,
     };
     let project_path = local_rows::project_of(t).map(std::path::Path::to_path_buf);
+    let sel_id_click = sel_id.clone();
+    let project_path_click = project_path.clone();
     r = r.on_select(move |s: &mut AppState, _: &mut Tx| {
         s.shell.selection = Selection::Item {
             feature: feature_id,
-            id: sel_id.clone(),
+            id: sel_id_click.clone(),
         };
-        if let Some(p) = project_path
+        if let Some(p) = project_path_click
             .as_deref()
             .and_then(|p| s.projects.projects.by_path(p))
             .map(|p| p.id.clone())
@@ -482,8 +732,10 @@ fn local_server_row(s: &AppState, t: &Target, vcx: &ViewCtx<'_>) -> El {
         }
     });
 
+    let menu_tid = t.id.clone();
+    let menu_kind = t.kind;
     let tooltip = local_tooltip(s, t);
-    shell::sidebar_row(th, r.build(k), is_sel)
+    let el = shell::sidebar_row(th, r.build(k), is_sel)
         .key(key)
         .description(format!(
             "{} · {}",
@@ -491,6 +743,38 @@ fn local_server_row(s: &AppState, t: &Target, vcx: &ViewCtx<'_>) -> El {
             t.display_name
         ))
         .help(tooltip)
+        .on_secondary_press(move |s: &mut AppState, press: PointerPress, tx: &mut Tx| {
+            s.shell.selection = Selection::Item {
+                feature: feature_id,
+                id: sel_id.clone(),
+            };
+            if let Some(p) = project_path
+                .as_deref()
+                .and_then(|p| s.projects.projects.by_path(p))
+                .map(|p| p.id.clone())
+            {
+                projects::activate(s, &p);
+            }
+            match menu_kind {
+                Engine::ClickHouse => {
+                    s.local_servers.menu = Some(local_servers::MenuOpen {
+                        target: menu_tid.clone(),
+                        at: Some(press),
+                    });
+                }
+                Engine::Postgres => {
+                    s.local_postgres.menu = Some(local_postgres::MenuOpen {
+                        target: menu_tid.clone(),
+                        at: Some(press),
+                    });
+                }
+            }
+            tx.wake_after(Duration::ZERO);
+        });
+    if stale {
+        return el.opacity(0.55);
+    }
+    el
 }
 
 /// Builds a clean UX v2 Cloud service row: state dot, name, confirmed `prod` tag ONLY.
@@ -544,13 +828,13 @@ fn cloud_service_row(s: &AppState, t: &Target, depth: u8, vcx: &ViewCtx<'_>) -> 
     let stale = match &t.id {
         TargetId::CloudService { org, .. } => matches!(
             s.inventory.store.health(&Scope::CloudOrg(org.clone())),
-            wb_core::ScopeHealth::Stale { .. }
+            ScopeHealth::Stale { .. }
         ),
         TargetId::CloudPostgres { org, .. } => matches!(
             s.inventory
                 .store
                 .health(&Scope::CloudPostgresOrg(org.clone())),
-            wb_core::ScopeHealth::Stale { .. }
+            ScopeHealth::Stale { .. }
         ),
         _ => false,
     };
@@ -562,6 +846,9 @@ fn cloud_service_row(s: &AppState, t: &Target, depth: u8, vcx: &ViewCtx<'_>) -> 
             t.display_name
         ))
         .help(tooltip);
+    if !is_pg {
+        built = built.on_secondary_press(cloud_lifecycle::actions::open_menu(t.id.clone()));
+    }
     if stale {
         built = built.opacity(0.55);
     }
@@ -639,8 +926,129 @@ pub fn cloud_tooltip(t: &Target) -> String {
     parts.join(" · ")
 }
 
-/// Modal dialog for creating a new managed project (with a secondary button to link an existing
-/// folder via `projects::open_folder`).
+fn close_project_menu(s: &mut AppState) {
+    s.sidebar_v2.project_menu = None;
+    s.sidebar_v2.changed();
+}
+
+/// Right-click context menu on a project row (`sidebar-v2/project-menu`).
+pub fn project_menu_overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
+    let Some((pid, point)) = s.sidebar_v2.project_menu.clone() else {
+        return;
+    };
+    let Some(p) = s.projects.projects.get(&pid) else {
+        return;
+    };
+    let path = p.path.clone();
+    let has_org = p.cloud_org_id.is_some();
+    let initialized = p.initialized;
+    let signed_in = s.cloud_auth.signed_in();
+
+    let mut menu = rune_kit::context_menu(
+        PROJECT_MENU_KEY,
+        el().key(PROJECT_MENU_KEY)
+            .role("menu")
+            .label("Project actions")
+            .size(0.0, 0.0),
+        Some(point),
+    )
+    .on_close(close_project_menu);
+
+    let pid_open = pid.clone();
+    let path_open = path.clone();
+    menu = menu.item(MenuItem::new("Open project").on_select_tx(
+        move |s: &mut AppState, tx: &mut Tx| {
+            close_project_menu(s);
+            projects::activate(s, &pid_open);
+            project_home::open(s, &path_open);
+            tx.wake_after(Duration::ZERO);
+        },
+    ));
+
+    if has_org || signed_in {
+        let label = if has_org {
+            "Cloud access…"
+        } else {
+            "Connect Cloud organization…"
+        };
+        let pid_cloud = pid.clone();
+        let path_cloud = path.clone();
+        menu = menu.item(MenuItem::new(label).on_select_tx(
+            move |s: &mut AppState, tx: &mut Tx| {
+                close_project_menu(s);
+                projects::activate(s, &pid_cloud);
+                project_home::open_section(s, &path_cloud, Section::CloudAccess);
+                tx.wake_after(Duration::ZERO);
+            },
+        ));
+    } else {
+        menu = menu.item(MenuItem::new("Sign in to connect Cloud…").on_select_tx(
+            |s: &mut AppState, tx: &mut Tx| {
+                close_project_menu(s);
+                cloud_auth::open_popover(s);
+                tx.wake_after(Duration::ZERO);
+            },
+        ));
+    }
+
+    menu = menu.separator();
+
+    let pid_ch = pid.clone();
+    let path_ch = path.clone();
+    menu = menu.item(MenuItem::new("Start local ClickHouse…").on_select_tx(
+        move |s: &mut AppState, tx: &mut Tx| {
+            close_project_menu(s);
+            projects::activate(s, &pid_ch);
+            local_lifecycle::start::open(s, path_ch.clone(), None);
+            tx.wake_after(Duration::ZERO);
+        },
+    ));
+
+    let pid_pg = pid.clone();
+    let path_pg = path.clone();
+    menu = menu.item(MenuItem::new("Start local Postgres…").on_select_tx(
+        move |s: &mut AppState, tx: &mut Tx| {
+            close_project_menu(s);
+            projects::activate(s, &pid_pg);
+            local_postgres::start::open(s, path_pg.clone());
+            tx.wake_after(Duration::ZERO);
+        },
+    ));
+
+    if !initialized {
+        let pid_init = pid.clone();
+        menu = menu.item(
+            MenuItem::new("Initialize project")
+                .description("Runs clickhousectl local init")
+                .on_select_tx(move |s: &mut AppState, tx: &mut Tx| {
+                    close_project_menu(s);
+                    projects::activate(s, &pid_init);
+                    projects::init(s);
+                    tx.wake_after(Duration::ZERO);
+                }),
+        );
+    }
+
+    menu = menu.separator();
+
+    let pid_close = pid.clone();
+    menu = menu.item(
+        MenuItem::new("Close project")
+            .description("Its servers keep running")
+            .on_select_tx(move |s: &mut AppState, tx: &mut Tx| {
+                close_project_menu(s);
+                projects::close(s, &pid_close);
+                tx.wake_after(Duration::ZERO);
+            }),
+    );
+
+    let trigger = menu.build(vcx.th.kit, vcx.layer);
+    vcx.layer.push(trigger);
+}
+
+/// Modal dialog for creating a new managed project (with optional ClickHouse Cloud organization
+/// attachment, recent folders list, and a button to link an existing folder via
+/// `projects::open_folder`).
 pub fn new_project_overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
     if !s.sidebar_v2.new_project.open {
         return;
@@ -680,15 +1088,117 @@ pub fn new_project_overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
                     TextInput::new(&d.name_edit)
                         .label("Project name")
                         .placeholder("acme-shop")
+                        .width(None)
                         .on_edit(|s: &mut AppState| &mut s.sidebar_v2.new_project.name_edit)
                         .on_submit(|s: &mut AppState, tx: &mut Tx| {
                             let _ = submit_new_project_dialog(s);
                             tx.wake_after(Duration::ZERO);
                         })
                         .build(k)
+                        .w_full()
                         .key("sidebar-v2/new-project/name"),
                 ),
         );
+
+    // Optional ClickHouse Cloud organization attachment (D-19: 1:1 project <-> org).
+    let available_orgs = unassigned::unassigned_orgs(s);
+    if s.cloud_auth.signed_in() && !available_orgs.is_empty() {
+        let mut org_list = col()
+            .key("sidebar-v2/new-project/orgs")
+            .role("radiogroup")
+            .label("ClickHouse Cloud organization")
+            .w_full()
+            .gap(4.0);
+        org_list = org_list.child(org_choice_row(
+            k,
+            "sidebar-v2/new-project/org/none".to_owned(),
+            "None (local only)",
+            None,
+            d.selected_org.is_none(),
+        ));
+        for org in available_orgs {
+            let name = if org.name.is_empty() {
+                org.id.clone()
+            } else {
+                org.name.clone()
+            };
+            let selected = d.selected_org.as_deref() == Some(org.id.as_str());
+            org_list = org_list.child(org_choice_row(
+                k,
+                format!(
+                    "sidebar-v2/new-project/org/{}",
+                    cloud_rows::org_key(&org.id)
+                ),
+                &name,
+                Some(org.id.clone()),
+                selected,
+            ));
+        }
+        body = body.child(
+            col()
+                .gap(6.0)
+                .child(
+                    text("ClickHouse Cloud organization (optional)")
+                        .font(k.ty.small_medium)
+                        .color(k.c.text_base),
+                )
+                .child(org_list),
+        );
+    } else if !s.cloud_auth.signed_in() {
+        body = body.child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .padding(8.0)
+                .radius(k.radius.md)
+                .fill(k.c.layer_01)
+                .border(1.0, k.c.border_muted)
+                .child(
+                    text("Want to attach a ClickHouse Cloud organization?")
+                        .font(k.ty.small)
+                        .color(k.c.text_muted)
+                        .wrap()
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0),
+                )
+                .child(
+                    Button::new("Sign in (top right)")
+                        .variant(ButtonVariant::Ghost)
+                        .control_size(ControlSize::Small)
+                        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                            close_new_project_dialog(s);
+                            cloud_auth::open_popover(s);
+                            tx.wake_after(Duration::ZERO);
+                        })
+                        .build(k)
+                        .key("sidebar-v2/new-project/sign-in"),
+                ),
+        );
+    }
+
+    // Recent closed folders (replaces the v1 toolbar picker's Recent list).
+    let recents: Vec<&RecentProject> = s.projects.projects.closed_recents().take(5).collect();
+    if !recents.is_empty() {
+        let mut recent_col = col()
+            .key("sidebar-v2/new-project/recents")
+            .w_full()
+            .gap(4.0);
+        for r in recents {
+            recent_col = recent_col.child(recent_row(k, r));
+        }
+        body = body.child(
+            col()
+                .gap(6.0)
+                .child(
+                    text("Recent folders")
+                        .font(k.ty.small_medium)
+                        .color(k.c.text_faint),
+                )
+                .child(recent_col),
+        );
+    }
 
     if let Some(err) = &d.error {
         body = body.child(
@@ -740,8 +1250,128 @@ pub fn new_project_overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
     Dialog::new("sidebar-v2/new-project-dialog", "New project")
         .open(true)
         .fit()
-        .width(440.0)
+        .width(460.0)
         .on_close(close_new_project_dialog)
         .child(body)
         .mount(k, vcx.layer);
+}
+
+fn org_choice_row(
+    k: &rune_kit::Kit,
+    key: String,
+    label: &str,
+    org_id: Option<String>,
+    selected: bool,
+) -> El {
+    let check = icon(k.glyph.check_small, 14.0)
+        .color(k.c.icon_base)
+        .opacity(if selected { 1.0 } else { 0.0 })
+        .a11y_hidden();
+    let mut r = row()
+        .key(key)
+        .role("radio")
+        .label(label.to_owned())
+        .checked(selected)
+        .focusable(true)
+        .w_full()
+        .h(28.0)
+        .px(8.0)
+        .gap(8.0)
+        .radius(k.radius.md)
+        .center_y()
+        .hover(k.c.hover)
+        .child(el().size(16.0, 16.0).center().child(check))
+        .child(
+            text(label.to_owned())
+                .font(if selected {
+                    k.ty.ui_medium
+                } else {
+                    k.ty.ui_compact
+                })
+                .color(if selected {
+                    k.c.text_strong
+                } else {
+                    k.c.text_base
+                })
+                .truncate()
+                .shrink()
+                .a11y_hidden(),
+        )
+        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            select_new_project_org(s, org_id.clone());
+            tx.wake_after(Duration::ZERO);
+        });
+    if selected {
+        r = r.fill(k.c.layer_02).border(1.0, k.c.border_focus);
+    } else {
+        r = r.border(1.0, k.c.border_muted);
+    }
+    r
+}
+
+fn recent_row(k: &rune_kit::Kit, r: &RecentProject) -> El {
+    let id = r.id();
+    let display = r.display();
+    let key = format!("sidebar-v2/new-project/recent/{id}");
+    if !r.missing {
+        let path = r.path.clone();
+        return row()
+            .key(key)
+            .role("button")
+            .label(format!("Open {display}"))
+            .focusable(true)
+            .w_full()
+            .h(26.0)
+            .px(8.0)
+            .radius(k.radius.md)
+            .center_y()
+            .hover(k.c.hover)
+            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                match projects::open(s, &path) {
+                    Ok(()) => close_new_project_dialog(s),
+                    Err(e) => {
+                        s.sidebar_v2.new_project.error = Some(e.to_string());
+                        s.sidebar_v2.changed();
+                    }
+                }
+                tx.wake_after(Duration::ZERO);
+            })
+            .child(
+                text(display)
+                    .font(k.ty.ui_compact)
+                    .color(k.c.text_base)
+                    .truncate()
+                    .shrink()
+                    .a11y_hidden(),
+            );
+    }
+    let remove_id = id.clone();
+    row()
+        .key(key.clone())
+        .w_full()
+        .h(26.0)
+        .px(8.0)
+        .gap(8.0)
+        .center_y()
+        .child(
+            text(format!("{display} (missing)"))
+                .font(k.ty.small)
+                .color(k.c.text_faint)
+                .truncate()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0),
+        )
+        .child(
+            Button::new("Remove")
+                .variant(ButtonVariant::GhostMuted)
+                .control_size(ControlSize::Small)
+                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                    projects::remove_recent(s, &remove_id);
+                    s.sidebar_v2.changed();
+                    tx.wake_after(Duration::ZERO);
+                })
+                .build(k)
+                .key(format!("{key}/remove")),
+        )
 }

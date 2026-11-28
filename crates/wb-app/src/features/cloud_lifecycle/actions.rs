@@ -526,11 +526,16 @@ pub fn menu_overlay(s: &AppState, cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) 
     };
     let k = vcx.th.kit;
     let point = m.at.or_else(|| {
-        cx.window_layout(&cloud_services::rows::row_key(&m.target))
-            .map(|r| PointerPress {
-                x: r[0] + 12.0,
-                y: r[1] + r[3],
-            })
+        [
+            crate::features::sidebar_v2::projects_section::cloud_row_key(&m.target),
+            cloud_services::rows::row_key(&m.target),
+        ]
+        .iter()
+        .find_map(|key| cx.window_layout(key))
+        .map(|r| PointerPress {
+            x: r[0] + 12.0,
+            y: r[1] + r[3],
+        })
     });
     let Some(point) = point else {
         return;

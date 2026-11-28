@@ -160,13 +160,17 @@ pub fn overlay(s: &AppState, cx: &mut rune::Cx<AppState>, vcx: &mut ViewCtx<'_>)
     };
     let k = vcx.th.kit;
     let point = m.at.or_else(|| {
-        [rows::row_key(&m.target), rows::global_key(&m.target)]
-            .iter()
-            .find_map(|key| cx.window_layout(key))
-            .map(|r| PointerPress {
-                x: r[0] + 12.0,
-                y: r[1] + r[3],
-            })
+        [
+            crate::features::sidebar_v2::projects_section::local_row_key(&m.target),
+            rows::row_key(&m.target),
+            rows::global_key(&m.target),
+        ]
+        .iter()
+        .find_map(|key| cx.window_layout(key))
+        .map(|r| PointerPress {
+            x: r[0] + 12.0,
+            y: r[1] + r[3],
+        })
     });
     // Before the row has a rect (the first frame), there is nowhere to open yet.
     let Some(point) = point else {

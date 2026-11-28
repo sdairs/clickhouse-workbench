@@ -5,7 +5,6 @@
 use rune::{Env, Runtime};
 use wb_core::TargetId;
 
-use super::sidebar::org_row_key;
 use crate::features::query::state::Readiness;
 use crate::features::query::target_chip::picker_targets;
 use crate::state::AppState;
@@ -62,15 +61,6 @@ fn list_orgs(rt: &Runtime<AppState>) -> Vec<(String, String)> {
     v
 }
 
-fn press(rt: &mut Runtime<AppState>, key: &str) {
-    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
-    rt.pointer_move(x, y);
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    rt.frame(DT);
-    rt.frame(DT);
-}
-
 fn run_for(rt: &mut Runtime<AppState>, secs: usize) {
     for _ in 0..secs {
         rt.frame(1.0);
@@ -105,18 +95,13 @@ fn startup_lists_one_organization_and_expanding_another_adds_its_two_lists() {
         "one organization's lists only"
     );
     assert!(cloud_calls(&rt, &["cloud", "clickpipe"]).is_empty());
-    // Every org has a row; only the active one is expanded and marked.
-    for o in &rt.state.inventory.orgs {
-        assert!(
-            rt.find(&org_row_key(&o.id)).is_some(),
-            "no row for {}",
-            o.name
-        );
-    }
-    assert!(rt.find(&format!("{}/active", org_row_key(ALPHA))).is_some());
-    assert!(rt.find(&format!("{}/active", org_row_key(BETA))).is_none());
+    // UX v2: unassigned orgs do not clutter the sidebar; only ALPHA (attached to the project) is expanded.
+    assert!(rt.state.inventory.is_expanded(ALPHA));
+    assert!(!rt.state.inventory.is_expanded(BETA));
 
-    press(&mut rt, &format!("{}/toggle", org_row_key(BETA)));
+    rt.update(|s, _| super::toggle_expanded(s, BETA));
+    rt.frame(DT);
+    rt.frame(DT);
     assert!(rt.state.inventory.is_expanded(BETA));
     assert_eq!(
         rt.state.inventory.active_org(),
@@ -129,7 +114,9 @@ fn startup_lists_one_organization_and_expanding_another_adds_its_two_lists() {
     assert!(after.contains(&("postgres".to_owned(), BETA.to_owned())));
 
     // Collapsing Beta stops its polling; Alpha keeps its 30 s.
-    press(&mut rt, &format!("{}/toggle", org_row_key(BETA)));
+    rt.update(|s, _| super::toggle_expanded(s, BETA));
+    rt.frame(DT);
+    rt.frame(DT);
     assert!(!rt.state.inventory.is_expanded(BETA));
     run_for(&mut rt, 65);
     let beta = |rt: &Runtime<AppState>| list_orgs(rt).iter().filter(|(_, o)| o == BETA).count();
@@ -188,8 +175,8 @@ fn switching_the_active_org_retargets_pickers_and_the_map_but_not_open_tabs() {
     let title = rt.state.map.shown.as_ref().unwrap().cloud_title.clone();
     assert_eq!(title, "Cloud · Alpha Analytics");
 
-    // Pressing Beta's name makes it active and expands it.
-    press(&mut rt, &org_row_key(BETA));
+    // Activating Beta makes it active and expands it.
+    rt.update(|s, _| super::press_org(s, BETA));
     for _ in 0..5 {
         rt.frame(DT);
     }
@@ -227,7 +214,9 @@ fn switching_the_active_org_retargets_pickers_and_the_map_but_not_open_tabs() {
 #[test]
 fn five_unfocused_minutes_spawn_no_cloud_call_and_focus_refreshes_the_expanded_orgs() {
     let mut rt = nine_orgs();
-    press(&mut rt, &format!("{}/toggle", org_row_key(BETA)));
+    rt.update(|s, _| super::toggle_expanded(s, BETA));
+    rt.frame(DT);
+    rt.frame(DT);
     run_for(&mut rt, 2);
     let n = rt.state.services.fake().unwrap().calls().len();
     let cloud = |rt: &Runtime<AppState>| {

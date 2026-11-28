@@ -79,11 +79,7 @@ fn id(project: &str, name: &str) -> TargetId {
 }
 
 fn row(project: &str, name: &str) -> String {
-    format!("local_servers/row/{}", id(project, name).key())
-}
-
-fn global(project: &str, name: &str) -> String {
-    format!("local_servers/global/{}", id(project, name).key())
+    format!("sidebar-v2/local/{}", id(project, name).key())
 }
 
 const ACME: &str = "/fixture/acme";
@@ -91,23 +87,17 @@ const ACME: &str = "/fixture/acme";
 #[test]
 fn mixed_shows_default_running_then_test_stopped() {
     let t = tree("local-servers-mixed");
-    let section = format!("projects/section/{}", project_id(Path::new(ACME)));
-    assert_eq!(
-        label(&t, &section).as_deref(),
-        Some("Local · /fixture/acme")
-    );
+    let proj = format!("sidebar-v2/project/{}", project_id(Path::new(ACME)));
+    assert!(element(&t, &proj).is_some(), "no {proj}");
     let (d, s) = (row(ACME, "default"), row(ACME, "test"));
     assert!(y(&t, &d) < y(&t, &s), "default first");
     assert_eq!(label(&t, &format!("{d}/dot")).as_deref(), Some("running"));
     assert_eq!(label(&t, &format!("{s}/dot")).as_deref(), Some("stopped"));
-    assert!(
-        texts_in(&t, &d).iter().any(|x| x == "26.9"),
-        "default shows 26.9"
-    );
-    assert!(
-        !texts_in(&t, &s).iter().any(|x| x.contains('.')),
-        "test is stopped: no version"
-    );
+    // UX v2 keeps version in the hover tooltip rather than cluttering sidebar rows.
+    let tip = element(&t, &d)
+        .and_then(|e| e["help"].as_str())
+        .unwrap_or_default();
+    assert!(tip.contains("v26.9"), "{tip}");
     // `default` is selected: the inspector shows its URL.
     assert_eq!(
         label(&t, "local_servers/inspector/url/text").as_deref(),
@@ -116,25 +106,19 @@ fn mixed_shows_default_running_then_test_stopped() {
 }
 
 #[test]
-fn global_lists_other_projects_and_not_the_open_ones() {
+fn global_sidebar_section_is_removed_and_open_project_rows_stay() {
     let t = tree("local-servers-global");
     assert!(element(&t, &row(ACME, "default")).is_some());
-    assert!(
-        element(&t, &global(ACME, "default")).is_none(),
-        "acme's server is not repeated under all projects"
-    );
-    let billing = global("/fixture/billing", "billing");
-    assert!(element(&t, &billing).is_some(), "no {billing}");
-    assert!(y(&t, "local_servers/section/global") < y(&t, &billing));
-    for name in ["agent-test", "default"] {
-        assert!(element(&t, &global("/fixture/scratch", name)).is_some());
-    }
+    assert!(element(&t, "local_servers/section/global").is_none());
 }
 
 #[test]
 fn error_keeps_the_rows_dimmed_with_a_footer() {
     let t = tree("local-servers-error");
-    let stale = format!("local_servers/stale/{}", project_id(Path::new(ACME)));
+    let stale = format!(
+        "sidebar-v2/project/{}/local/stale",
+        project_id(Path::new(ACME))
+    );
     assert!(element(&t, &stale).is_some(), "no {stale}");
     for name in ["default", "test"] {
         let e = element(&t, &row(ACME, name)).unwrap_or_else(|| panic!("no {name} row"));

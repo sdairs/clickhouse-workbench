@@ -115,7 +115,7 @@ fn select(rt: &mut Runtime<AppState>, id: &TargetId) {
 }
 
 fn row(id: &TargetId) -> String {
-    rows::row_key(id)
+    crate::features::sidebar_v2::projects_section::local_row_key(id)
 }
 
 #[test]
@@ -125,15 +125,15 @@ fn one_name_two_majors_are_two_rows_after_the_clickhouse_rows() {
     let rt = runtime(s);
     let (r18, r17) = (row(&pg("default-pg18")), row(&pg("default-pg17")));
     assert_ne!(r18, r17);
-    let tree = tree_text(&rt);
-    assert!(
-        tree.contains("pg18 · :5433") && tree.contains("pg17"),
-        "{tree}"
-    );
+    // UX v2 keeps sidebar rows compact; version & port live in the tooltip/detail formatter.
+    let t18 = rt.state.inventory.store.get(&pg("default-pg18")).unwrap();
+    let t17 = rt.state.inventory.store.get(&pg("default-pg17")).unwrap();
+    assert_eq!(rows::sidebar_detail(&rt.state, t18), "pg18 · :5433");
+    assert_eq!(rows::sidebar_detail(&rt.state, t17), "pg17");
     assert_eq!(dot(&rt, &r18), "running");
     assert_eq!(dot(&rt, &r17), "stopped");
     let y = |k: &str| rt.find(k).unwrap_or_else(|| panic!("no {k}")).1;
-    let ch = crate::features::local_servers::rows::row_key(&server("test"));
+    let ch = crate::features::sidebar_v2::projects_section::local_row_key(&server("test"));
     assert!(
         y(&ch) < y(&r17) && y(&r17) < y(&r18),
         "ClickHouse first, then pg17, pg18"
@@ -150,11 +150,9 @@ fn docker_down_turns_postgres_unknown_and_leaves_clickhouse_running() {
     for k in ["default-pg18", "default-pg17"] {
         assert_eq!(dot(&rt, &row(&pg(k))), "unknown");
     }
-    let tree = tree_text(&rt);
-    assert!(tree.contains(rows::DOCKER_DETAIL));
-    assert!(!tree.contains("pg18 · :5433"), "no stale port");
-    assert!(has(&rt, &rows::docker_key(Path::new(PROJECT))));
-    let ch = crate::features::local_servers::rows::row_key(&server("default"));
+    let t18 = rt.state.inventory.store.get(&pg("default-pg18")).unwrap();
+    assert!(rows::sidebar_detail(&rt.state, t18).contains(rows::DOCKER_DETAIL));
+    let ch = crate::features::sidebar_v2::projects_section::local_row_key(&server("default"));
     assert_eq!(dot(&rt, &ch), "running");
     let msg = text_of(&rt, "local_postgres/inspector/message").unwrap();
     assert!(msg.contains("docker context show"), "{msg}");

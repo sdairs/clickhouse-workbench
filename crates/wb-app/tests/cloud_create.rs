@@ -114,7 +114,7 @@ fn oauth_shows_the_banner_and_create_is_disabled() {
 fn create_walkthrough_row_then_password_then_running() {
     let dir = out_dir("ok");
     let script = Some("cloud-create-ok.json");
-    let row = format!("cloud_services/row/cloud-service:{ORG}:{NEW}");
+    let row = format!("sidebar-v2/cloud/cloud-service:{ORG}:{NEW}");
     let dot = |els: &[serde_json::Value]| {
         let path = find(els, &row).expect("row")["path"]
             .as_str()

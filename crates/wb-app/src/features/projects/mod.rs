@@ -24,6 +24,10 @@
 //! `projects/picker/init`, `projects/picker/close`, `projects/picker/error`,
 //! `projects/section/<id>` (`…/active`), `projects/empty/open`.
 
+#[allow(
+    dead_code,
+    reason = "legacy v1 picker module kept only for scenes during cleanup"
+)]
 pub mod picker;
 pub mod scenes;
 pub mod tap;
@@ -32,7 +36,6 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use rune::{FileDialogOptions, Tx};
-use rune_kit::{SidebarRow, SidebarSection};
 use wb_chctl::models::local_init::LocalInit;
 use wb_chctl::models::local_servers::ServerList;
 use wb_core::jobs::{InvocationSpec, StepSpec};
@@ -40,7 +43,7 @@ use wb_core::projects::{FakeFs, Project, ProjectError, ProjectId, Projects};
 use wb_core::{Engine, JobId, JobSpec, JobState, RefreshKind, Scope, Source, TargetId, Update};
 
 use crate::action::Action;
-use crate::feature::{Feature, SidebarSpec, ToolbarSlot, ToolbarSpec, ViewCtx};
+use crate::feature::Feature;
 use crate::features::jobs::{ToastKind, ToastSpec};
 use crate::state::AppState;
 
@@ -48,16 +51,6 @@ pub use tap::Tap;
 
 pub static FEATURE: Feature = Feature {
     id: "projects",
-    toolbar: &[ToolbarSpec {
-        slot: ToolbarSlot::Leading,
-        order: 100,
-        build: picker::build,
-    }],
-    sidebar: Some(SidebarSpec {
-        order: 100,
-        sections,
-    }),
-    overlays: Some(picker::overlay),
     poll: Some(poll),
     ..Feature::NONE
 };
@@ -123,15 +116,15 @@ pub static OPEN: Action = Action {
     ..Action::BASE
 };
 
-/// `projects.switch`: the picker.
+/// `projects.switch`: opens the New / Open project dialog (with recent projects).
 pub static SWITCH: Action = Action {
     id: "projects.switch",
-    title: "Switch project…",
+    title: "Switch or open project…",
     section: "Projects",
     keywords: &["project", "folder", "recent"],
     run: |s, _| {
-        s.projects.picker_open = true;
         s.projects.projects.refresh_missing();
+        crate::features::sidebar_v2::projects_section::open_new_project_dialog(s);
     },
     ..Action::BASE
 };
@@ -202,14 +195,28 @@ pub fn open_folder(s: &mut AppState, tx: &mut Tx) {
     tx.open_folder(options, |s: &mut AppState, result, _tx| match result {
         Ok(Some(path)) => {
             if let Err(e) = open(s, &path) {
-                s.projects.error = Some(e.to_string());
-                s.projects.picker_open = true;
+                let msg = e.to_string();
+                s.projects.error = Some(msg.clone());
+                s.toasts.push(ToastSpec {
+                    key: "projects-open-error".to_owned(),
+                    title: "Couldn't open project folder".to_owned(),
+                    body: Some(msg),
+                    kind: ToastKind::Failure,
+                    action: None,
+                });
             }
         }
         Ok(None) => {}
         Err(e) => {
-            s.projects.error = Some(format!("The folder dialog failed: {e}"));
-            s.projects.picker_open = true;
+            let msg = format!("The folder dialog failed: {e}");
+            s.projects.error = Some(msg.clone());
+            s.toasts.push(ToastSpec {
+                key: "projects-open-error".to_owned(),
+                title: "Couldn't open project folder".to_owned(),
+                body: Some(msg),
+                kind: ToastKind::Failure,
+                action: None,
+            });
         }
     });
 }
@@ -543,37 +550,6 @@ fn poll(s: &mut AppState, _now: f64, _tx: &mut Tx) -> bool {
         save(s);
     }
     changed || before != s.projects.projects.generation()
-}
-
-/// The sidebar's Local sections: one per open project (active first), or the "Open a project
-/// folder…" row.
-fn sections(s: &AppState, vcx: &mut ViewCtx<'_>) -> Vec<SidebarSection> {
-    let th = vcx.th;
-    let k = th.kit;
-    if s.projects.projects.is_empty() {
-        let row = SidebarRow::new("Open a project folder…")
-            .detail("⇧⌘O")
-            .on_select(|s: &mut AppState, tx: &mut Tx| open_folder(s, tx))
-            .build(k)
-            .key("projects/empty/open")
-            .help("Choose the folder clickhousectl's local commands run in");
-        return vec![SidebarSection::new("Local").key("projects/empty").row(row)];
-    }
-    let active = s.projects.active().map(|p| p.id.clone());
-    s.projects
-        .projects
-        .ordered()
-        .into_iter()
-        .map(|p| {
-            let key = format!("projects/section/{}", p.id);
-            let mut section =
-                SidebarSection::new(format!("Local · {}", p.display)).key(key.clone());
-            if active.as_ref() == Some(&p.id) {
-                section = section.action(picker::active_mark(th, &format!("{key}/active")));
-            }
-            crate::features::local_servers::sections::fill(s, p, section, vcx)
-        })
-        .collect()
 }
 
 #[cfg(test)]

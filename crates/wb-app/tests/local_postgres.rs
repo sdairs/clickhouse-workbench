@@ -6,7 +6,6 @@ use std::path::Path;
 use std::process::Command;
 
 use wb_core::TargetId;
-use wb_core::projects::project_id;
 
 fn workbench() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -48,21 +47,12 @@ fn label(t: &serde_json::Value, key: &str) -> String {
         .to_owned()
 }
 
-fn texts(t: &serde_json::Value) -> Vec<String> {
-    t["elements"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|e| e["text"].as_str().map(str::to_owned))
-        .collect()
-}
-
 fn pg(key: &str) -> String {
     let id = TargetId::LocalPostgres {
         project: "/fixture/acme".into(),
         key: key.into(),
     };
-    format!("local_postgres/row/{}", id.key())
+    format!("sidebar-v2/local/{}", id.key())
 }
 
 fn ch(name: &str) -> String {
@@ -70,7 +60,7 @@ fn ch(name: &str) -> String {
         project: "/fixture/acme".into(),
         name: name.into(),
     };
-    format!("local_servers/row/{}", id.key())
+    format!("sidebar-v2/local/{}", id.key())
 }
 
 #[test]
@@ -78,10 +68,12 @@ fn mixed_shows_one_name_on_two_majors_with_their_details() {
     let t = tree("local-pg-mixed");
     assert_eq!(label(&t, &format!("{}/dot", pg("default-pg18"))), "running");
     assert_eq!(label(&t, &format!("{}/dot", pg("default-pg17"))), "stopped");
-    let all = texts(&t);
-    assert!(all.iter().any(|x| x == "pg18 · :5433"), "{all:?}");
-    assert!(all.iter().any(|x| x == "pg17"), "{all:?}");
     assert_eq!(label(&t, &format!("{}/dot", ch("default"))), "running");
+    // UX v2 puts version/port into the hover tooltip rather than cluttering sidebar rows.
+    let tip = element(&t, &pg("default-pg18"))
+        .and_then(|e| e["help"].as_str())
+        .unwrap_or_default();
+    assert!(tip.contains("pg18") && tip.contains(":5433"), "{tip}");
 }
 
 #[test]
@@ -90,11 +82,6 @@ fn docker_down_keeps_clickhouse_running_and_says_docker() {
     for k in ["default-pg18", "default-pg17"] {
         assert_eq!(label(&t, &format!("{}/dot", pg(k))), "unknown");
     }
-    let docker = format!(
-        "local_postgres/docker/{}",
-        project_id(Path::new("/fixture/acme"))
-    );
-    assert_eq!(label(&t, &docker), "Docker isn't running");
     assert_eq!(label(&t, &format!("{}/dot", ch("default"))), "running");
     assert!(label(&t, "local_postgres/inspector/message").contains("docker context show"));
 }

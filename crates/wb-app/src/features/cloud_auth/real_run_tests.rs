@@ -177,8 +177,10 @@ fn a_fresh_wb_home_gets_its_home_folder_before_the_first_cloud_spawn() {
         "a cwd was missing: {seen:?}"
     );
     assert!(rt.state.cloud_auth.failure().is_none());
-    // Signed out: Sign in is there.
-    assert!(rt.find("cloud_auth/signin").is_some());
+    // Signed out: Sign in lives in the top-right Cloud popover (no sidebar box).
+    assert!(rt.find("cloud_auth/section").is_none());
+    click(&mut rt, "cloud_auth/chip");
+    assert!(rt.find("cloud_auth/popover/signin").is_some());
 }
 
 #[test]
@@ -196,31 +198,26 @@ fn a_check_that_cannot_run_shows_the_error_with_retry_then_recovers() {
         Some(COULDNT_RUN)
     );
     assert!(shown(&rt, "cloud_auth/chip").contains("Cloud · couldn't run"));
-    let section = shown(&rt, "cloud_auth/section");
-    assert!(section.contains(COULDNT_RUN), "{section}");
-    assert!(
-        shown(&rt, "cloud_auth/section/details").contains("could not start clickhousectl"),
-        "the reason"
-    );
-    // FU-18 12: clickhousectl couldn't start, so Retry and Locate…, not the sign-ins (which
-    // need it too).
-    assert!(rt.find("cloud_auth/section/locate").is_some());
-    assert!(rt.find("cloud_auth/signin").is_none());
-    assert!(rt.find("cloud_auth/use-key").is_none());
-    // The chip's popover says it too, with Retry.
+    assert!(rt.find("cloud_auth/section").is_none());
+    // Open the top-right Cloud popover: shows error, details, Retry and Locate… (no sign-in).
     click(&mut rt, "cloud_auth/chip");
     assert!(shown(&rt, "cloud_auth/popover/error").contains(COULDNT_RUN));
+    assert!(
+        shown(&rt, "cloud_auth/popover/details").contains("could not start clickhousectl"),
+        "the reason"
+    );
+    assert!(rt.find("cloud_auth/popover/locate").is_some());
+    assert!(rt.find("cloud_auth/popover/signin").is_none());
+    assert!(rt.find("cloud_auth/popover/use-key").is_none());
     assert!(shown(&rt, "cloud_auth/popover/refresh").contains("Retry"));
-    click(&mut rt, "cloud_auth/chip");
 
     probe.broken.store(false, Ordering::SeqCst);
     let before = probe.seen.lock().unwrap().len();
-    click(&mut rt, "cloud_auth/section/retry");
+    click(&mut rt, "cloud_auth/popover/refresh");
     until(&mut rt, |s| landed(s) && s.cloud_auth.failure().is_none());
     assert!(probe.seen.lock().unwrap().len() > before, "retried");
     assert!(shown(&rt, "cloud_auth/chip").contains("Cloud · signed out"));
-    assert!(rt.find("cloud_auth/section/retry").is_none());
-    assert!(rt.find("cloud_auth/signin").is_some());
+    assert!(rt.find("cloud_auth/popover/signin").is_some());
 }
 
 /// The app on `scenario` with [`PROJECT`] open, the token file under `root`.
@@ -249,14 +246,15 @@ fn login_required_shows_the_warning_and_sign_in_starts_the_oauth_dialog() {
     let root = tempfile::tempdir().unwrap();
     let (s, fake) = fake_app("cloud-auth-login-required", root.path());
     let mut rt = runtime(s);
-    let message = shown(&rt, "cloud_auth/section/message");
+    click(&mut rt, "cloud_auth/chip");
+    let message = shown(&rt, "cloud_auth/popover");
     assert!(
         message.contains("Saved OAuth login can't be used"),
         "{message}"
     );
-    assert!(shown(&rt, "cloud_auth/signin").contains("Sign in to Cloud"));
-    assert!(rt.find("cloud_auth/use-key").is_some());
-    click(&mut rt, "cloud_auth/signin");
+    assert!(shown(&rt, "cloud_auth/popover/signin").contains("Sign in to Cloud"));
+    assert!(rt.find("cloud_auth/popover/use-key").is_some());
+    click(&mut rt, "cloud_auth/popover/signin");
     assert!(rt.find("cloud_auth/oauth").is_some(), "the OAuth dialog");
     assert!(
         fake.calls()

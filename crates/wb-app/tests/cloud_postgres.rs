@@ -86,7 +86,7 @@ fn shown(els: &[serde_json::Value], key: &str) -> Option<String> {
 }
 
 fn row(id: &str) -> String {
-    format!("cloud_postgres/row/cloud-postgres:{ORG}:{id}")
+    format!("sidebar-v2/cloud/cloud-postgres:{ORG}:{id}")
 }
 
 #[test]
@@ -97,31 +97,25 @@ fn postgres_rows_follow_clickhouse_and_the_replica_is_apart() {
         .iter()
         .filter_map(|e| e["key"].as_str())
         .filter(|k| {
-            (k.starts_with("cloud_services/row/") || k.starts_with("cloud_postgres/row/"))
-                && !k.contains("/env")
-                || (k.starts_with("cloud_postgres/replicas/") && !k.ends_with("/group"))
+            k.starts_with("sidebar-v2/cloud/") && !k.contains("/env") && !k.ends_with("/dot")
         })
         .collect();
     let first_pg = order
         .iter()
-        .position(|k| k.starts_with("cloud_postgres/"))
+        .position(|k| k.starts_with("sidebar-v2/cloud/cloud-postgres:"))
         .expect("a Postgres row");
     assert!(first_pg > 0, "{order:?}");
     assert!(
         order[..first_pg]
             .iter()
-            .all(|k| k.starts_with("cloud_services/"))
+            .all(|k| k.starts_with("sidebar-v2/cloud/cloud-service:"))
     );
-    let replicas = format!("cloud_postgres/replicas/{ORG}");
-    let at = order.iter().position(|k| *k == replicas).expect("group");
-    assert_eq!(order[at + 1], row(REPLICA));
-    assert_eq!(order.len(), at + 2, "the group is last: {order:?}");
-    // The unlinked replica keeps its whole name (FU-08); every Postgres row carries the PG
-    // badge, the version as its detail where it fits (FU-18 34).
+    assert_eq!(order.last().copied(), Some(row(REPLICA).as_str()));
     let r = shown(&els, &row(REPLICA)).unwrap_or_default();
-    assert!(r.contains("pg-prod-replica") && r.contains("PG"), "{r}");
+    assert!(r.contains("pg-prod-replica"), "{r}");
     let p = shown(&els, &row(PROD)).unwrap_or_default();
-    assert!(p.contains("pg17") && p.contains("PG"), "{p}");
+    assert!(p.contains("pg-prod"), "{p}");
+    assert!(find(&els, &format!("{}/env", row(PROD))).is_some());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -205,7 +199,7 @@ fn create_walkthrough_reveal_then_running_and_no_connection_string_logged() {
         &dir,
     );
     let r = shown(&els, &row(NEW)).unwrap_or_default();
-    assert!(r.contains("pg18"), "{r}");
+    assert!(r.contains("pg-analytics") && r.contains("running"), "{r}");
     // Any job toast (the id is the runner's).
     let key = els
         .iter()

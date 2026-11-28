@@ -182,6 +182,8 @@ pub struct State {
     pub confirm_delete: Option<Uuid>,
     /// Collapsed sections, by group.
     pub collapsed: BTreeSet<String>,
+    /// Whether the empty "Remote" section has been expanded by the user (collapsed by default).
+    pub empty_expanded: bool,
     /// Remotes put in the inventory, to take back out when deleted.
     synced: BTreeSet<Uuid>,
     /// `(registry generation, probe changes)` last handed to the inventory.
@@ -212,6 +214,7 @@ impl Default for State {
             menu: None,
             confirm_delete: None,
             collapsed: BTreeSet::new(),
+            empty_expanded: false,
             synced: BTreeSet::new(),
             synced_at: None,
             probe_changes: 0,

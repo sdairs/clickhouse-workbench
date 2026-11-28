@@ -223,7 +223,8 @@ pub struct State {
     /// `agents/new` or the AGENTS section's `+`.
     pub menu_anchor: &'static str,
     pub row_menu: Option<(SessionId, Option<rune::PointerPress>)>,
-    pub collapsed: bool,
+    /// `None` = auto (collapsed when no agent sessions exist, expanded once one starts).
+    pub collapsed: Option<bool>,
     /// Staged bracketed-paste drafts waiting for newly launched agent sessions to settle (D-22).
     pub pending_drafts: Vec<PendingDraft>,
     pub toast_seq: u64,
@@ -260,7 +261,7 @@ impl Default for State {
             menu_open: false,
             menu_anchor: sidebar::NEW,
             row_menu: None,
-            collapsed: false,
+            collapsed: None,
             pending_drafts: Vec::new(),
             toast_seq: 0,
             generation: 0,

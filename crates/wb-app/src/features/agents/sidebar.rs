@@ -131,13 +131,18 @@ pub fn sections(s: &AppState, vcx: &mut ViewCtx<'_>) -> Vec<SidebarSection> {
         .on_press(|s: &mut AppState| open_menu_at(s, SECTION_NEW))
         .build(k)
         .key(SECTION_NEW);
+    let collapsed = s.agents.collapsed.unwrap_or(list.is_empty());
     let mut sec = SidebarSection::new("Agents")
         .key(SECTION)
         .count(list.len())
-        .collapsed(s.agents.collapsed)
+        .collapsed(collapsed)
         .action(add)
         .on_toggle(|s: &mut AppState, _: &mut Tx| {
-            s.agents.collapsed ^= true;
+            let cur = s
+                .agents
+                .collapsed
+                .unwrap_or_else(|| agent_sessions(s).next().is_none());
+            s.agents.collapsed = Some(!cur);
             s.agents.generation += 1;
         });
     let showing = terminal::showing(s);

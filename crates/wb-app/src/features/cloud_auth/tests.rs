@@ -127,10 +127,12 @@ fn oauth_sign_in_shows_the_code_then_reads_read_only() {
     let (s, fake) = app("cloud-auth-oauth-login", VecSink::new());
     let mut rt = runtime(s);
     assert!(chip(&rt).contains("Cloud · signed out"), "{}", chip(&rt));
-    // Signed out: the Cloud section, no modal.
-    assert!(rt.find("cloud_auth/use-key").is_some());
+    // Signed out: top-right Cloud popover, no sidebar box and no modal.
+    assert!(rt.find("cloud_auth/section").is_none());
     assert!(rt.find("cloud_auth/oauth").is_none());
-    click(&mut rt, "cloud_auth/signin");
+    click(&mut rt, "cloud_auth/chip");
+    assert!(rt.find("cloud_auth/popover/use-key").is_some());
+    click(&mut rt, "cloud_auth/popover/signin");
     assert!(shown(&rt, "cloud_auth/oauth/code").contains("WBFX-7Q2K"));
     assert!(rt.find("cloud_auth/oauth/cancel").is_some());
     let status_before = calls(&fake, &["cloud", "auth", "status"]).len();
@@ -149,8 +151,8 @@ fn oauth_sign_in_shows_the_code_then_reads_read_only() {
         rt.state.cloud_auth.write_ability(),
         super::WriteAbility::NeedsApiKey
     );
-    // The sign-in rows are gone; the Cloud lists run again.
-    assert!(rt.find("cloud_auth/signin").is_none());
+    // No sidebar sign-in box; the Cloud lists run again.
+    assert!(rt.find("cloud_auth/section").is_none());
     assert!(!rt.state.inventory.scheduler.cloud_paused());
     assert!(fake.unmatched().is_empty(), "{:?}", fake.unmatched());
 }
@@ -159,7 +161,8 @@ fn oauth_sign_in_shows_the_code_then_reads_read_only() {
 fn cancelling_the_oauth_dialog_saves_nothing() {
     let (s, _) = app("cloud-auth-oauth-login", VecSink::new());
     let mut rt = runtime(s);
-    click(&mut rt, "cloud_auth/signin");
+    click(&mut rt, "cloud_auth/chip");
+    click(&mut rt, "cloud_auth/popover/signin");
     click(&mut rt, "cloud_auth/oauth/cancel");
     wait(&mut rt, super::oauth::INLINE_APPROVAL_SECS + 0.5);
     assert!(rt.find("cloud_auth/oauth").is_none());
@@ -297,12 +300,8 @@ fn a_revoked_key_pauses_cloud_with_one_banner_until_a_login() {
     wait(&mut rt, 31.0);
     assert_eq!(lists(&fake), 2);
     assert!(rt.state.inventory.scheduler.cloud_paused());
-    let banners = rt
-        .elements()
-        .iter()
-        .filter(|e| e.key.as_deref() == Some("cloud_auth/banner"))
-        .count();
-    assert_eq!(banners, 1);
+    // Top-right chip highlights sign-in-again (no duplicate sidebar banner).
+    assert!(rt.find("cloud_auth/banner").is_none());
     assert!(chip(&rt).contains("sign in again"));
     for key in &running {
         let t = rt
@@ -322,8 +321,9 @@ fn a_revoked_key_pauses_cloud_with_one_banner_until_a_login() {
     assert!(rt.find("toast/cloud_auth-needs-key").is_none());
     wait(&mut rt, 95.0);
     assert_eq!(lists(&fake), 2, "no Cloud refresh while paused");
-    // A key login brings it back: status usable, resume_cloud, the lists run again.
-    click(&mut rt, "cloud_auth/banner/use-key");
+    // A key login from the top-right popover brings it back: status usable, resume_cloud, the lists run again.
+    click(&mut rt, "cloud_auth/chip");
+    click(&mut rt, "cloud_auth/popover/use-key");
     click(&mut rt, "cloud_auth/key/id");
     type_text(&mut rt, KEY_ID);
     click(&mut rt, "cloud_auth/key/secret");
@@ -451,7 +451,7 @@ fn a_status_check_that_fails_is_the_error_chip_and_card() {
     let mut s = AppState::default();
     s.env_tags.use_store(None);
     super::scenes::status_error(&mut s);
-    let rt = runtime(s);
+    let mut rt = runtime(s);
     assert_eq!(
         rt.state.cloud_auth.failure().map(|f| f.title.as_str()),
         Some(super::state::COULDNT_CHECK)
@@ -463,12 +463,14 @@ fn a_status_check_that_fails_is_the_error_chip_and_card() {
         chip.contains("failed") && !chip.contains("unknown"),
         "{chip}"
     );
-    let section = shown(&rt, "cloud_auth/section");
-    assert!(section.contains(super::state::COULDNT_CHECK), "{section}");
-    let details = shown(&rt, "cloud_auth/section/details");
+    assert!(rt.find("cloud_auth/section").is_none());
+    click(&mut rt, "cloud_auth/chip");
+    let pop = shown(&rt, "cloud_auth/popover");
+    assert!(pop.contains(super::state::COULDNT_CHECK), "{pop}");
+    let details = shown(&rt, "cloud_auth/popover/details");
     assert!(details.contains("unexpected argument"), "{details}");
     assert!(!screen(&rt).contains("fake-chctl:"), "no fixture text");
-    assert!(rt.find("cloud_auth/section/retry").is_some());
+    assert!(rt.find("cloud_auth/popover/refresh").is_some());
 }
 
 #[test]
@@ -512,8 +514,9 @@ stdout_inline = '{"url":"https://console.clickhouse.cloud/signUp?utm_source=clic
     crate::features::projects::fixture(&mut s, PROJECT);
     let mut rt = runtime(s);
 
-    assert!(rt.find("cloud_auth/signup").is_some());
-    click(&mut rt, "cloud_auth/signup");
+    click(&mut rt, "cloud_auth/chip");
+    assert!(rt.find("cloud_auth/popover/signup").is_some());
+    click(&mut rt, "cloud_auth/popover/signup");
     assert_eq!(calls(&fake, &["cloud", "auth", "signup"]).len(), 1);
     assert!(rt.find("toast/cloud_auth-signup").is_some());
     let toast = shown(&rt, "toast/cloud_auth-signup");

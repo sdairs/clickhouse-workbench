@@ -589,18 +589,23 @@ fn headless_runtime_renders_overview_saved_queries_and_cloud_access_sections() {
     assert!(rt.find("project-home/cloud-access/paste-save").is_some());
     assert!(rt.find("project-home/cloud-access/paste-clear").is_some());
 
-    // Signed-out state renders OAuth sign-in and Create Cloud account buttons.
+    // Signed-out state redirects to the single top-right Cloud menu rather than duplicating auth buttons.
     rt.update(|s, _| {
         s.cloud_auth.check = Check::Known(AuthState::SignedOut);
     });
     for _ in 0..6 {
         rt.frame(DT);
     }
-    assert!(rt.find("project-home/cloud-access/sign-in").is_some());
-    assert!(
-        rt.find("project-home/cloud-access/create-account")
-            .is_some()
-    );
+    assert!(rt.find("project-home/cloud-access/open-auth").is_some());
+    assert!(rt.find("project-home/cloud-access/sign-in").is_none());
+    click(&mut rt, "project-home/cloud-access/open-auth");
+    assert!(rt.state.cloud_auth.popover_open);
+    rt.update(|s, _| {
+        s.cloud_auth.popover_open = false;
+    });
+    for _ in 0..6 {
+        rt.frame(DT);
+    }
 
     // Clicking "Open Map" opens the infrastructure map tab.
     click(&mut rt, "project-home/action/open-map");

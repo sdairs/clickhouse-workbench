@@ -35,6 +35,10 @@ pub mod overview;
 pub mod page;
 pub mod rows;
 pub mod scenes;
+#[allow(
+    dead_code,
+    reason = "v1 Cloud drawer removed in UX v2; shared constants remain for Fleet/lifecycle"
+)]
 pub mod sidebar;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -46,7 +50,7 @@ use wb_core::TargetId;
 use wb_core::persist::WorkspaceFile;
 
 use crate::action::Action;
-use crate::feature::{Feature, Selection, SidebarSpec, TabSpec};
+use crate::feature::{Feature, Selection, TabSpec};
 use crate::shell::TabId;
 use crate::state::AppState;
 
@@ -63,11 +67,6 @@ pub static FEATURE: Feature = Feature {
         restore: page::restore,
         close: page::close,
     }],
-    // Cloud (200), after WB-016's signed-out section.
-    sidebar: Some(SidebarSpec {
-        order: 200,
-        sections: sidebar::sections,
-    }),
     inspector: Some(inspector::inspect),
     poll: Some(poll),
     ..Feature::NONE

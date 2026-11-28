@@ -370,10 +370,9 @@ fn the_local_postgres_row_has_one_postgres_marker() {
 fn loading_keeps_the_sidebars_cloud_section() {
     let rt = runtime(scenes::loading);
     assert!(rt.find("fleet/card/cloud/loading").is_some());
-    assert!(
-        rt.find("cloud_services/checking").is_some(),
-        "the sidebar dropped its Cloud section"
-    );
+    // In UX v2, Cloud checking status lives in the top-right Cloud chip, not a v1 sidebar box.
+    assert!(rt.find("cloud_auth/chip").is_some());
+    assert!(rt.find("cloud_services/checking").is_none());
 }
 
 /// FU-11 item 4: Docker down makes the Fleet's local Postgres rows unknown with the sidebar's

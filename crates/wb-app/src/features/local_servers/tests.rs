@@ -76,7 +76,7 @@ fn count(f: &FakeChctl, argv: &[&str]) -> usize {
 }
 
 fn row(name: &str) -> String {
-    rows::row_key(&server(name))
+    crate::features::sidebar_v2::projects_section::local_row_key(&server(name))
 }
 
 fn dot(rt: &Runtime<AppState>, name: &str) -> Option<String> {
@@ -105,47 +105,21 @@ fn the_project_lane_runs_clickhouse_list_in_the_project_never_status() {
 }
 
 #[test]
-fn mixed_rows_put_default_first_with_short_versions() {
+fn mixed_rows_put_default_first_with_clean_v2_rows() {
     let (s, _) = state("local-servers-mixed.toml");
     let mut rt = runtime(s);
     frames(&mut rt, 0.1);
-    let section = format!("projects/section/{}", project_id(Path::new(PROJECT)));
-    assert_eq!(
-        label(&rt, &section).as_deref(),
-        Some("Local · /fixture/acme")
-    );
+    let proj_row = crate::features::sidebar_v2::projects_section::project_row_key(&project_id(
+        Path::new(PROJECT),
+    ));
+    assert!(rt.find(&proj_row).is_some());
     let y = |rt: &Runtime<AppState>, k: &str| rt.find(k).unwrap_or_else(|| panic!("no {k}")).1;
     assert!(y(&rt, &row("default")) < y(&rt, &row("test")));
     assert_eq!(dot(&rt, "default").as_deref(), Some("running"));
     assert_eq!(dot(&rt, "test").as_deref(), Some("stopped"));
-    let els = rt.elements();
-    let texts_under = |key: &str| -> Vec<String> {
-        let i = els
-            .iter()
-            .position(|e| e.key.as_deref() == Some(key))
-            .unwrap();
-        els.iter()
-            .enumerate()
-            .filter(|(j, e)| {
-                let mut p = e.parent;
-                while let Some(k) = p {
-                    if k == i {
-                        return true;
-                    }
-                    p = els[k].parent;
-                }
-                *j == i
-            })
-            .filter_map(|(_, e)| e.text.clone())
-            .collect()
-    };
-    let d = texts_under(&row("default"));
-    assert!(d.iter().any(|t| t == "26.9"), "{d:?}");
-    let t = texts_under(&row("test"));
-    assert!(
-        !t.iter().any(|t| t.contains('.')),
-        "a stopped server shows no version: {t:?}"
-    );
+    // Version is formatted short for tooltips/inspector, and omitted from the compact sidebar row.
+    let def_target = rt.state.inventory.store.get(&server("default")).unwrap();
+    assert_eq!(rows::row_detail(def_target), "26.9");
 }
 
 #[test]
@@ -166,31 +140,26 @@ fn a_server_started_elsewhere_keeps_its_key_and_turns_green() {
 }
 
 #[test]
-fn no_global_list_while_all_projects_is_collapsed() {
+fn no_global_list_while_all_projects_is_closed() {
     let (s, fake) = state("local-servers-mixed.toml");
     let mut rt = runtime(s);
     frames(&mut rt, 20.0);
-    assert_eq!(count(&fake, &GLOBAL_ARGS), 0, "collapsed: no --global");
+    assert_eq!(count(&fake, &GLOBAL_ARGS), 0, "closed: no --global");
     assert!(!rt.state.inventory.scheduler.is_watched(&GLOBAL));
 
-    click(&mut rt, "local_servers/section/global/section-header");
+    rt.update(|s, _| set_global_open(s, true));
     frames(&mut rt, 0.1);
     assert!(rt.state.local_servers.global_open);
     assert_eq!(count(&fake, &GLOBAL_ARGS), 1, "opening runs it at once");
-    let billing = wb_core::TargetId::LocalClickHouse {
-        project: BILLING.into(),
-        name: "billing".into(),
-    };
-    assert!(rt.find(&rows::global_key(&billing)).is_some());
     frames(&mut rt, 15.5);
     assert_eq!(count(&fake, &GLOBAL_ARGS), 2, "every 15 s while open");
 
-    click(&mut rt, "local_servers/section/global/section-header");
+    rt.update(|s, _| set_global_open(s, false));
     frames(&mut rt, 60.0);
     assert_eq!(
         count(&fake, &GLOBAL_ARGS),
         2,
-        "collapsed again: no more --global"
+        "closed again: no more --global"
     );
     assert!(
         !rt.state
@@ -203,27 +172,15 @@ fn no_global_list_while_all_projects_is_collapsed() {
 }
 
 #[test]
-fn a_global_server_of_the_open_project_shows_only_in_its_section() {
+fn a_global_server_of_the_open_project_is_excluded_from_elsewhere() {
     let (mut s, _) = state("local-servers-global.toml");
     set_global_open(&mut s, true);
     let mut rt = runtime(s);
     frames(&mut rt, 0.1);
     assert!(rt.find(&row("default")).is_some());
-    assert!(rt.find(&rows::global_key(&server("default"))).is_none());
-    let header = format!(
-        "local_servers/global/project/{}",
-        project_id(Path::new(BILLING))
-    );
-    assert_eq!(label(&rt, &header).as_deref(), Some(BILLING));
-    let billing = wb_core::TargetId::LocalClickHouse {
-        project: BILLING.into(),
-        name: "billing".into(),
-    };
-    assert!(rt.find(&rows::global_key(&billing)).is_some());
-    assert_eq!(
-        label(&rt, "local_servers/section/global").as_deref(),
-        Some("Local · all projects")
-    );
+    let elsewhere = sections::elsewhere(&rt.state);
+    assert!(!elsewhere.contains_key(Path::new(PROJECT)));
+    assert!(elsewhere.contains_key(Path::new(BILLING)));
 }
 
 #[test]
@@ -232,7 +189,7 @@ fn a_failed_refresh_keeps_the_rows_dimmed_under_a_footer() {
     let mut rt = runtime(s);
     frames(&mut rt, 0.1);
     let id = project_id(Path::new(PROJECT));
-    let stale = format!("local_servers/stale/{id}");
+    let stale = format!("sidebar-v2/project/{id}/local/stale");
     assert!(rt.find(&stale).is_none());
     frames(&mut rt, 5.5);
     assert!(rt.find(&stale).is_some(), "the footer after the failure");
@@ -276,32 +233,22 @@ fn a_failed_refresh_keeps_the_rows_dimmed_under_a_footer() {
 }
 
 #[test]
-fn an_empty_project_offers_start_which_opens_wb013s_dialog() {
+fn an_empty_project_shows_a_quiet_empty_row_that_opens_project_home() {
     let (s, _) = state("local-servers-empty.toml");
     let mut rt = runtime(s);
     frames(&mut rt, 0.1);
-    let key = format!("local_servers/empty/{}", project_id(Path::new(PROJECT)));
+    let key = format!(
+        "sidebar-v2/project/{}/empty",
+        project_id(Path::new(PROJECT))
+    );
     assert!(rt.find(&key).is_some());
     assert!(crate::action::find(sections::START_ACTION).is_some());
     click(&mut rt, &key);
     frames(&mut rt, 0.1);
-    assert!(rt.state.local_lifecycle.start.is_some());
-}
-
-#[test]
-fn before_the_first_answer_the_section_shows_a_question_dot() {
-    let mut s = AppState::default();
-    super::scenes::loading(&mut s);
-    let mut rt = runtime(s);
-    frames(&mut rt, 0.5);
-    let key = format!("local_servers/loading/{}", project_id(Path::new(PROJECT)));
+    let tab = rt.state.shell.tabs.active().expect("project home tab");
     assert_eq!(
-        label(&rt, &format!("{key}/dot")).as_deref(),
-        Some("unknown")
-    );
-    assert_eq!(
-        label(&rt, "local_servers/global/loading/dot").as_deref(),
-        Some("unknown")
+        rt.state.shell.tabs.get(tab).map(|t| t.kind),
+        Some(crate::features::project_home::KIND)
     );
 }
 
@@ -311,6 +258,7 @@ fn selecting_a_running_row_fills_the_inspector() {
     let mut rt = runtime(s);
     frames(&mut rt, 0.1);
     click(&mut rt, &row("default"));
+    rt.update(|s, _| s.shell.inspector.set_open(true));
     frames(&mut rt, 0.1);
     assert_eq!(
         label(&rt, "shell/inspector/title").as_deref(),

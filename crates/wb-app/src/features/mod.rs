@@ -92,7 +92,6 @@ pub static FEATURES: &[&Feature] = &[
     &results::FEATURE,
     &schema::FEATURE,
     &sidebar_v2::FEATURE,
-    &sidebar_v2::account::FEATURE,
     &table::FEATURE,
     &terminal::FEATURE,
     &versions::FEATURE,

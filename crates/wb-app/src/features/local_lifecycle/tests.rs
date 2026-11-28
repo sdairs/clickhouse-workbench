@@ -132,7 +132,7 @@ fn starting_dev_on_latest_runs_the_exact_argv_in_the_project_and_the_row_turns_g
         rt.state.local_lifecycle.start.is_none(),
         "success closes it"
     );
-    let row = crate::features::local_servers::rows::row_key(&server("dev"));
+    let row = crate::features::sidebar_v2::projects_section::local_row_key(&server("dev"));
     assert_eq!(
         shown(&rt, &format!("{row}/dot")).as_deref(),
         Some("running")
@@ -538,7 +538,7 @@ fn a_start_in_flight_shows_a_starting_row() {
     click(&mut rt, "local_lifecycle/start/submit");
     frames(&mut rt, 0.5);
     assert!(rt.state.inventory.store.get(&server("dev")).is_none());
-    let row = crate::features::local_servers::rows::row_key(&server("dev"));
+    let row = crate::features::sidebar_v2::projects_section::local_row_key(&server("dev"));
     assert!(rt.find(&row).is_some(), "a pending row for dev");
     let dot = shown(&rt, &format!("{row}/dot")).expect("its dot");
     assert_eq!(

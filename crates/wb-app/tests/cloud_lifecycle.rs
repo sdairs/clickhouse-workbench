@@ -75,7 +75,7 @@ fn waking_walkthrough_goes_amber_then_green() {
     let dir = out_dir("wake");
     let script = Some("cloud-wake-ok.json");
     let scene = "cloud-lifecycle-actions-idle";
-    let row = format!("cloud_services/row/cloud-service:{ORG}:{STAGING}");
+    let row = format!("sidebar-v2/cloud/cloud-service:{ORG}:{STAGING}");
     let job = format!("cloud_lifecycle/job/cloud-service:{ORG}:{STAGING}");
 
     let els = tree(scene, script, "mark:idle", &dir);

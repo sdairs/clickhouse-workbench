@@ -58,16 +58,26 @@ use state::{Check, Logout, Reason};
 pub use state::{CloudAuthState, WriteAbility};
 
 use crate::action::Action;
-use crate::feature::{Feature, SidebarSpec, ToolbarSlot, ToolbarSpec, ViewCtx};
+use crate::feature::{Feature, ToolbarSlot, ToolbarSpec, ViewCtx};
 use crate::features::jobs::{ToastKind, ToastSpec};
 use crate::state::AppState;
 
+/// ClickHouse Cloud Console URL opened from the top-right Cloud popover.
+pub const CLOUD_CONSOLE_URL: &str = "https://clickhouse.cloud";
+
+/// Opens the top-right ClickHouse Cloud account popover.
+///
+/// All sign-in, account creation, credential diagnostics, and sign-out live in the top-right
+/// toolbar chip (`cloud_auth/chip`); other views call this to guide the user there rather than
+/// duplicating auth controls.
+pub fn open_popover(s: &mut AppState) {
+    s.cloud_auth.popover_open = true;
+    s.cloud_auth.logout_open = false;
+    s.cloud_auth.changed();
+}
+
 pub static FEATURE: Feature = Feature {
     id: "cloud_auth",
-    sidebar: Some(SidebarSpec {
-        order: 200,
-        sections: section::sections,
-    }),
     toolbar: &[ToolbarSpec {
         slot: ToolbarSlot::Trailing,
         // Before the jobs indicator (100): the chip's width changes as checks land, and items

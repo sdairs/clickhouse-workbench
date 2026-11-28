@@ -84,6 +84,8 @@ fn app_with(scenario: &str, password: &str) -> (AppState, Arc<FakeChctl>, Arc<Me
     ));
     crate::services::start_inline(&mut s, fake.clone());
     crate::features::projects::fixture(&mut s, PROJECT);
+    let pid = s.projects.active().unwrap().id.clone();
+    let _ = s.projects.projects.attach_cloud_org(&pid, ORG);
     let keychain = Arc::new(MemoryStore::new());
     s.cloud_create.secrets = Some(keychain.clone());
     (s, fake, keychain)
@@ -232,7 +234,7 @@ fn create_shows_the_row_at_once_reveals_the_password_and_follows_to_running() {
     let t = rt.state.inventory.store.get(&id).expect("the new row");
     assert_eq!(t.status, Status::Provisioning);
     assert!(
-        rt.find(&crate::features::cloud_services::rows::row_key(&id))
+        rt.find(&crate::features::sidebar_v2::projects_section::cloud_row_key(&id))
             .is_some()
     );
     assert!(rt.find("secret_reveal").is_some());

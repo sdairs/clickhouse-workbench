@@ -89,8 +89,8 @@ fn shell_empty_shows_every_empty_state() {
     let mut all = Vec::new();
     rows(&tree("shell-empty"), &mut all);
     for k in [
-        // With no project open, WB-011's "Open a project folder…" row is the sidebar's empty state.
-        "projects/empty/open",
+        // With no project open, UX v2's "New or open a project…" row is the sidebar's empty state.
+        "sidebar-v2/projects/empty",
         "shell/main/empty",
         // UX v2: slim bottom status bar with live indicator, commands, jobs, and terminal toggle.
         "shell/status-bar",

@@ -356,6 +356,14 @@ fn right_click_on_a_row_opens_its_menu_and_edit_opens_the_dialog() {
 #[test]
 fn the_empty_scene_has_one_register_row() {
     let mut rt = scene(scenes::empty);
+    // Remote starts collapsed by default when empty; expanding it reveals the register row.
+    assert!(rt.find("remotes/section").is_some());
+    assert!(rt.find("remotes/empty").is_none());
+    rt.update(|s, _| {
+        s.remotes.empty_expanded = true;
+        s.remotes.changed();
+    });
+    rt.frame(1.0);
     assert!(texts_under(&rt, "remotes/empty").contains("Register a self-hosted server"));
     let (x, y) = rt.find("remotes/empty").unwrap();
     rt.pointer_down(x, y);

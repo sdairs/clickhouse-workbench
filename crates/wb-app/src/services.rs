@@ -228,6 +228,17 @@ pub fn prime(s: &mut AppState, scenario: &str, project: &str) -> Result<(), Scen
     crate::features::projects::fixture(s, project);
     s.inventory.cloud_cwd = crate::features::cloud_auth::cloud_cwd(s);
     tick_now(s, 0.0);
+    if let (Some(pid), Some(org)) = (
+        s.projects.active().map(|p| p.id.clone()),
+        s.inventory.active_org().map(str::to_owned),
+    ) && s
+        .projects
+        .projects
+        .get(&pid)
+        .is_some_and(|p| p.cloud_org_id.is_none())
+    {
+        let _ = s.projects.projects.attach_cloud_org(&pid, &org);
+    }
     Ok(())
 }
 

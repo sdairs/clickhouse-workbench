@@ -85,7 +85,8 @@ fn terminal_or_modal_open(s: &AppState) -> bool {
             .tabs
             .active()
             .is_some_and(|id| s.prodsafety.warning(id).is_some())
-        || s.projects.picker_open
+        || s.sidebar_v2.new_project.open
+        || s.sidebar_v2.project_menu.is_some()
         || s.remotes.dialog.is_some()
         || s.remotes.menu.is_some()
         || s.versions.remove.is_some()

@@ -14,7 +14,7 @@ fn workbench() -> PathBuf {
 }
 
 fn row(id: &str) -> String {
-    format!("cloud_services/row/cloud-service:{ORG}:00000000-0000-4000-8000-00000000000{id}")
+    format!("sidebar-v2/cloud/cloud-service:{ORG}:00000000-0000-4000-8000-00000000000{id}")
 }
 
 fn out_dir(tag: &str) -> PathBuf {
@@ -86,35 +86,27 @@ fn left_of_label(els: &[serde_json::Value], row_key: &str) -> f64 {
 fn mixed_rows_details_and_warehouse_indentation() {
     let dir = out_dir("mixed");
     let els = tree("cloud-services-mixed", None, "0.2", &dir);
-    // FU-21: one ClickHouse Cloud section, the organization a row in it, active.
-    let section = shown(&els, "cloud_services/section").unwrap_or_default();
-    assert!(section.contains("ClickHouse Cloud"), "{section}");
-    let org = shown(&els, &format!("cloud_services/org/{ORG}")).unwrap_or_default();
-    assert!(org.contains("Acme Example"), "{org}");
-    assert!(find(&els, &format!("cloud_services/org/{ORG}/active")).is_some());
-    for (id, name, detail) in [
-        ("5", "prod-eu", "25.8"),
-        // FU-12 1: no room for the whole detail beside the name, so its first part, whole.
-        ("6", "prod-eu-reader", "25.8"),
-        ("7", "staging", "idle"),
-        ("8", "archive", "stopped"),
-        ("9", "new-ingest", "provisioning"),
-        ("a", "legacy", "hibernating"),
+    // UX v2: Cloud services appear inside their project under Projects, with no duplicate v1 Cloud drawer.
+    assert!(find(&els, "cloud_services/section").is_none());
+    let pid = wb_core::projects::project_id(Path::new("/fixture/acme"));
+    let cloud_hdr = shown(&els, &format!("sidebar-v2/project/{pid}/cloud")).unwrap_or_default();
+    assert!(cloud_hdr.contains("Acme Example"), "{cloud_hdr}");
+    for (id, name) in [
+        ("5", "prod-eu"),
+        ("6", "prod-eu-reader"),
+        ("7", "staging"),
+        ("8", "archive"),
+        ("9", "new-ingest"),
+        ("a", "legacy"),
     ] {
         let r = shown(&els, &row(id)).unwrap_or_else(|| panic!("no row {name}"));
-        assert!(r.contains(name) && r.contains(detail), "{name}: {r}");
-        assert!(
-            !r.contains("·…"),
-            "{name}: a detail is never cut mid-part: {r}"
-        );
+        assert!(r.contains(name), "{name}: {r}");
     }
     assert!(left_of_label(&els, &row("6")) > left_of_label(&els, &row("5")));
     assert_eq!(
         left_of_label(&els, &row("7")),
         left_of_label(&els, &row("5"))
     );
-    // The provisioning row is busy: its dot is the shared transition glyph, with no trailing
-    // spinner (FU-11 item 15); prod-eu's Cloud tag `env=prod` is its badge, solid (FU-18 2).
     let busy = shown(&els, &row("9")).unwrap_or_default();
     assert!(
         busy.contains("transition") && !busy.contains("Loading"),
@@ -129,11 +121,11 @@ fn mixed_rows_details_and_warehouse_indentation() {
 fn stale_org_keeps_dimmed_rows_and_a_footer() {
     let dir = out_dir("stale");
     let els = tree("cloud-services-stale", None, "0.2", &dir);
-    let footer = shown(&els, &format!("cloud_services/stale/{ORG}")).unwrap_or_default();
+    let pid = wb_core::projects::project_id(Path::new("/fixture/acme"));
+    let footer = shown(&els, &format!("sidebar-v2/project/{pid}/cloud/stale")).unwrap_or_default();
     assert!(footer.contains("Couldn't refresh"), "{footer}");
-    assert!(find(&els, &format!("cloud_services/stale/{ORG}/retry")).is_some());
-    // The local servers' refresh-failure row (FU-05): Retry and Copy command.
-    assert!(find(&els, &format!("cloud_services/stale/{ORG}/copy")).is_some());
+    assert!(find(&els, &format!("sidebar-v2/project/{pid}/cloud/stale/retry")).is_some());
+    assert!(find(&els, &format!("sidebar-v2/project/{pid}/cloud/stale/copy")).is_some());
     let r = find(&els, &row("5")).expect("rows stay");
     let o = r["opacity"].as_f64().unwrap_or(1.0);
     assert!(o < 1.0, "dimmed: {o}");

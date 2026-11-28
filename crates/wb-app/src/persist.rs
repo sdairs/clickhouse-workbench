@@ -228,6 +228,7 @@ pub fn start(s: &mut AppState, store: Arc<dyn RawStore>) {
     crate::features::local_lifecycle::restore(s, &workspace.value);
     crate::features::local_servers::restore(s, &workspace.value);
     crate::features::cloud_services::restore(s, &workspace.value);
+    crate::features::sidebar_v2::restore(s, &workspace.value);
     crate::features::fleet::filters::restore(s, &workspace.value);
     crate::features::terminal::persist::restore(s, &workspace.value, &p.settings);
     p.workspace = workspace.value;
@@ -259,6 +260,7 @@ pub fn save_workspace(s: &mut AppState) {
     crate::features::local_lifecycle::save_to(&s.local_lifecycle, &mut s.store.workspace);
     crate::features::local_servers::save_to(&s.local_servers, &mut s.store.workspace);
     crate::features::cloud_services::save_to(&s.cloud_services, &mut s.store.workspace);
+    crate::features::sidebar_v2::save_to(&s.sidebar_v2, &mut s.store.workspace);
     crate::features::fleet::filters::save_to(&s.fleet, &mut s.store.workspace);
     crate::features::terminal::persist::save_to(&s.terminal, &mut s.store.workspace);
     let p = &mut s.store;

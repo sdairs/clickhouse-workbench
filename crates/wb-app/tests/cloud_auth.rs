@@ -71,7 +71,7 @@ fn oauth_sign_in_shows_the_code_then_the_chip_reads_read_only() {
     let before = elements(&tree("cloud-auth-oauth-login", &s, "0.2", &home));
     let chip = shown(&before, "cloud_auth/chip").unwrap_or_default();
     assert!(chip.contains("Cloud · signed out"), "{chip}");
-    assert!(shown(&before, "cloud_auth/signin").is_some());
+    assert!(shown(&before, "cloud_auth/section").is_none());
 
     let code = elements(&tree("cloud-auth-oauth-login", &s, "mark:code", &home));
     let shown_code = shown(&code, "cloud_auth/oauth/code").unwrap_or_default();
@@ -85,7 +85,7 @@ fn oauth_sign_in_shows_the_code_then_the_chip_reads_read_only() {
     );
     let chip = shown(&end, "cloud_auth/chip").unwrap_or_default();
     assert!(chip.contains("Cloud · read-only"), "{chip}");
-    assert!(shown(&end, "cloud_auth/signin").is_none());
+    assert!(shown(&end, "cloud_auth/section").is_none());
     let _ = std::fs::remove_dir_all(&home);
 }
 

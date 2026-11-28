@@ -56,7 +56,7 @@ fn has_text(els: &[serde_json::Value], f: impl Fn(&str) -> bool) -> bool {
     els.iter().any(|e| e["text"].as_str().is_some_and(&f))
 }
 
-const DEV_ROW: &str = "local_servers/row/local-clickhouse:%2Ffixture%2Facme:dev";
+const DEV_ROW: &str = "sidebar-v2/local/local-clickhouse:%2Ffixture%2Facme:dev";
 
 #[test]
 fn starting_dev_on_latest_walks_from_the_dialog_to_a_green_row() {

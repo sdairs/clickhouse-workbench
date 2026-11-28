@@ -41,17 +41,6 @@ fn frames(rt: &mut Runtime<AppState>, secs: f64) {
     }
 }
 
-fn label(rt: &Runtime<AppState>, key: &str) -> Option<String> {
-    let els = rt.elements();
-    let e = els.iter().find(|e| e.key.as_deref() == Some(key))?;
-    Some(
-        e.label
-            .clone()
-            .or_else(|| e.text.clone())
-            .unwrap_or_default(),
-    )
-}
-
 fn click(rt: &mut Runtime<AppState>, key: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
     rt.pointer_down(x, y);
@@ -60,15 +49,17 @@ fn click(rt: &mut Runtime<AppState>, key: &str) {
 }
 
 fn section(path: &str) -> String {
-    format!("projects/section/{}", project_id(Path::new(path)))
+    crate::features::sidebar_v2::projects_section::project_row_key(&project_id(Path::new(path)))
 }
 
-/// WB-012's row of server `name` in project `path`.
+/// UX v2 sidebar row of server `name` in project `path`.
 fn server_row(path: &str, name: &str) -> String {
-    crate::features::local_servers::rows::row_key(&wb_core::TargetId::LocalClickHouse {
-        project: path.into(),
-        name: name.into(),
-    })
+    crate::features::sidebar_v2::projects_section::local_row_key(
+        &wb_core::TargetId::LocalClickHouse {
+            project: path.into(),
+            name: name.into(),
+        },
+    )
 }
 
 /// ⇧⌘O through the action registry, as the shortcut dispatches it.
@@ -81,8 +72,8 @@ fn open_shortcut(rt: &mut Runtime<AppState>) {
 fn the_folder_dialog_opens_a_project_and_cancel_changes_nothing() {
     let (s, _) = state(TWO, FakeFs::new());
     let mut rt = runtime(s);
-    assert!(rt.find("projects/empty/open").is_some());
-    assert_eq!(label(&rt, "projects/picker").as_deref(), Some("Project"));
+    assert!(rt.find("sidebar-v2/projects/empty").is_some());
+    assert!(rt.find("projects/picker").is_none());
 
     open_shortcut(&mut rt);
     let (kind, options) = rt.file_dialog().expect("a folder dialog");
@@ -94,27 +85,23 @@ fn the_folder_dialog_opens_a_project_and_cancel_changes_nothing() {
         rt.state.projects.projects.is_empty(),
         "cancel opened something"
     );
-    assert!(rt.find("projects/empty/open").is_some());
+    assert!(rt.find("sidebar-v2/projects/empty").is_some());
 
-    // The sidebar's empty row asks too.
-    click(&mut rt, "projects/empty/open");
+    // The sidebar's empty row opens the New/Open project dialog, which links an existing folder.
+    click(&mut rt, "sidebar-v2/projects/empty");
+    click(&mut rt, "sidebar-v2/new-project/link-folder");
     assert!(rt.file_dialog().is_some());
     rt.resolve_file_dialog(Some(PathBuf::from(ACME))).unwrap();
     frames(&mut rt, 0.1);
     assert_eq!(rt.state.projects.active_path(), Some(Path::new(ACME)));
-    assert_eq!(
-        label(&rt, &section(ACME)).as_deref(),
-        Some("Local · /fixture/acme")
-    );
-    assert!(rt.find(&format!("{}/active", section(ACME))).is_some());
-    // WB-012's rows replace the summary line.
+    assert!(rt.find(&section(ACME)).is_some());
     assert!(rt.find(&server_row(ACME, "default")).is_some());
     assert!(rt.find(&server_row(ACME, "dev")).is_some());
-    assert!(rt.find("projects/empty/open").is_none());
+    assert!(rt.find("sidebar-v2/projects/empty").is_none());
 }
 
 #[test]
-fn a_file_shows_an_inline_error_in_the_picker() {
+fn a_file_shows_an_error_toast_and_leaves_projects_empty() {
     let fs = FakeFs::new();
     fs.mark_file("/fixture/notes.txt");
     let (s, _) = state(TWO, fs);
@@ -123,8 +110,9 @@ fn a_file_shows_an_inline_error_in_the_picker() {
     rt.resolve_file_dialog(Some(PathBuf::from("/fixture/notes.txt")))
         .unwrap();
     frames(&mut rt, 0.1);
-    let err = label(&rt, "projects/picker/error").expect("an inline error");
+    let err = rt.state.projects.error.as_deref().expect("error recorded");
     assert!(err.contains("not a folder"), "{err}");
+    assert!(rt.find("toast/projects-open-error").is_some());
     assert!(rt.state.projects.projects.is_empty());
 }
 
@@ -152,13 +140,12 @@ fn every_local_invocation_runs_in_the_active_project() {
 }
 
 #[test]
-fn init_lists_the_created_paths_and_hides_the_item() {
+fn init_lists_the_created_paths_and_marks_project_initialized() {
     let (mut s, fake) = state(INIT, FakeFs::new());
     fixture(&mut s, ACME);
     let mut rt = runtime(s);
-    click(&mut rt, "projects/picker");
-    assert!(rt.find("projects/picker/init").is_some());
-    click(&mut rt, "projects/picker/init");
+    assert!(!rt.state.projects.active().unwrap().initialized);
+    rt.update(|s, _| init(s));
     frames(&mut rt, 0.2);
     let n = fake
         .calls()
@@ -180,9 +167,6 @@ fn init_lists_the_created_paths_and_hides_the_item() {
         "{all}"
     );
     assert!(rt.state.projects.active().unwrap().initialized);
-    click(&mut rt, "projects/picker");
-    assert!(rt.find("projects/picker/list").is_some());
-    assert!(rt.find("projects/picker/init").is_none(), "still offered");
 
     // Again (the action stays available): nothing new, "Already initialized".
     rt.update(|s, _| init(s));
@@ -238,18 +222,11 @@ fn switching_refreshes_the_new_project_at_once_and_close_drops_its_rows() {
             .count()
     };
     assert_eq!(billing_calls(&fake), 1);
-    click(&mut rt, "projects/picker");
-    click(
-        &mut rt,
-        &format!("projects/picker/item/{}", project_id(Path::new(BILLING))),
-    );
+    click(&mut rt, &section(BILLING));
     frames(&mut rt, 0.1);
     assert_eq!(billing_calls(&fake), 2, "no refresh on switch");
     assert_eq!(rt.state.projects.active_path(), Some(Path::new(BILLING)));
     assert!(rt.find(&server_row(BILLING, "reports")).is_some());
-    // The active section is first: billing's header sits above acme's.
-    let y = |rt: &Runtime<AppState>, k: &str| rt.find(k).unwrap().1;
-    assert!(y(&rt, &section(BILLING)) < y(&rt, &section(ACME)));
 
     // Closing billing: its section and rows go, acme becomes active and refreshes.
     rt.update(|s, tx| (CLOSE.run)(s, tx));
@@ -274,7 +251,7 @@ fn switching_refreshes_the_new_project_at_once_and_close_drops_its_rows() {
     rt.update(|s, tx| (CLOSE.run)(s, tx));
     frames(&mut rt, 0.1);
     assert_eq!(require_project(&rt.state), Err(NO_PROJECT));
-    assert!(rt.find("projects/empty/open").is_some());
+    assert!(rt.find("sidebar-v2/projects/empty").is_some());
 }
 
 #[test]

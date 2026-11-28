@@ -25,9 +25,7 @@ use super::{Feedback, ProjectPage, effective_org_id, org_display_name, pinned_or
 use crate::feature::ViewCtx;
 use crate::features::cloud_auth::api_key::direct_api_key_login_invocation;
 use crate::features::cloud_auth::state::Reason;
-use crate::features::cloud_auth::{
-    self, chip, key_dialog, org_pin, parse_key_paste, start_signup, status,
-};
+use crate::features::cloud_auth::{self, chip, key_dialog, org_pin, parse_key_paste, status};
 use crate::features::cloud_services::orgs;
 use crate::features::fleet::cards::part;
 use crate::features::jobs::{ToastKind, ToastSpec};
@@ -120,6 +118,23 @@ pub fn pin_org(s: &mut AppState, pid: &ProjectId, project_path: &Path, org_id: &
     if s.project_home.org_pin_call.is_some() {
         return;
     }
+    if let Some(other) = s
+        .projects
+        .projects
+        .project_for_org(org_id)
+        .filter(|p| &p.id != pid)
+    {
+        let msg = format!(
+            "Organization {} is already attached to project {}.",
+            org_display_name(s, org_id),
+            other.name
+        );
+        if let Some(page) = s.project_home.page_mut(pid) {
+            page.feedback = Some(Feedback::Error(msg));
+        }
+        s.project_home.changed();
+        return;
+    }
     let Some(b) = status::backend(s) else {
         if let Some(page) = s.project_home.page_mut(pid) {
             page.feedback = Some(Feedback::Error("clickhousectl isn't available yet.".into()));
@@ -174,6 +189,14 @@ pub fn land_org_pin(s: &mut AppState) -> bool {
             let msg = match &resolved_org {
                 Some(org_id) => {
                     let name = org_display_name(s, org_id);
+                    if s.projects.projects.get(&pid).is_some() {
+                        let _ = s.projects.projects.detach_cloud_org(&pid);
+                        let _ = s.projects.projects.attach_cloud_org(&pid, org_id);
+                        s.sidebar_v2.collapsed.remove(&pid);
+                        s.sidebar_v2.changed();
+                        crate::persist::save_workspace(s);
+                    }
+                    s.inventory.set_expanded(org_id, true);
                     s.inventory.set_active_org(org_id);
                     s.inventory
                         .scheduler
@@ -187,7 +210,14 @@ pub fn land_org_pin(s: &mut AppState) -> bool {
                         });
                     format!("Pinned Cloud organization {name}")
                 }
-                None => "Cleared pinned Cloud organization".to_owned(),
+                None => {
+                    if s.projects.projects.get(&pid).is_some() {
+                        let _ = s.projects.projects.detach_cloud_org(&pid);
+                        s.sidebar_v2.changed();
+                        crate::persist::save_workspace(s);
+                    }
+                    "Cleared pinned Cloud organization".to_owned()
+                }
             };
             if let Some(page) = s.project_home.page_mut(&pid) {
                 page.pinned_org_cache = Some(resolved_org);
@@ -417,29 +447,35 @@ fn credentials_card(s: &AppState, page: &ProjectPage, vcx: &ViewCtx<'_>) -> El {
     }
 
     if signed_out {
-        let actions = row()
+        let prompt = row()
+            .w_full()
             .gap(8.0)
+            .center_y()
             .flex_wrap()
             .child(
-                Button::new("Sign in with OAuth")
-                    .variant(ButtonVariant::Submit)
-                    .control_size(ControlSize::Small)
-                    .on_press_tx(|s: &mut AppState, tx: &mut Tx| chip::sign_in(s, tx))
-                    .build(k)
-                    .key("project-home/cloud-access/sign-in"),
+                text(
+                    "Sign in or create a ClickHouse Cloud account from the Cloud menu in the top \
+                     right.",
+                )
+                .font(k.ty.small)
+                .color(k.c.text_muted)
+                .wrap()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0),
             )
             .child(
-                Button::new("Create Cloud account")
+                Button::new("Open Cloud menu")
                     .variant(ButtonVariant::Outline)
                     .control_size(ControlSize::Small)
                     .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
-                        start_signup(s);
+                        cloud_auth::open_popover(s);
                         tx.wake_after(Duration::ZERO);
                     })
                     .build(k)
-                    .key("project-home/cloud-access/create-account"),
+                    .key("project-home/cloud-access/open-auth"),
             );
-        card = card.child(actions);
+        card = card.child(prompt);
     }
 
     card
@@ -499,15 +535,33 @@ fn org_pin_card(s: &AppState, pid: &ProjectId, page: &ProjectPage, vcx: &ViewCtx
 
     let available = orgs::sorted(&s.inventory);
     if available.is_empty() {
-        card = card.child(
-            text(
-                "Sign in to ClickHouse Cloud to list and pin an organization to this project \
-                 folder.",
-            )
+        let mut empty_row = row().w_full().gap(8.0).center_y().flex_wrap().child(
+            text(if s.cloud_auth.signed_in() {
+                "No ClickHouse Cloud organizations found for this account."
+            } else {
+                "Sign in from the Cloud menu (top right) to attach an organization to this project."
+            })
             .font(k.ty.small)
             .color(k.c.text_muted)
-            .wrap(),
+            .wrap()
+            .grow(1.0)
+            .shrink()
+            .min_w(0.0),
         );
+        if !s.cloud_auth.signed_in() {
+            empty_row = empty_row.child(
+                Button::new("Open Cloud menu")
+                    .variant(ButtonVariant::Outline)
+                    .control_size(ControlSize::Small)
+                    .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                        cloud_auth::open_popover(s);
+                        tx.wake_after(Duration::ZERO);
+                    })
+                    .build(k)
+                    .key("project-home/cloud-access/org-pin/open-auth"),
+            );
+        }
+        card = card.child(empty_row);
     } else {
         let mut list = col()
             .key("project-home/cloud-access/org-list")
@@ -544,6 +598,11 @@ fn org_pin_card(s: &AppState, pid: &ProjectId, page: &ProjectPage, vcx: &ViewCtx
                         .child(text(name).font(k.ty.ui_medium).color(k.c.text_strong))
                         .child(text(o.id.clone()).font(k.ty.mono).color(k.c.text_faint)),
                 );
+            let owned_by_other = s
+                .projects
+                .projects
+                .project_for_org(&o.id)
+                .filter(|other| &other.id != pid);
             if is_pinned {
                 r = r.child(
                     row()
@@ -555,6 +614,13 @@ fn org_pin_card(s: &AppState, pid: &ProjectId, page: &ProjectPage, vcx: &ViewCtx
                         .fill(k.c.success.bg)
                         .border(1.0, k.c.success.border)
                         .child(text("Pinned").font(k.ty.small_medium).color(k.c.success.fg)),
+                );
+            } else if let Some(other) = owned_by_other {
+                r = r.child(
+                    text(format!("In {}", other.name))
+                        .key(format!("project-home/cloud-access/org/{oid_key}/assigned"))
+                        .font(k.ty.small)
+                        .color(k.c.text_faint),
                 );
             } else {
                 let pid_c = pid.clone();

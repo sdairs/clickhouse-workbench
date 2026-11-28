@@ -1,6 +1,8 @@
-//! FU-18 Part B over the `cloud-auth-*` scenes: a spawn failure offers Retry and Locate… only,
-//! one set of labels in the popover and the sidebar, one spinner line while checking, a refused
-//! API key makes "Use API key…" primary, and the credential source reads apart.
+//! FU-18 Part B + UX v2 auth consolidation over the `cloud-auth-*` scenes:
+//! all Cloud auth controls live in the top-right `cloud_auth/chip` popover (no sidebar box),
+//! a spawn failure offers Retry and Locate… only, one spinner line while checking, a refused
+//! API key makes "Use API key…" primary, the credential source reads apart, and an org-list
+//! failure renders the shared error envelope with Retry inside the top-right popover.
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
@@ -55,57 +57,47 @@ fn under(rt: &Runtime<AppState>, key: &str) -> String {
 
 #[test]
 fn a_spawn_failure_offers_retry_and_locate_not_sign_in() {
-    for apply in [scenes::spawn_failed, scenes::spawn_failed_popover] {
-        let rt = scene(apply);
-        let section = under(&rt, "cloud_auth/section");
-        assert!(section.contains("Couldn't run clickhousectl"), "{section}");
-        assert!(el(&rt, "cloud_auth/section/retry").is_some());
-        assert!(el(&rt, "cloud_auth/section/locate").is_some());
-        for gone in [
-            "cloud_auth/signin",
-            "cloud_auth/use-key",
-            "cloud_auth/signup",
-            "cloud_auth/popover/signin",
-            "cloud_auth/popover/use-key",
-            "cloud_auth/popover/signup",
-        ] {
-            assert!(el(&rt, gone).is_none(), "{gone}");
-        }
-    }
     let rt = scene(scenes::spawn_failed_popover);
+    assert!(el(&rt, "cloud_auth/section").is_none());
+    let pop = under(&rt, "cloud_auth/popover");
+    assert!(pop.contains("Couldn't run clickhousectl"), "{pop}");
     assert_eq!(
         label(&rt, "cloud_auth/popover/refresh").as_deref(),
         Some("Retry")
     );
     assert!(el(&rt, "cloud_auth/popover/locate").is_some());
+    for gone in [
+        "cloud_auth/signin",
+        "cloud_auth/use-key",
+        "cloud_auth/signup",
+        "cloud_auth/popover/signin",
+        "cloud_auth/popover/use-key",
+        "cloud_auth/popover/signup",
+    ] {
+        assert!(el(&rt, gone).is_none(), "{gone}");
+    }
 }
 
 #[test]
-fn signed_out_popover_and_sidebar_carry_the_same_labels() {
+fn signed_out_popover_carries_the_auth_actions_without_sidebar_box() {
     let mut rt = scene(scenes::signed_out);
+    assert!(el(&rt, "cloud_auth/section").is_none());
     rt.update(|s, _| s.cloud_auth.popover_open = true);
     for _ in 0..20 {
         rt.frame(DT);
     }
-    assert_eq!(label(&rt, "cloud_auth/signin").as_deref(), Some(SIGN_IN));
     assert_eq!(
         label(&rt, "cloud_auth/popover/signin").as_deref(),
         Some(SIGN_IN)
     );
-    assert_eq!(label(&rt, "cloud_auth/use-key").as_deref(), Some(USE_KEY));
     assert_eq!(
         label(&rt, "cloud_auth/popover/use-key").as_deref(),
         Some(USE_KEY)
     );
     assert_eq!(
-        label(&rt, "cloud_auth/signup").as_deref(),
-        Some(CREATE_ACCOUNT)
-    );
-    assert_eq!(
         label(&rt, "cloud_auth/popover/signup").as_deref(),
         Some(CREATE_ACCOUNT)
     );
-    assert!(under(&rt, "cloud_auth/section").contains(SIGNED_OUT));
     assert!(under(&rt, "cloud_auth/popover").contains(SIGNED_OUT));
 }
 
@@ -119,18 +111,21 @@ fn checking_is_one_spinner_line_without_a_disabled_button() {
 
 #[test]
 fn a_rejected_api_key_makes_use_api_key_primary_with_the_raw_text_in_details() {
-    let rt = scene(scenes::rejected);
-    let banner = under(&rt, "cloud_auth/banner");
-    assert!(banner.contains(REJECTED), "{banner}");
-    let key = el(&rt, "cloud_auth/banner/use-key").expect("Use API key…");
-    let oauth = el(&rt, "cloud_auth/banner/signin").expect("Sign in to Cloud");
+    let mut rt = scene(scenes::rejected);
+    assert!(el(&rt, "cloud_auth/banner").is_none());
+    rt.update(|s, _| s.cloud_auth.popover_open = true);
+    for _ in 0..20 {
+        rt.frame(DT);
+    }
+    let pop = under(&rt, "cloud_auth/popover");
+    assert!(pop.contains(REJECTED), "{pop}");
+    let key = el(&rt, "cloud_auth/popover/use-key").expect("Use API key…");
+    let oauth = el(&rt, "cloud_auth/popover/signin").expect("Sign in to Cloud");
     assert_eq!(key.label.as_deref(), Some(USE_KEY));
     assert!(key.rect[0] < oauth.rect[0], "Use API key… first");
-    // The raw 401 is behind Details, not in the short line.
-    let short = label(&rt, "cloud_auth/banner/message").unwrap_or_default();
-    assert!(!short.contains("401"), "{short}");
+    // The raw 401 is behind Details, not visible while closed.
     assert!(
-        el(&rt, "cloud_auth/banner/details").is_none(),
+        el(&rt, "cloud_auth/popover/details").is_none(),
         "Details closed"
     );
 }
@@ -147,10 +142,15 @@ fn the_credential_source_reads_apart() {
 
 #[test]
 fn an_org_list_failure_is_the_shared_envelope_with_retry() {
-    let rt = scene(scenes::orgs_failed);
-    assert!(el(&rt, "cloud_auth/section/orgs/error").is_some());
-    assert!(el(&rt, "cloud_auth/section/orgs-retry").is_some());
-    let text = under(&rt, "cloud_auth/section/orgs");
+    let mut rt = scene(scenes::orgs_failed);
+    assert!(under(&rt, "cloud_auth/chip").contains("Cloud · orgs failed"));
+    rt.update(|s, _| s.cloud_auth.popover_open = true);
+    for _ in 0..20 {
+        rt.frame(DT);
+    }
+    assert!(el(&rt, "cloud_auth/popover/orgs/error").is_some());
+    assert!(el(&rt, "cloud_auth/popover/orgs-retry").is_some());
+    let text = under(&rt, "cloud_auth/popover/orgs-error");
     assert!(text.contains("Couldn't load organizations"), "{text}");
     assert!(text.contains("Couldn't reach ClickHouse Cloud"), "{text}");
 }

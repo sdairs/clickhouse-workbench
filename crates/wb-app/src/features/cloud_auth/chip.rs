@@ -6,7 +6,7 @@ use std::time::Duration;
 use rune::{El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, Placement, Popover};
 use wb_chctl::models::cloud_auth::{AuthScope, AuthSource, AuthState, Verification, Whoami};
-use wb_core::Confirmation;
+use wb_core::{Confirmation, RefreshKind, ScopeHealth};
 
 use super::key_dialog::{self, display_path};
 use super::state::{Check, Logout, Reason, chip_label};
@@ -92,36 +92,79 @@ pub fn rate_limited_text(secs: u64) -> String {
     format!("Cloud API rate-limited · retrying in {secs} s")
 }
 
+/// When signed in but the first `cloud org list` failed before any org landed.
+pub(super) fn orgs_failed(s: &AppState) -> Option<&str> {
+    if !s.cloud_auth.signed_in() || !s.inventory.orgs.is_empty() {
+        return None;
+    }
+    match &s.inventory.orgs_health {
+        ScopeHealth::Stale { code, .. } => Some(code.as_str()),
+        _ => None,
+    }
+}
+
 /// The trailing toolbar item: `Cloud · read-only` and the rest, with the popover.
+///
+/// This is the single home for ClickHouse Cloud auth status, sign-in, account creation, and
+/// sign-out; signed-out and error states are highlighted on the chip itself so the sidebar does
+/// not need duplicate auth panels.
 pub fn chip(s: &AppState, vcx: &mut ViewCtx<'_>) -> Option<El> {
     let k = vcx.th.kit;
     let ca = &s.cloud_auth;
     let paused = s.services.budget_retry_in();
-    let label = match paused {
-        Some(_) => "Cloud · rate-limited".to_owned(),
-        None => format!("Cloud · {}", chip_label(&ca.check)),
+    let orgs_err = orgs_failed(s).is_some();
+    let label = if paused.is_some() {
+        "Cloud · rate-limited".to_owned()
+    } else if orgs_err {
+        "Cloud · orgs failed".to_owned()
+    } else {
+        format!("Cloud · {}", chip_label(&ca.check))
     };
-    // One chip for every state: the 02-ux status dot carries it, the label says it.
-    let (hue, pulsing) = match paused {
-        Some(_) => (StatusHue::Unknown, false),
-        None => chip_status(&ca.check),
+    let (hue, pulsing) = if paused.is_some() {
+        (StatusHue::Unknown, false)
+    } else if orgs_err {
+        (StatusHue::Failed, false)
+    } else {
+        chip_status(&ca.check)
+    };
+    let is_error = orgs_err
+        || matches!(
+            &ca.check,
+            Check::Failed(_) | Check::Known(AuthState::NeedsSignIn { .. })
+        );
+    let is_signed_out = matches!(
+        &ca.check,
+        Check::Known(AuthState::SignedOut) | Check::Known(AuthState::LoginRequired { .. })
+    );
+    let variant = if is_signed_out {
+        ButtonVariant::Outline
+    } else {
+        ButtonVariant::Ghost
     };
     let t = vcx.th.t;
     let shown = label.clone();
-    let button = Button::new(label.clone())
-        .variant(ButtonVariant::Ghost)
+    let ink_override = is_error.then_some(k.c.danger.fg);
+    let mut button = Button::new(label.clone())
+        .variant(variant)
         .control_size(ControlSize::Small)
         .label_with(move |font, ink| {
             row()
                 .gap(6.0)
                 .center_y()
                 .child(theme::status_dot(t, hue, pulsing))
-                .child(text(shown).font(font).color(ink))
+                .child(text(shown).font(font).color(ink_override.unwrap_or(ink)))
         })
-        .help("ClickHouse Cloud credentials")
+        .help(if is_signed_out {
+            "Sign in or create a ClickHouse Cloud account"
+        } else {
+            "ClickHouse Cloud credentials"
+        })
         .on_press(toggle)
         .build(k)
         .key("cloud_auth/chip");
+    if is_error {
+        button = button.fill(k.c.danger.bg).border(1.0, k.c.danger.border);
+    }
     let mut p = Popover::new("cloud_auth/popover-anchor")
         .label("ClickHouse Cloud credentials")
         .placement(Placement::BottomEnd)
@@ -266,10 +309,20 @@ fn popover_body(s: &AppState, k: &Kit, t: &theme::WbTokens) -> El {
             ));
         }
         Check::Known(AuthState::SignedOut) => {
-            body = body.child(line(k, super::section::SIGNED_OUT));
+            body = body.child(line(k, super::section::SIGNED_OUT)).child(
+                text(super::section::SIGN_IN_NOTE)
+                    .font(k.ty.small)
+                    .color(k.c.text_faint)
+                    .wrap(),
+            );
         }
         Check::Known(AuthState::LoginRequired { message }) => {
-            body = body.child(line(k, message.clone()));
+            body = body.child(line(k, message.clone())).child(
+                text(super::section::SIGN_IN_NOTE)
+                    .font(k.ty.small)
+                    .color(k.c.text_faint)
+                    .wrap(),
+            );
         }
         Check::Known(AuthState::NeedsSignIn { message, source }) => {
             body = body.child(
@@ -322,6 +375,37 @@ fn popover_body(s: &AppState, k: &Kit, t: &theme::WbTokens) -> El {
                 Verification::Unknown(v) => v.clone(),
             };
             body = body.child(field(k, "Verification", line(k, verified)));
+            if let Some(code) = orgs_failed(s) {
+                let retry = Button::new("Retry")
+                    .variant(ButtonVariant::Neutral)
+                    .control_size(ControlSize::Small)
+                    .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                        s.inventory.scheduler.refresh_now(&RefreshKind::CloudOrgs);
+                        tx.wake_after(Duration::ZERO);
+                    })
+                    .build(k)
+                    .key("cloud_auth/popover/orgs-retry");
+                let message = crate::features::cloud_services::inspector::code_message(code);
+                let env = crate::widgets::error_envelope::build(
+                    k,
+                    crate::widgets::error_envelope::Envelope {
+                        key: "cloud_auth/popover/orgs/error",
+                        title: super::section::ORGS_FAILED,
+                        message,
+                        details: Some(code),
+                        guidance: &[],
+                        open: ca.details_open,
+                    },
+                    super::section::toggle_details,
+                    vec![retry],
+                );
+                body = body.child(
+                    col()
+                        .key("cloud_auth/popover/orgs-error")
+                        .role("group")
+                        .child(env),
+                );
+            }
         }
     }
     let mut actions = row().gap(6.0).flex_wrap();
@@ -402,6 +486,21 @@ fn popover_body(s: &AppState, k: &Kit, t: &theme::WbTokens) -> El {
             | Some(AuthState::NeedsSignIn { .. })
             | Some(AuthState::LoginRequired { .. })
     );
+    if signed_in {
+        actions = actions.child(
+            Button::new("Open Cloud console")
+                .variant(ButtonVariant::Ghost)
+                .control_size(ControlSize::Small)
+                .help(super::CLOUD_CONSOLE_URL)
+                .on_press_tx(|_: &mut AppState, tx: &mut Tx| {
+                    if let Err(e) = tx.open_url(super::CLOUD_CONSOLE_URL) {
+                        log::warn!("cloud_auth: couldn't open Cloud console URL: {e}");
+                    }
+                })
+                .build(k)
+                .key("cloud_auth/popover/console"),
+        );
+    }
     if can_sign_out {
         actions = actions.child(
             Button::new("Sign out…")

@@ -256,7 +256,7 @@ fn label(rt: &Runtime<AppState>, key: &str) -> Option<String> {
 }
 
 fn row_key(id: &str) -> String {
-    rows::row_key(&scenes::service(id))
+    crate::features::sidebar_v2::projects_section::cloud_row_key(&scenes::service(id))
 }
 
 #[test]
@@ -300,7 +300,7 @@ fn every_cloud_call_passes_org_id_and_runs_in_the_cloud_cwd() {
 #[test]
 fn the_mixed_rows_keep_their_keys_and_indent_the_secondary() {
     let mut rt = runtime_on(scenes::mixed);
-    assert!(has(&rt, &rows::row_key(&scenes::service(PROD_EU))));
+    assert!(has(&rt, &row_key(PROD_EU)));
     // The labels: the secondary's starts one indent further in.
     let left = |id: &str| {
         let path = format!("{}/label", rune::path_segment(&row_key(id)));
@@ -317,7 +317,11 @@ fn the_mixed_rows_keep_their_keys_and_indent_the_secondary() {
         .elements()
         .iter()
         .filter_map(|e| e.key.clone())
-        .filter(|k| k.starts_with("cloud_services/row/") && !k.contains("/env"))
+        .filter(|k| {
+            k.starts_with("sidebar-v2/cloud/cloud-service:")
+                && !k.contains("/env")
+                && !k.ends_with("/dot")
+        })
         .collect();
     for _ in 0..(31.0 / DT) as usize {
         rt.frame(DT);
@@ -326,7 +330,11 @@ fn the_mixed_rows_keep_their_keys_and_indent_the_secondary() {
         .elements()
         .iter()
         .filter_map(|e| e.key.clone())
-        .filter(|k| k.starts_with("cloud_services/row/") && !k.contains("/env"))
+        .filter(|k| {
+            k.starts_with("sidebar-v2/cloud/cloud-service:")
+                && !k.contains("/env")
+                && !k.ends_with("/dot")
+        })
         .collect();
     assert_eq!(before, after);
     assert_eq!(before.len(), 6);
@@ -547,7 +555,8 @@ fn the_stale_org_keeps_its_rows_with_a_footer() {
         s.inventory.store.health(&Scope::CloudOrg(ORG.into())),
         wb_core::ScopeHealth::Stale { .. }
     ));
-    assert!(has(&rt, &format!("cloud_services/stale/{ORG}")));
+    let pid = wb_core::projects::project_id(std::path::Path::new(scenes::PROJECT));
+    assert!(has(&rt, &format!("sidebar-v2/project/{pid}/cloud/stale")));
     assert!(has(&rt, &row_key(PROD_EU)));
     let ins = label(&rt, "shell/inspector/title").unwrap_or_default();
     assert!(ins.contains("Acme Example"), "{ins}");
@@ -655,14 +664,18 @@ fn at_home(home: &std::path::Path) -> Runtime<AppState> {
 }
 
 #[test]
-fn a_collapsed_org_stays_collapsed_after_a_restart() {
-    use crate::features::cloud_postgres::{rows as pg_rows, scenes as pg_scenes};
+fn a_collapsed_project_org_stays_collapsed_after_a_restart() {
+    use crate::features::cloud_postgres::scenes as pg_scenes;
+    use crate::features::sidebar_v2::projects_section::{
+        cloud_row_key, project_row_key, project_toggle_key,
+    };
 
     let dir = tempfile::tempdir().expect("tempdir");
     let home = dir.path().join("wb");
+    let pid = wb_core::projects::project_id(std::path::Path::new(scenes::PROJECT));
     let ch_row = row_key(PROD_EU);
-    let pg_row = pg_rows::row_key(&pg_scenes::pg(pg_scenes::PG_PROD));
-    let toggle = format!("{}/toggle", sidebar::org_row_key(ORG));
+    let pg_row = cloud_row_key(&pg_scenes::pg(pg_scenes::PG_PROD));
+    let toggle = project_toggle_key(&pid);
     let press = |rt: &mut Runtime<AppState>, key: &str| {
         let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
         rt.pointer_move(x, y);
@@ -692,8 +705,7 @@ fn a_collapsed_org_stays_collapsed_after_a_restart() {
     let rt = at_home(&home);
     assert!(!rt.state.inventory.is_expanded(ORG));
     assert_eq!(rt.state.inventory.active_org(), Some(ORG), "still active");
-    assert!(has(&rt, &sidebar::org_row_key(ORG)), "the org row is there");
-    assert!(has(&rt, &format!("{}/active", sidebar::org_row_key(ORG))));
+    assert!(has(&rt, &project_row_key(&pid)), "the project row is there");
     assert!(!has(&rt, &ch_row) && !has(&rt, &pg_row), "still collapsed");
     drop(rt);
 

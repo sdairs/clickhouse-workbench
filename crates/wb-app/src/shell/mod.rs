@@ -143,7 +143,7 @@ fn sidebar(s: &AppState, vcx: &mut ViewCtx<'_>, fs: &[&'static Feature]) -> El {
         col().w_full().grow(1.0).min_h(0.0).child(
             sections
                 .into_iter()
-                .fold(Sidebar::new().label("Inventory"), Sidebar::section)
+                .fold(Sidebar::new().label("Workspace"), Sidebar::section)
                 .build(k),
         )
     };
@@ -152,7 +152,7 @@ fn sidebar(s: &AppState, vcx: &mut ViewCtx<'_>, fs: &[&'static Feature]) -> El {
         .w_full()
         .h_full()
         .min_h(0.0)
-        .child(pane_header(k, "shell/sidebar/header", "Inventory"))
+        .child(pane_header(k, "shell/sidebar/header", "Workspace"))
         .child(content)
 }
 

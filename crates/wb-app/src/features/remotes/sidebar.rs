@@ -70,7 +70,7 @@ pub fn select(s: &mut AppState, id: Uuid) {
 pub fn sections(s: &AppState, vcx: &mut ViewCtx<'_>) -> Vec<SidebarSection> {
     let groups = s.remotes.registry.groups();
     if groups.is_empty() {
-        return vec![empty_section(vcx)];
+        return vec![empty_section(s, vcx)];
     }
     groups.iter().map(|g| section(s, g, vcx)).collect()
 }
@@ -87,13 +87,18 @@ fn add_button(vcx: &ViewCtx<'_>, group: Option<&str>, key: String) -> El {
         .key(key)
 }
 
-fn empty_section(vcx: &ViewCtx<'_>) -> SidebarSection {
+fn empty_section(s: &AppState, vcx: &ViewCtx<'_>) -> SidebarSection {
     let th = vcx.th;
     let r = SidebarRow::new("Register a self-hosted server…")
         .on_select(|s: &mut AppState, _: &mut Tx| super::dialog::open_new(s, None))
         .build(th.kit);
     SidebarSection::new("Remote")
         .key("remotes/section")
+        .collapsed(!s.remotes.empty_expanded)
+        .on_toggle(|s: &mut AppState, _: &mut Tx| {
+            s.remotes.empty_expanded ^= true;
+            s.remotes.changed();
+        })
         .action(add_button(vcx, None, "remotes/section/add".into()))
         .row(shell::sidebar_row(th, r, false).key("remotes/empty"))
 }

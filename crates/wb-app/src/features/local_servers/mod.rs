@@ -29,6 +29,10 @@ pub mod actions;
 pub mod inspector;
 pub mod rows;
 pub mod scenes;
+#[allow(
+    dead_code,
+    reason = "v1 sidebar section helpers; rows are rendered by sidebar_v2"
+)]
 pub mod sections;
 
 use rune::{Cx, PointerPress, Tx};
@@ -36,7 +40,7 @@ use serde::{Deserialize, Serialize};
 use wb_core::persist::WorkspaceFile;
 use wb_core::{RefreshKind, Scope, Source, TargetId, Update};
 
-use crate::feature::{Feature, SidebarSpec, ViewCtx};
+use crate::feature::{Feature, ViewCtx};
 use crate::state::AppState;
 
 pub use actions::{COPY_COMMAND, COPY_HTTP_URL, SHOW_DETAILS};
@@ -51,11 +55,6 @@ pub const EXTRA_KEY: &str = "local_servers";
 
 pub static FEATURE: Feature = Feature {
     id: FEATURE_ID,
-    // Local (100): after WB-011's project sections.
-    sidebar: Some(SidebarSpec {
-        order: 110,
-        sections: sections::sections,
-    }),
     inspector: Some(inspector::inspect),
     overlays: Some(overlays),
     poll: Some(poll),
