@@ -94,7 +94,14 @@ fn a_materialized_view_completes_with_the_mv_chip() {
 /// `history-saved-error` names the network failure's reason.
 #[test]
 fn history_rows_keep_one_line_and_errors_say_why() {
-    let rt = settled(crate::features::history::scenes::pane);
+    let mut rt = settled(crate::features::history::scenes::pane);
+    for _ in 0..50 {
+        if !rt.state.history.rows.is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        rt.frame(1.0 / 60.0);
+    }
     let els = rt.elements();
     let more = els
         .iter()

@@ -320,9 +320,15 @@ fn an_idle_cloud_service_is_never_asked_for_its_ddl() {
     }
     settle(&mut rt);
     let asked = asked.lock().unwrap().clone();
-    for running in ["default", "prod-eu", "orders-prod", "product-analytics"] {
+    // Running non-prod ClickHouse targets are polled; prod-tagged, idle and stopped targets are
+    // never background-polled for `system.query_log` DDL (D-20).
+    for running in ["default", "orders-prod", "product-analytics"] {
         assert!(asked.contains_key(running), "{running} not read: {asked:?}");
     }
+    assert!(
+        !asked.contains_key("prod-eu"),
+        "prod-tagged service must not be background-polled (D-20): {asked:?}"
+    );
     assert!(!asked.contains_key("staging-eu"), "idle: {asked:?}");
     assert!(!asked.contains_key("dev"), "stopped: {asked:?}");
     let staging = TargetId::CloudService {
