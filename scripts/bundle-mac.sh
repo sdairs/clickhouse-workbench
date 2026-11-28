@@ -84,24 +84,27 @@ for b in "$EXE" "${COMPANION_BINS[@]}"; do
 done
 
 # 2. The icon: 1024 px from the scene, then every iconset size.
-#    Wrap --snap so headless CI runners without a GPU/display warn rather than fail.
+#    In --ci mode, headless macOS runners typically lack a Metal GPU and --snap can hang,
+#    so skip icon rendering in --ci mode (local --install renders the icon with Metal).
 png="$out/icon-1024.png"
 has_icon=0
 rm -f "$png" "$icon"
-echo "==> $bin --snap $png --scene app-icon --size 512x512 --scale 2" >&2
-if "$bin" --snap "$png" --scene app-icon --size 512x512 --scale 2 && [[ -s "$png" ]]; then
-    iconset="$out/AppIcon.iconset"
-    rm -rf "$iconset"
-    mkdir -p "$iconset"
-    for size in 16 32 128 256 512; do
-        double=$((size * 2))
-        sips -z "$size" "$size" "$png" --out "$iconset/icon_${size}x${size}.png" >/dev/null
-        sips -z "$double" "$double" "$png" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
-    done
-    step iconutil -c icns "$iconset" -o "$icon"
-    has_icon=1
-else
-    echo "bundle-mac.sh: warning: failed to render app icon (headless runner without GPU/display?); continuing without AppIcon.icns" >&2
+if [[ $ci -eq 0 ]]; then
+    echo "==> $bin --snap $png --scene app-icon --size 512x512 --scale 2" >&2
+    if "$bin" --snap "$png" --scene app-icon --size 512x512 --scale 2 && [[ -s "$png" ]]; then
+        iconset="$out/AppIcon.iconset"
+        rm -rf "$iconset"
+        mkdir -p "$iconset"
+        for size in 16 32 128 256 512; do
+            double=$((size * 2))
+            sips -z "$size" "$size" "$png" --out "$iconset/icon_${size}x${size}.png" >/dev/null
+            sips -z "$double" "$double" "$png" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+        done
+        step iconutil -c icns "$iconset" -o "$icon"
+        has_icon=1
+    else
+        echo "bundle-mac.sh: warning: failed to render app icon; continuing without AppIcon.icns" >&2
+    fi
 fi
 
 # 3. Stage/install the .app bundle.
