@@ -299,6 +299,8 @@ pub fn ddl(s: &mut AppState, ts: Ts) -> bool {
             id: t.id.clone(),
             kind: t.kind,
             status: t.status,
+            location: t.location.clone(),
+            is_prod: t.env.as_ref().is_some_and(wb_core::EnvTag::is_prod),
         })
         .collect();
     let mut changed = false;

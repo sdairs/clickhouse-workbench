@@ -19,6 +19,10 @@ pub trait VtBackend: Send {
     /// Copy the viewport rows that changed since the last call into `into` and clear the damage.
     fn snapshot(&mut self, into: &mut GridSnapshot) -> Damage;
     fn modes(&self) -> Modes;
+    /// Whether the terminal application has enabled bracketed paste mode (DEC private mode 2004).
+    fn bracketed_paste_mode(&self) -> bool {
+        self.modes().bracketed_paste
+    }
     /// Scroll the viewport by whole lines: positive goes up into the history.
     fn scroll_viewport(&mut self, lines: i32);
     fn scroll_to_bottom(&mut self);

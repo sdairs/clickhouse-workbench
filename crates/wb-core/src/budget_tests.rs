@@ -211,13 +211,21 @@ fn merge_keys_never_cover_writes_or_secrets() {
     );
     assert_eq!(merge_key(&list().secret_arg(1)), None);
     assert_eq!(merge_key(&list().stdin_secret(Secret::from("x"))), None);
-    let q = |sql: &str| {
-        Invocation::new(["cloud", "service", "query", "s", "--queries-file", "-"])
+    let q = |group: &str, sql: &str| {
+        Invocation::new(["cloud", group, "query", "s", "--queries-file", "-"])
             .stdin_secret(Secret::from(sql))
     };
-    assert_eq!(merge_key(&q("SELECT 1")), merge_key(&q("SELECT 1")));
-    assert_ne!(merge_key(&q("SELECT 1")), merge_key(&q("SELECT 2")));
-    assert!(!merge_key(&q("SELECT 1")).unwrap().contains("SELECT"));
+    for group in ["service", "clickhouse", "ch"] {
+        assert_eq!(
+            merge_key(&q(group, "SELECT 1")),
+            merge_key(&q(group, "SELECT 1"))
+        );
+        assert_ne!(
+            merge_key(&q(group, "SELECT 1")),
+            merge_key(&q(group, "SELECT 2"))
+        );
+        assert!(!merge_key(&q(group, "SELECT 1")).unwrap().contains("SELECT"));
+    }
 }
 
 // ---- async, on a manual clock ----------------------------------------------------------------

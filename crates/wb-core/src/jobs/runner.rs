@@ -352,7 +352,7 @@ impl JobRunner {
         }
         let mut changed = false;
         for o in std::mem::take(&mut self.observations) {
-            let is_get = o.args.len() >= 3 && o.args[..3] == ["cloud", "service", "get"];
+            let is_get = wb_chctl::invocation::cloud_clickhouse_verb(&o.args) == Some("get");
             let Some(TargetId::CloudService { org, id }) = TargetId::from_key(&o.target) else {
                 continue;
             };

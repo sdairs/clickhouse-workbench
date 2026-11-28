@@ -21,6 +21,7 @@ pub mod shell_env;
 mod snapshot;
 
 pub use backend::{BackendConfig, Palette, VtBackend, alacritty};
+pub use input::encode_draft_paste;
 pub use pty::{ExitStatus, OutputSink, Pty, PtyWriter, SpawnSpec, child_env};
 pub use replay::Replay;
 pub use selection::{BufPoint, Match, SearchQuery, SelKind, SelRange, Selection};

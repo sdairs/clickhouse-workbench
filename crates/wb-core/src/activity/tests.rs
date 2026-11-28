@@ -15,7 +15,7 @@ use super::attribution::{self, agent_in_user_agent};
 use super::poller::{Poller, TargetView};
 use super::sources::journal::JournalEntry;
 use super::*;
-use crate::{Engine, Status};
+use crate::{Engine, Location, Status};
 
 pub(super) const ORG: &str = "00000000-0000-4000-8000-000000000001";
 pub(super) const PROD: &str = "00000000-0000-4000-8000-000000000011";
@@ -633,16 +633,24 @@ fn no_poll_ever_targets_an_idle_or_stopped_cloud_service() {
         org: ORG.into(),
         id: STAGING.into(),
     };
+    let cloud_loc = || Location::Cloud {
+        provider: "aws".into(),
+        region: "us-east-1".into(),
+    };
     let views = vec![
         TargetView {
             id: prod(),
             kind: Engine::ClickHouse,
             status: Status::Running,
+            location: cloud_loc(),
+            is_prod: false,
         },
         TargetView {
             id: staging.clone(),
             kind: Engine::ClickHouse,
             status: Status::Idle,
+            location: cloud_loc(),
+            is_prod: false,
         },
         TargetView {
             id: TargetId::CloudService {
@@ -651,6 +659,8 @@ fn no_poll_ever_targets_an_idle_or_stopped_cloud_service() {
             },
             kind: Engine::ClickHouse,
             status: Status::Stopped,
+            location: cloud_loc(),
+            is_prod: false,
         },
         TargetView {
             id: TargetId::CloudPostgres {
@@ -659,6 +669,8 @@ fn no_poll_ever_targets_an_idle_or_stopped_cloud_service() {
             },
             kind: Engine::Postgres,
             status: Status::Running,
+            location: cloud_loc(),
+            is_prod: false,
         },
     ];
     // A stand-in transport that counts every call per target.
@@ -697,6 +709,103 @@ fn no_poll_ever_targets_an_idle_or_stopped_cloud_service() {
 }
 
 #[test]
+fn prod_targets_are_never_background_polled_for_ddl() {
+    let prod_cloud = prod();
+    let prod_local = TargetId::LocalClickHouse {
+        project: PathBuf::from("/fixture/prod-local"),
+        name: "default".into(),
+    };
+    let prod_remote = TargetId::Remote { id: Uuid::new_v4() };
+    let dev_local = local();
+    let staging_cloud = TargetId::CloudService {
+        org: ORG.into(),
+        id: STAGING.into(),
+    };
+    let views = vec![
+        TargetView {
+            id: prod_cloud.clone(),
+            kind: Engine::ClickHouse,
+            status: Status::Running,
+            location: Location::Cloud {
+                provider: "aws".into(),
+                region: "us-east-1".into(),
+            },
+            is_prod: true,
+        },
+        TargetView {
+            id: prod_local.clone(),
+            kind: Engine::ClickHouse,
+            status: Status::Running,
+            location: Location::Local {
+                project: PathBuf::from("/fixture/prod-local"),
+            },
+            is_prod: true,
+        },
+        TargetView {
+            id: prod_remote.clone(),
+            kind: Engine::ClickHouse,
+            status: Status::Running,
+            location: Location::Remote {
+                group: "prod".into(),
+            },
+            is_prod: true,
+        },
+        TargetView {
+            id: dev_local.clone(),
+            kind: Engine::ClickHouse,
+            status: Status::Running,
+            location: Location::Local {
+                project: PathBuf::from("/fixture/acme"),
+            },
+            is_prod: false,
+        },
+        TargetView {
+            id: staging_cloud.clone(),
+            kind: Engine::ClickHouse,
+            status: Status::Running,
+            location: Location::Cloud {
+                provider: "aws".into(),
+                region: "us-east-1".into(),
+            },
+            is_prod: false,
+        },
+    ];
+    for v in &views[..3] {
+        assert!(
+            !v.eligible_for_background_ddl(),
+            "prod target must never be eligible: {:?}",
+            v.id
+        );
+    }
+    for v in &views[3..] {
+        assert!(v.eligible_for_background_ddl(), "{:?}", v.id);
+    }
+    let mut p = Poller::default();
+    let mut now = t("2026-11-06T12:00:00Z");
+    for _ in 0..20 {
+        let due = p.due_ddl(now, &views);
+        let ids: Vec<TargetId> = due.iter().map(|(id, _)| id.clone()).collect();
+        assert!(
+            !ids.contains(&prod_cloud),
+            "prod Cloud must never be polled"
+        );
+        assert!(
+            !ids.contains(&prod_local),
+            "prod Local must never be polled"
+        );
+        assert!(
+            !ids.contains(&prod_remote),
+            "prod Remote must never be polled"
+        );
+        assert_eq!(ids, vec![dev_local.clone(), staging_cloud.clone()]);
+        for (target, _) in due {
+            p.landed_ddl(&target, now, Ok(None));
+        }
+        now += 16 * SECOND;
+    }
+}
+
+#[test]
 fn failures_back_off_and_exit_4_holds_cloud_until_auth_changes() {
     let mut p = Poller::default();
     let now = t("2026-11-06T12:00:00Z");
@@ -723,6 +832,10 @@ fn failures_back_off_and_exit_4_holds_cloud_until_auth_changes() {
         id: local(),
         kind: Engine::ClickHouse,
         status: Status::Running,
+        location: Location::Local {
+            project: PathBuf::from("/fixture/acme"),
+        },
+        is_prod: false,
     }];
     assert_eq!(p.due_ddl(now, &views).len(), 1);
     p.landed_ddl(&local(), now, Err(()));

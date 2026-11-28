@@ -156,6 +156,31 @@ impl TermSession {
         r
     }
 
+    /// Whether the terminal application currently has bracketed paste mode (DEC mode 2004) enabled.
+    pub fn bracketed_paste_mode(&self) -> bool {
+        self.lock().bracketed_paste_mode()
+    }
+
+    /// Encode `text` as a non-submitting draft paste using the backend's current bracketed-paste
+    /// mode and write it to the attached PTY (D-22).
+    pub fn paste_draft(&self, text: &str) -> io::Result<()> {
+        let bracketed = self.bracketed_paste_mode();
+        let bytes = crate::input::encode_draft_paste(text, bracketed);
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        let mut slot = self.writer.lock().unwrap_or_else(|p| p.into_inner());
+        match &mut *slot {
+            WriterSlot::Ready(w) => w.0.send(bytes).map_err(|_| {
+                io::Error::new(io::ErrorKind::BrokenPipe, "terminal PTY writer closed")
+            }),
+            WriterSlot::Pending(buf) => {
+                buf.extend(bytes);
+                Ok(())
+            }
+        }
+    }
+
     /// The child's exit status once it exited.
     pub fn exit_status(&self) -> Option<ExitStatus> {
         self.exit.lock().ok()?.clone()
@@ -355,5 +380,32 @@ mod tests {
         }
         session.poll(&mut snap, &mut events);
         assert_eq!(snap.rows[0].text(), "held");
+    }
+
+    #[test]
+    fn session_tracks_bracketed_paste_mode_and_injects_drafts() {
+        let session = TermSession::new(
+            alacritty(TermSize::cells(40, 5), BackendConfig::default()),
+            || {},
+        );
+        let (tx, rx) = mpsc::channel();
+        session.attach_writer(PtyWriter(tx));
+
+        assert!(!session.bracketed_paste_mode());
+        assert!(session.paste_draft("first\nsecond\n").is_ok());
+        assert_eq!(rx.try_recv().ok(), Some(b"first second".to_vec()));
+
+        session.bytes(b"\x1b[?2004h");
+        assert!(session.bracketed_paste_mode());
+        assert!(session.paste_draft("first\r\nsecond\r\n").is_ok());
+        assert_eq!(
+            rx.try_recv().ok(),
+            Some(b"\x1b[200~first\nsecond\x1b[201~".to_vec())
+        );
+
+        session.bytes(b"\x1b[?2004l");
+        assert!(!session.bracketed_paste_mode());
+        assert!(session.paste_draft("a\rb\n").is_ok());
+        assert_eq!(rx.try_recv().ok(), Some(b"a b".to_vec()));
     }
 }

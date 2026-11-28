@@ -9,17 +9,27 @@ pub mod query_log;
 
 use std::path::Path;
 
+use wb_chctl::invocation::{cloud_clickhouse_verb, is_cloud_clickhouse_group};
+
 use super::ActivityKind;
 use crate::TargetId;
 
-/// A chctl command path's kind: `cloud service start` → lifecycle, `cloud auth login` → auth.
+/// A chctl command path's kind: `cloud clickhouse start` / `cloud service start` → lifecycle,
+/// `cloud auth login` → auth.
 pub fn command_kind(path: &str) -> ActivityKind {
     let words: Vec<&str> = path.split_whitespace().collect();
     match words.as_slice() {
         ["cloud", "auth", ..] => ActivityKind::Auth,
-        ["cloud", "service", "reset-password", ..]
-        | ["cloud", "postgres", "reset-password", ..] => ActivityKind::Auth,
-        ["cloud", "service" | "postgres", ..] => ActivityKind::Lifecycle,
+        ["cloud", group, "reset-password", ..]
+            if is_cloud_clickhouse_group(group) || matches!(*group, "postgres" | "pg") =>
+        {
+            ActivityKind::Auth
+        }
+        ["cloud", group, ..]
+            if is_cloud_clickhouse_group(group) || matches!(*group, "postgres" | "pg") =>
+        {
+            ActivityKind::Lifecycle
+        }
         ["local", "clickhouse" | "postgres" | "server", ..] => ActivityKind::Lifecycle,
         ["local", "install" | "use" | "remove" | "init", ..] => ActivityKind::Lifecycle,
         ["local", "client", ..] => ActivityKind::Ddl,
@@ -77,14 +87,18 @@ pub fn command_target(args: &[String], cwd: Option<&Path>) -> Option<TargetId> {
     let n = path.split_whitespace().count();
     let words: Vec<&str> = path.split_whitespace().collect();
     match words.as_slice() {
-        ["cloud", "service", verb] if *verb != "create" && *verb != "list" => {
+        ["cloud", group, verb]
+            if is_cloud_clickhouse_group(group) && *verb != "create" && *verb != "list" =>
+        {
             let id = object(args, n)?;
             Some(TargetId::CloudService {
                 org: flag_value(args, "--org-id")?.to_owned(),
                 id: id.to_owned(),
             })
         }
-        ["cloud", "postgres", verb] if *verb != "create" && *verb != "list" => {
+        ["cloud", group, verb]
+            if matches!(*group, "postgres" | "pg") && *verb != "create" && *verb != "list" =>
+        {
             let id = object(args, n)?;
             Some(TargetId::CloudPostgres {
                 org: flag_value(args, "--org-id")?.to_owned(),
@@ -109,24 +123,27 @@ pub fn command_target(args: &[String], cwd: Option<&Path>) -> Option<TargetId> {
     }
 }
 
-/// Whether Cloud activity of `kind` is what `path` (a `cloud service|postgres <verb>` mutation)
-/// produces server-side.
+/// Whether Cloud activity of `kind` is what `path` (a `cloud clickhouse|ch|service|postgres <verb>`
+/// mutation) produces server-side.
 pub fn produces(path: &str, kind: &str) -> bool {
-    let verb = path.strip_prefix("cloud service ").unwrap_or("");
-    match verb {
-        "start" => kind == "service_start",
-        "stop" => kind == "service_stop",
-        "wake" => kind == "service_awaken",
-        "delete" => kind == "service_delete",
-        "create" => kind == "service_create",
-        "reset-password" => kind == "service_update_password",
-        "scale" => {
-            kind.starts_with("service_update_autoscaling")
-                || kind == "service_update_max_allowable_replicas"
-        }
-        "update" => kind.starts_with("service_update_"),
-        _ => path.starts_with("cloud postgres ") && kind == "postgres_action",
+    let words: Vec<&str> = path.split_whitespace().collect();
+    if let Some(verb) = cloud_clickhouse_verb(&words) {
+        return match verb {
+            "start" => kind == "service_start",
+            "stop" => kind == "service_stop",
+            "wake" => kind == "service_awaken",
+            "delete" => kind == "service_delete",
+            "create" => kind == "service_create",
+            "reset-password" => kind == "service_update_password",
+            "scale" => {
+                kind.starts_with("service_update_autoscaling")
+                    || kind == "service_update_max_allowable_replicas"
+            }
+            "update" => kind.starts_with("service_update_"),
+            _ => false,
+        };
     }
+    matches!(words.as_slice(), ["cloud", "postgres" | "pg", ..]) && kind == "postgres_action"
 }
 
 #[cfg(test)]
@@ -180,11 +197,37 @@ mod tests {
             ActivityKind::Other
         );
         assert!(produces("cloud service start", "service_start"));
+        assert!(produces("cloud clickhouse start", "service_start"));
+        assert!(produces("cloud ch start", "service_start"));
         assert!(produces(
             "cloud service scale",
             "service_update_autoscaling_replicas"
         ));
+        assert!(produces(
+            "cloud clickhouse scale",
+            "service_update_autoscaling_replicas"
+        ));
         assert!(!produces("cloud service start", "service_stop"));
         assert!(produces("cloud postgres restart", "postgres_action"));
+        assert!(produces("cloud pg restart", "postgres_action"));
+        assert_eq!(
+            command_kind("cloud clickhouse scale"),
+            ActivityKind::Lifecycle
+        );
+        assert_eq!(command_kind("cloud ch reset-password"), ActivityKind::Auth);
+        assert_eq!(
+            command_target(&v("cloud clickhouse start S --org-id O --json"), None),
+            Some(TargetId::CloudService {
+                org: "O".into(),
+                id: "S".into()
+            })
+        );
+        assert_eq!(
+            command_target(&v("cloud ch stop S --org-id O --json"), None),
+            Some(TargetId::CloudService {
+                org: "O".into(),
+                id: "S".into()
+            })
+        );
     }
 }

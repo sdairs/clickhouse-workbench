@@ -15,6 +15,7 @@ pub mod facts_cache;
 pub mod history;
 pub mod inventory;
 pub mod jobs;
+pub mod live;
 pub mod map;
 pub mod model;
 pub mod persist;

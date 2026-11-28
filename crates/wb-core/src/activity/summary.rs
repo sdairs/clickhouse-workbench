@@ -156,8 +156,11 @@ pub fn of_path(words: &[&str], object: Option<&str>) -> Option<Phrase> {
             "sign out of Cloud".into(),
             "signing out of Cloud".into(),
         ),
-        ["cloud", group, verb, ..] if matches!(*group, "service" | "postgres") => {
-            let fallback = if *group == "postgres" {
+        ["cloud", group, verb, ..]
+            if wb_chctl::invocation::is_cloud_clickhouse_group(group)
+                || matches!(*group, "postgres" | "pg") =>
+        {
+            let fallback = if matches!(*group, "postgres" | "pg") {
                 "a Postgres service"
             } else {
                 "a service"
@@ -258,15 +261,25 @@ pub fn of_args(args: &[String], name: &dyn Fn(&str) -> Option<String>) -> Option
             (3, rest.first().map(|s| (*s).to_owned()))
         }
         ["local", _, rest @ ..] => (2, rest.first().map(|s| (*s).to_owned())),
-        ["cloud", "service" | "postgres", "create", ..] => (
-            3,
-            super::sources::flag_value(args, "--name").map(str::to_owned),
-        ),
-        ["cloud", "service" | "postgres", _, rest @ ..] => (
-            3,
-            rest.first()
-                .map(|id| name(id).unwrap_or_else(|| super::short_id(id))),
-        ),
+        ["cloud", group, "create", ..]
+            if wb_chctl::invocation::is_cloud_clickhouse_group(group)
+                || matches!(*group, "postgres" | "pg") =>
+        {
+            (
+                3,
+                super::sources::flag_value(args, "--name").map(str::to_owned),
+            )
+        }
+        ["cloud", group, _, rest @ ..]
+            if wb_chctl::invocation::is_cloud_clickhouse_group(group)
+                || matches!(*group, "postgres" | "pg") =>
+        {
+            (
+                3,
+                rest.first()
+                    .map(|id| name(id).unwrap_or_else(|| super::short_id(id))),
+            )
+        }
         ["cloud", "auth", _, ..] => (3, None),
         _ => return None,
     };
@@ -690,6 +703,27 @@ mod tests {
                 .unwrap()
                 .done,
             "scaled prod-eu"
+        );
+        assert_eq!(
+            of_path(&["cloud", "clickhouse", "scale"], Some("prod-eu"))
+                .unwrap()
+                .done,
+            "scaled prod-eu"
+        );
+        assert_eq!(
+            of_path(&["cloud", "ch", "start"], Some("prod-eu"))
+                .unwrap()
+                .done,
+            "started prod-eu"
+        );
+        assert_eq!(
+            of_args(
+                &v("cloud clickhouse create --name analytics-staging --org-id O"),
+                &|_| None
+            )
+            .unwrap()
+            .done,
+            "created analytics-staging"
         );
         assert!(of_path(&["cloud", "saved-query", "create"], None).is_none());
         assert_eq!(

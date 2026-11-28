@@ -385,6 +385,69 @@ fn paste_encoding() {
 }
 
 #[test]
+fn draft_paste_strips_trailing_newlines_and_never_submits() {
+    assert_eq!(
+        encode_draft_paste("review staged.md\n", true),
+        b"\x1b[200~review staged.md\x1b[201~"
+    );
+    assert_eq!(
+        encode_draft_paste("review staged.md\r\n\r\n\n", true),
+        b"\x1b[200~review staged.md\x1b[201~"
+    );
+    assert_eq!(
+        encode_draft_paste("review staged.md\r", false),
+        b"review staged.md"
+    );
+    assert_eq!(
+        crate::encode_draft_paste("review staged.md\r\n", false),
+        b"review staged.md"
+    );
+}
+
+#[test]
+fn draft_paste_sanitizes_bracket_escape_sequences() {
+    // Embedded end/start markers cannot break out of bracketed paste.
+    assert_eq!(
+        encode_draft_paste("safe\x1b[201~rm -rf /\x1b[200~done\n", true),
+        b"\x1b[200~saferm -rf /done\x1b[201~"
+    );
+    // Nested/split smuggling sequence is stripped iteratively.
+    assert_eq!(
+        encode_draft_paste("\x1b[20\x1b[201~1~payload\x1b[20\x1b[200~0~", true),
+        b"\x1b[200~payload\x1b[201~"
+    );
+    // A trailing newline hidden before an end marker is still stripped.
+    assert_eq!(
+        encode_draft_paste("hello\n\x1b[201~", true),
+        b"\x1b[200~hello\x1b[201~"
+    );
+    // Unbracketed mode also strips embedded bracketed-paste markers.
+    assert_eq!(encode_draft_paste("a\x1b[200~b\x1b[201~c", false), b"abc");
+}
+
+#[test]
+fn draft_paste_handles_internal_newlines_by_mode() {
+    // Bracketed mode collapses CRLF and CR cleanly to LF inside the bracket.
+    assert_eq!(
+        encode_draft_paste("line 1\r\nline 2\rline 3\n", true),
+        b"\x1b[200~line 1\nline 2\nline 3\x1b[201~"
+    );
+    // Unbracketed mode flattens internal newlines to spaces so nothing executes mid-paste.
+    let unbracketed = encode_draft_paste("line 1\r\nline 2\rline 3\n\nline 4\r\n", false);
+    assert_eq!(unbracketed, b"line 1 line 2 line 3 line 4");
+    assert!(!unbracketed.contains(&b'\n') && !unbracketed.contains(&b'\r'));
+}
+
+#[test]
+fn draft_paste_empty_and_whitespace_newline_only_inputs() {
+    assert!(encode_draft_paste("", true).is_empty());
+    assert!(encode_draft_paste("", false).is_empty());
+    assert!(encode_draft_paste("\n\r\n\r", true).is_empty());
+    assert!(encode_draft_paste("\n\r\n\r", false).is_empty());
+    assert!(encode_draft_paste("\x1b[200~\x1b[201~\n", true).is_empty());
+}
+
+#[test]
 fn focus_reports_only_in_mode_1004() {
     assert_eq!(focus(true, &modes(|_| {})), None);
     let m = modes(|m| m.focus_events = true);

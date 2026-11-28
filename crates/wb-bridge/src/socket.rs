@@ -8,18 +8,20 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt as _, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
+use crate::hello::{self, Handshake};
+use crate::hooks::HookNotification;
 use crate::snapshot::ContextSnapshot;
-use crate::{ActionRequest, ContextProvider, SessionTokens, Shared, hello};
+use crate::{ActionRequest, ContextProvider, SessionTokens, Shared};
 
 /// How long a connection has to send its hello.
 pub const HELLO_TIMEOUT: Duration = Duration::from_secs(2);
-/// The longest hello line read.
-const HELLO_MAX: usize = 4096;
+/// The longest hello or one-shot hook line read.
+const HELLO_MAX: usize = 32 * 1024;
 /// macOS `sun_path` holds 104 bytes, NUL included.
 pub const MAX_PATH: usize = 103;
 
@@ -70,6 +72,18 @@ impl BridgeServer {
         actions: mpsc::Sender<ActionRequest>,
         sessions: SessionTokens,
     ) -> Result<BridgeServer, StartError> {
+        Self::start_with_hooks(path, snap, provider, actions, sessions, None).await
+    }
+
+    /// Binds `path` and serves both MCP connections and one-shot `wb_hook` notifications.
+    pub async fn start_with_hooks(
+        path: PathBuf,
+        snap: watch::Receiver<Arc<ContextSnapshot>>,
+        provider: Arc<dyn ContextProvider>,
+        actions: mpsc::Sender<ActionRequest>,
+        sessions: SessionTokens,
+        hooks: Option<mpsc::Sender<HookNotification>>,
+    ) -> Result<BridgeServer, StartError> {
         let listener = bind(&path).await?;
         let ino = std::fs::metadata(&path)?.ino();
         let uid = std::fs::metadata(&path)?.uid();
@@ -79,7 +93,7 @@ impl BridgeServer {
             actions,
             sessions,
         };
-        let task = tokio::spawn(accept_loop(listener, uid, shared));
+        let task = tokio::spawn(accept_loop(listener, uid, shared, hooks));
         Ok(BridgeServer { path, task, ino })
     }
 
@@ -119,26 +133,37 @@ pub async fn bind(path: &Path) -> Result<UnixListener, StartError> {
     Ok(listener)
 }
 
-async fn accept_loop(listener: UnixListener, uid: u32, shared: Shared) {
+async fn accept_loop(
+    listener: UnixListener,
+    uid: u32,
+    shared: Shared,
+    hooks: Option<mpsc::Sender<HookNotification>>,
+) {
     loop {
         let Ok((stream, _)) = listener.accept().await else {
             tokio::time::sleep(Duration::from_millis(50)).await;
             continue;
         };
         let shared = shared.clone();
+        let hooks = hooks.clone();
         tokio::spawn(async move {
-            let _ = connection(stream, uid, shared).await;
+            let _ = connection(stream, uid, shared, hooks).await;
         });
     }
 }
 
-/// One connection: peer uid, hello, then MCP until EOF or revocation.
-async fn connection(stream: UnixStream, uid: u32, shared: Shared) -> io::Result<()> {
+/// One connection: peer uid, then either an MCP hello or a one-shot `wb_hook` message.
+async fn connection(
+    stream: UnixStream,
+    uid: u32,
+    shared: Shared,
+    hooks: Option<mpsc::Sender<HookNotification>>,
+) -> io::Result<()> {
     let peer = stream.peer_cred()?;
     if peer.uid() != uid {
         return Ok(());
     }
-    let (r, w) = stream.into_split();
+    let (r, mut w) = stream.into_split();
     let mut reader = BufReader::new(r);
     let mut line = String::new();
     let read = tokio::time::timeout(HELLO_TIMEOUT, async {
@@ -152,30 +177,52 @@ async fn connection(stream: UnixStream, uid: u32, shared: Shared) -> io::Result<
     if n == 0 {
         return Ok(());
     }
-    let Some((session, token)) = hello::parse(&line) else {
+    let Some(handshake) = hello::parse_handshake(&line) else {
         return Ok(());
     };
-    let Some(mut admitted) = shared.sessions.verify(&session, &token) else {
-        return Ok(());
-    };
-    let sid = admitted.session.clone();
-    let sessions = shared.sessions.clone();
-    let res = tokio::select! {
-        r = crate::mcp::serve(reader, w, &shared, &sid) => r,
-        _ = admitted.revoked.wait_for(|r| *r) => Ok(()),
-    };
-    sessions.disconnected(&sid);
-    res
+    match handshake {
+        Handshake::Mcp { session, token } => {
+            let Some(mut admitted) = shared.sessions.verify(&session, &token) else {
+                return Ok(());
+            };
+            let sid = admitted.session.clone();
+            let sessions = shared.sessions.clone();
+            let res = tokio::select! {
+                r = crate::mcp::serve(reader, w, &shared, &sid) => r,
+                _ = admitted.revoked.wait_for(|r| *r) => Ok(()),
+            };
+            sessions.disconnected(&sid);
+            res
+        }
+        Handshake::Hook {
+            session,
+            token,
+            mut event,
+        } => {
+            let Some((sid, label)) = shared.sessions.verify_hook(&session, &token) else {
+                return Ok(());
+            };
+            event.sanitize();
+            if let Some(tx) = &hooks {
+                // Non-blocking: a full or dropped hook channel must never stall the agent.
+                let _ = tx.try_send(HookNotification {
+                    session: sid,
+                    label,
+                    event: *event,
+                });
+            }
+            w.write_all(format!("{}\n", hello::HOOK_OK_REPLY).as_bytes())
+                .await?;
+            w.flush().await
+        }
+    }
 }
-
-use tokio::io::AsyncReadExt as _;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
-    use tokio::io::AsyncWriteExt;
-
     use super::*;
+    use crate::hooks::{HookEvent, HookKind};
     use crate::tools::tests::{FakeProvider, fixture};
     use crate::{SessionId, hello};
 
@@ -315,5 +362,108 @@ mod tests {
     async fn overlong_path_fails_clearly() {
         let p = PathBuf::from(format!("/tmp/{}/bridge.sock", "x".repeat(120)));
         assert!(matches!(bind(&p).await, Err(StartError::PathTooLong(_))));
+    }
+
+    async fn send_hook(path: &Path, line: &str) -> Option<String> {
+        let stream = UnixStream::connect(path).await.unwrap();
+        let (r, mut w) = stream.into_split();
+        w.write_all(format!("{line}\n").as_bytes()).await.unwrap();
+        w.flush().await.unwrap();
+        let mut reader = BufReader::new(r);
+        let reply = read_line(&mut reader).await;
+        // Connection must close immediately after the one-shot reply.
+        if reply.is_some() {
+            assert_eq!(read_line(&mut reader).await, None);
+        }
+        reply
+    }
+
+    #[tokio::test]
+    async fn hook_round_trip_validates_token_forwards_and_never_stalls() {
+        let d = tempfile::tempdir().unwrap();
+        let (_tx, rx) = watch::channel(Arc::new(fixture()));
+        let (atx, _arx) = mpsc::channel(8);
+        let (htx, mut hrx) = mpsc::channel(1);
+        let sessions = SessionTokens::new();
+        let server = BridgeServer::start_with_hooks(
+            d.path().join("wb").join("bridge.sock"),
+            rx,
+            Arc::new(FakeProvider::default()),
+            atx,
+            sessions.clone(),
+            Some(htx),
+        )
+        .await
+        .unwrap();
+
+        let sid = SessionId("hook-s1".into());
+        let tok = sessions.mint(sid.clone());
+        sessions.set_label(&sid, "Claude Code · acme");
+
+        let ev = HookEvent::from_claude_hook_json(
+            "PreToolUse",
+            &serde_json::json!({
+                "tool_name": "Bash",
+                "tool_input": {
+                    "command": "clickhousectl cloud service list --api-secret topSecretVal --org acme"
+                },
+                "cwd": "/work/acme"
+            }),
+            "claude-code",
+        );
+
+        // Valid token: acknowledged, forwarded with session + label, secrets redacted.
+        let reply = send_hook(
+            server.path(),
+            &hello::hook_line("hook-s1", tok.expose(), &ev),
+        )
+        .await
+        .expect("wb_hook_ok reply");
+        let parsed: serde_json::Value = serde_json::from_str(reply.trim()).unwrap();
+        assert_eq!(parsed, serde_json::json!({"wb_hook_ok": true}));
+
+        // Second hook while the capacity-1 channel is full: still replies immediately (try_send).
+        let reply2 = send_hook(
+            server.path(),
+            &hello::hook_line("hook-s1", tok.expose(), &ev),
+        )
+        .await
+        .expect("wb_hook_ok reply even when channel full");
+        assert!(reply2.contains("wb_hook_ok"), "{reply2}");
+
+        let note = hrx.try_recv().expect("first notification queued");
+        assert_eq!(note.session, sid);
+        assert_eq!(note.label, "Claude Code · acme");
+        assert_eq!(note.event.kind, HookKind::PreToolUse);
+        assert!(note.event.is_chctl);
+        assert!(
+            !serde_json::to_string(&note.event)
+                .unwrap()
+                .contains("topSecretVal")
+        );
+
+        // Wrong token: closed without reply, nothing forwarded.
+        let other = SessionTokens::new().mint(SessionId("hook-s1".into()));
+        assert_eq!(
+            send_hook(
+                server.path(),
+                &hello::hook_line("hook-s1", other.expose(), &ev)
+            )
+            .await,
+            None
+        );
+        assert!(hrx.try_recv().is_err());
+
+        // Revoked session: rejected.
+        sessions.revoke(&sid);
+        assert_eq!(
+            send_hook(
+                server.path(),
+                &hello::hook_line("hook-s1", tok.expose(), &ev)
+            )
+            .await,
+            None
+        );
+        assert!(hrx.try_recv().is_err());
     }
 }

@@ -3,8 +3,9 @@
 //! ClickHouse target's DDL every 15 s. The first read of a source goes back
 //! [`Poller::days`] days; later reads start at its watermark.
 //!
-//! - DDL is read only from targets whose status is `Running`: an idle, stopped or awaking Cloud
-//!   service is never asked (a query would wake it), whatever its last answer said.
+//! - DDL is read only from running, non-prod ClickHouse targets (D-20): `prod`-tagged targets
+//!   and idle, stopped, or awaking Cloud services are never background-polled for
+//!   `system.query_log` DDL (a query would load production or wake an idle service).
 //! - A failed read backs off to 5 min; a good one returns to the normal cadence.
 //! - A Cloud org that answered exit 4 is held until [`Poller::auth_changed`]: a background poll
 //!   never starts the auth flow.
@@ -12,7 +13,7 @@
 use std::collections::BTreeMap;
 
 use super::{DAY, FIRST_LOAD_DAYS, SECOND, Ts, Watermark};
-use crate::{Engine, Status, TargetId};
+use crate::{Engine, Location, Status, TargetId};
 
 pub const JOURNAL_EVERY: Ts = 10 * SECOND;
 pub const CLOUD_EVERY: Ts = 60 * SECOND;
@@ -66,12 +67,20 @@ pub struct TargetView {
     pub id: TargetId,
     pub kind: Engine,
     pub status: Status,
+    pub location: Location,
+    pub is_prod: bool,
 }
 
 impl TargetView {
-    /// Running ClickHouse only: never an idle, stopped, starting or awaking service.
+    /// Running, non-prod ClickHouse only (D-20): never a `prod`-tagged target and never an idle,
+    /// stopped, starting, or awaking service.
+    pub fn eligible_for_background_ddl(&self) -> bool {
+        self.kind == Engine::ClickHouse && self.status == Status::Running && !self.is_prod
+    }
+
+    /// Alias for [`Self::eligible_for_background_ddl`].
     pub fn eligible(&self) -> bool {
-        self.kind == Engine::ClickHouse && self.status == Status::Running
+        self.eligible_for_background_ddl()
     }
 }
 
@@ -162,14 +171,14 @@ impl Poller {
         }
     }
 
-    /// Targets whose DDL read is due, with the time to read from; marks them busy. Only running
-    /// ClickHouse targets are ever returned.
+    /// Targets whose DDL read is due, with the time to read from; marks them busy. Only running,
+    /// non-prod ClickHouse targets are ever returned (D-20).
     pub fn due_ddl(&mut self, now: Ts, targets: &[TargetView]) -> Vec<(TargetId, Ts)> {
         self.ddl.retain(|t, _| targets.iter().any(|v| &v.id == t));
         let days = self.days;
         targets
             .iter()
-            .filter(|v| v.eligible())
+            .filter(|v| v.eligible_for_background_ddl())
             .filter_map(|v| {
                 let slot = self.ddl.entry(v.id.clone()).or_default();
                 slot.due(now).then(|| {

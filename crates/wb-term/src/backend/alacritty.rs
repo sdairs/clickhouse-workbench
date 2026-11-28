@@ -525,6 +525,10 @@ impl VtBackend for AlacrittyBackend {
         }
     }
 
+    fn bracketed_paste_mode(&self) -> bool {
+        self.term.mode().contains(TermMode::BRACKETED_PASTE)
+    }
+
     fn scroll_viewport(&mut self, lines: i32) {
         if lines != 0 {
             self.term.scroll_display(Scroll::Delta(lines));

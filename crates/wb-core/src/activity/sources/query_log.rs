@@ -183,7 +183,7 @@ WHERE event_date >= toDate({since}) - 1 AND event_time_microseconds > {since}
   AND is_initial_query = 1
 ORDER BY event_time_microseconds
 LIMIT {LIMIT}
-SETTINGS log_queries = 0"
+SETTINGS log_queries = 0, max_execution_time = 5, max_threads = 2"
     )
 }
 
@@ -298,7 +298,9 @@ mod tests {
         ));
         assert!(local.contains("AND type = 'QueryFinish'\n"));
         assert!(local.contains("AND is_initial_query = 1"));
-        assert!(local.contains("LIMIT 2000\nSETTINGS log_queries = 0"));
+        assert!(local.contains(
+            "LIMIT 2000\nSETTINGS log_queries = 0, max_execution_time = 5, max_threads = 2"
+        ));
         let cloud = ddl_sql(true, since, true);
         assert!(cloud.contains("FROM clusterAllReplicas('default', system.query_log)"));
         assert!(cloud.contains(

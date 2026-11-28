@@ -10,7 +10,7 @@ mod paste;
 
 pub use keys::key;
 pub use mouse::mouse;
-pub use paste::paste;
+pub use paste::{encode_draft_paste, paste};
 
 use crate::snapshot::Modes;
 

@@ -138,6 +138,18 @@ impl ChctlQueryApi {
     }
 }
 
+/// Whether `args` is a ClickHouse Cloud Query API command (`cloud service|clickhouse|ch query …`),
+/// accepting clickhousectl 0.6+'s canonical `clickhouse` / `ch` group spellings alongside the
+/// legacy `service` alias.
+pub fn is_cloud_query_command<S: AsRef<str>>(args: &[S]) -> bool {
+    let [first, group, verb, ..] = args else {
+        return false;
+    };
+    first.as_ref() == "cloud"
+        && wb_chctl::invocation::is_cloud_clickhouse_group(group.as_ref())
+        && verb.as_ref() == "query"
+}
+
 /// Whether `e` is chctl refusing to bind the API key because of `--no-auto-enable`, so the UI
 /// can offer "Enable Query API for this service". Until CHG-07 there is no error code for it,
 /// so this looks for the flag's name in chctl's message: the one text check in this crate.
@@ -424,5 +436,32 @@ mod tests {
         ));
         assert!(refused_auto_enable(&e));
         assert!(!refused_auto_enable(&QueryError::Timeout));
+    }
+
+    #[test]
+    fn cloud_query_command_recognizes_all_clickhouse_group_spellings() {
+        for group in ["service", "clickhouse", "ch"] {
+            assert!(
+                is_cloud_query_command(&["cloud", group, "query", "svc-1"]),
+                "{group}"
+            );
+            assert!(
+                is_cloud_query_command(&["cloud", group, "query"]),
+                "{group}"
+            );
+        }
+
+        for non_match in [
+            &["cloud", "service", "list"][..],
+            &["cloud", "clickhouse", "get"],
+            &["cloud", "ch", "list"],
+            &["cloud", "postgres", "query"],
+            &["local", "clickhouse", "query"],
+            &["cloud", "clickhouse"],
+            &["cloud"],
+            &[],
+        ] {
+            assert!(!is_cloud_query_command(non_match), "{non_match:?}");
+        }
     }
 }

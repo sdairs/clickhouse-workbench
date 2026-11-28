@@ -13,10 +13,12 @@
 
 pub mod context_file;
 pub mod hello;
+pub mod hooks;
 pub mod mcp;
 pub mod policy;
 pub mod snapshot;
 pub mod socket;
+pub mod staged_context;
 pub mod tools;
 
 use std::fmt;
@@ -28,12 +30,14 @@ use serde_json::{Value, json};
 use tokio::sync::oneshot;
 use wb_core::TargetId;
 
-pub use hello::{SessionInfo, SessionTokens, Token};
+pub use hello::{Handshake, SessionInfo, SessionTokens, Token};
+pub use hooks::{HookEvent, HookKind, HookNotification};
 pub use snapshot::{
     ContextSnapshot, LineageSummary, OpenQuery, ResultSummary, SchemaSummary, Selection,
     TargetSummary,
 };
 pub use socket::{BridgeServer, StartError};
+pub use staged_context::{StagedItem, StagedPrompt, stage_for_agent};
 
 /// The environment variables the shim reads (WB-045 sets them for each session).
 pub const ENV_SOCKET: &str = "WB_BRIDGE_SOCKET";

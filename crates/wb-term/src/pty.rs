@@ -43,6 +43,19 @@ impl PtyWriter {
             let _ = self.0.send(bytes);
         }
     }
+
+    /// Encode `text` as a non-submitting draft paste (D-22) and queue it for the writer thread.
+    ///
+    /// Returns [`io::ErrorKind::BrokenPipe`] if the writer thread has already stopped.
+    pub fn paste_draft(&self, text: &str, bracketed: bool) -> io::Result<()> {
+        let bytes = crate::input::encode_draft_paste(text, bracketed);
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        self.0
+            .send(bytes)
+            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "terminal PTY writer closed"))
+    }
 }
 
 /// The variable a fixture capture sets: the reader thread appends raw output to this file.
@@ -193,6 +206,15 @@ impl Pty {
         self.writer.write(bytes);
     }
 
+    /// Encode `text` as a non-submitting draft paste (D-22) and queue it for the child.
+    ///
+    /// Uses bracketed paste (`\x1b[200~…\x1b[201~`) when `bracketed` is `true`, and flattens
+    /// internal newlines to spaces when `false`. Trailing newlines are always stripped so the
+    /// draft never auto-submits.
+    pub fn paste_draft(&self, text: &str, bracketed: bool) -> io::Result<()> {
+        self.writer.paste_draft(text, bracketed)
+    }
+
     /// A handle for writing from elsewhere (a session answering device reports).
     pub fn writer(&self) -> PtyWriter {
         self.writer.clone()
@@ -335,5 +357,28 @@ mod tests {
         assert_eq!(get(&env, "LANG"), None);
         let env = child_env(kv(&[("LANG", "C")]), &SpawnSpec::default());
         assert_eq!(get(&env, "LANG"), Some("en_US.UTF-8"));
+    }
+
+    #[test]
+    fn writer_paste_draft_encodes_and_reports_closed_pipe() {
+        let (tx, rx) = mpsc::channel();
+        let writer = PtyWriter(tx);
+
+        assert!(writer.paste_draft("line 1\r\nline 2\n", true).is_ok());
+        assert_eq!(
+            rx.try_recv().ok(),
+            Some(b"\x1b[200~line 1\nline 2\x1b[201~".to_vec())
+        );
+
+        assert!(writer.paste_draft("line 1\r\nline 2\n", false).is_ok());
+        assert_eq!(rx.try_recv().ok(), Some(b"line 1 line 2".to_vec()));
+
+        // Empty or newline-only drafts are a no-op and queue nothing.
+        assert!(writer.paste_draft("\r\n\n", true).is_ok());
+        assert!(rx.try_recv().is_err());
+
+        drop(rx);
+        let err = writer.paste_draft("draft", true).err();
+        assert_eq!(err.map(|e| e.kind()), Some(io::ErrorKind::BrokenPipe));
     }
 }

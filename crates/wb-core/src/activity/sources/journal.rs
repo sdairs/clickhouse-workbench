@@ -179,12 +179,11 @@ impl JournalEntry {
         }
     }
 
-    /// A query path that can run DDL (`local client`, `cloud service query`).
+    /// A query path that can run DDL (`local client`, `cloud clickhouse|ch|service query`).
     pub fn runs_sql(&self) -> bool {
-        matches!(
-            self.command.as_str(),
-            "local client" | "cloud service query" | "remote query"
-        )
+        let words: Vec<&str> = self.command.split_whitespace().collect();
+        matches!(self.command.as_str(), "local client" | "remote query")
+            || wb_chctl::invocation::cloud_clickhouse_verb(&words) == Some("query")
     }
 
     /// Whether `ts` falls in this entry's run, widened by `slack` microseconds either side.

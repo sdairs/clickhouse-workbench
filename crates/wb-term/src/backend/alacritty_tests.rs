@@ -182,3 +182,21 @@ fn replay_matches_direct_feed() {
         BackendConfig::default().palette.ansi[1]
     );
 }
+
+#[test]
+fn bracketed_paste_mode_tracks_dec_mode_2004() {
+    let mut b = backend(40, 5);
+    let dyn_b: &dyn VtBackend = &b;
+    assert!(!dyn_b.bracketed_paste_mode());
+    assert!(!snap(&mut b).modes.bracketed_paste);
+
+    b.feed(b"\x1b[?2004h");
+    assert!(b.bracketed_paste_mode());
+    assert!(b.modes().bracketed_paste);
+    assert!(snap(&mut b).modes.bracketed_paste);
+
+    b.feed(b"\x1b[?2004l");
+    assert!(!b.bracketed_paste_mode());
+    assert!(!b.modes().bracketed_paste);
+    assert!(!snap(&mut b).modes.bracketed_paste);
+}

@@ -22,6 +22,7 @@ pub mod export;
 pub mod fake;
 pub mod http;
 pub mod lex;
+pub mod metadata_policy;
 pub mod progress;
 pub mod query_log;
 pub mod result;
@@ -32,3 +33,5 @@ pub mod split;
 pub mod sql_class;
 pub mod transport;
 pub mod types;
+
+pub use metadata_policy::{MetadataBudget, MetadataPolicy};

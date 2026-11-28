@@ -330,11 +330,7 @@ pub fn merge_key(inv: &Invocation) -> Option<String> {
     }
     let stdin = match &inv.stdin_secret {
         None => String::new(),
-        Some(s)
-            if inv
-                .args
-                .starts_with(&["cloud".into(), "service".into(), "query".into()]) =>
-        {
+        Some(s) if wb_chctl::invocation::cloud_clickhouse_verb(&inv.args) == Some("query") => {
             blake3::hash(s.expose().as_bytes()).to_hex().to_string()
         }
         Some(_) => return None,

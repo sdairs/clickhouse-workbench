@@ -17,6 +17,7 @@ use serde::Deserialize;
 use tokio::sync::watch;
 
 use crate::SessionId;
+use crate::hooks::HookEvent;
 use crate::policy::{ACTION_WINDOW, ACTIONS_PER_WINDOW};
 
 /// A session's token: 32 random bytes, as 64 lowercase hex characters. `Debug` never prints it.
@@ -151,6 +152,17 @@ impl SessionTokens {
             session: id,
             revoked,
         })
+    }
+
+    /// Checks a one-shot hook's session and token in constant time without counting a persistent
+    /// connection. Returns the verified session id and its current label.
+    pub fn verify_hook(&self, session: &str, token: &str) -> Option<(SessionId, String)> {
+        let given = unhex(token);
+        let g = self.lock();
+        let id = SessionId(session.to_owned());
+        let e = g.sessions.get(&id)?;
+        let ok = given.as_ref().is_some_and(|b| ct_eq(b, &e.token));
+        ok.then(|| (id, e.label.clone()))
     }
 
     pub(crate) fn disconnected(&self, s: &SessionId) {
@@ -296,7 +308,25 @@ fn uuid_like() -> [u8; 32] {
     out
 }
 
-/// The hello line's shape.
+/// The server's acknowledgement line for a valid `wb_hook` message.
+pub const HOOK_OK_REPLY: &str = "{\"wb_hook_ok\": true}";
+
+/// A parsed first line on `bridge.sock`: either a persistent MCP session hello or a one-shot
+/// ephemeral hook notification.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Handshake {
+    Mcp {
+        session: String,
+        token: String,
+    },
+    Hook {
+        session: String,
+        token: String,
+        event: Box<HookEvent>,
+    },
+}
+
+/// The nested hello line's shape (`{"wb_hello":{"v":1,"session":…,"token":…}}`).
 #[derive(Deserialize)]
 struct HelloLine {
     wb_hello: Hello,
@@ -309,15 +339,86 @@ struct Hello {
     token: String,
 }
 
-/// The session and token of a hello line, or `None` when it isn't one (or not version 1).
-pub fn parse(line: &str) -> Option<(String, String)> {
-    let h: HelloLine = serde_json::from_str(line.trim()).ok()?;
-    (h.wb_hello.v == 1).then_some((h.wb_hello.session, h.wb_hello.token))
+/// Flat hello line shape (`{"wb_hello":1,"session":…,"token":…}`).
+#[derive(Deserialize)]
+struct HelloLineFlat {
+    wb_hello: u32,
+    session: String,
+    token: String,
 }
 
-/// The hello line for `session` and `token` (what the shim sends).
+/// Flat one-shot hook line shape (`{"wb_hook":1,"session":…,"token":…,"event":…}`).
+#[derive(Deserialize)]
+struct HookLineFlat {
+    wb_hook: u32,
+    session: String,
+    token: String,
+    event: HookEvent,
+}
+
+/// Nested one-shot hook line shape (`{"wb_hook":{"v":1,"session":…,"token":…,"event":…}}`).
+#[derive(Deserialize)]
+struct HookLineNested {
+    wb_hook: HookBody,
+}
+
+#[derive(Deserialize)]
+struct HookBody {
+    v: u32,
+    session: String,
+    token: String,
+    event: HookEvent,
+}
+
+/// The session and token of an MCP hello line, or `None` when it isn't one (or not version 1).
+pub fn parse(line: &str) -> Option<(String, String)> {
+    let trimmed = line.trim();
+    if let Ok(h) = serde_json::from_str::<HelloLine>(trimmed) {
+        return (h.wb_hello.v == 1).then_some((h.wb_hello.session, h.wb_hello.token));
+    }
+    if let Ok(h) = serde_json::from_str::<HelloLineFlat>(trimmed) {
+        return (h.wb_hello == 1).then_some((h.session, h.token));
+    }
+    None
+}
+
+/// Parses either an MCP `wb_hello` or a one-shot `wb_hook` handshake line.
+pub fn parse_handshake(line: &str) -> Option<Handshake> {
+    if let Some((session, token)) = parse(line) {
+        return Some(Handshake::Mcp { session, token });
+    }
+    let trimmed = line.trim();
+    if let Ok(h) = serde_json::from_str::<HookLineFlat>(trimmed) {
+        return (h.wb_hook == 1).then_some(Handshake::Hook {
+            session: h.session,
+            token: h.token,
+            event: Box::new(h.event),
+        });
+    }
+    if let Ok(h) = serde_json::from_str::<HookLineNested>(trimmed) {
+        return (h.wb_hook.v == 1).then_some(Handshake::Hook {
+            session: h.wb_hook.session,
+            token: h.wb_hook.token,
+            event: Box::new(h.wb_hook.event),
+        });
+    }
+    None
+}
+
+/// The hello line for `session` and `token` (what `wb-bridge-stdio` sends).
 pub fn line(session: &str, token: &str) -> String {
     serde_json::json!({ "wb_hello": { "v": 1, "session": session, "token": token } }).to_string()
+}
+
+/// The one-shot hook line for `session`, `token` and `event` (what `wb-bridge-hook` sends).
+pub fn hook_line(session: &str, token: &str, event: &HookEvent) -> String {
+    serde_json::json!({
+        "wb_hook": 1,
+        "session": session,
+        "token": token,
+        "event": event,
+    })
+    .to_string()
 }
 
 #[cfg(test)]
@@ -375,9 +476,53 @@ mod tests {
         let l = line("s1", "ab");
         assert_eq!(parse(&l), Some(("s1".into(), "ab".into())));
         assert_eq!(
+            parse(r#"{"wb_hello":1,"session":"s1","token":"ab"}"#),
+            Some(("s1".into(), "ab".into()))
+        );
+        assert_eq!(
             parse(r#"{"wb_hello":{"v":2,"session":"s","token":"t"}}"#),
             None
         );
+        assert_eq!(parse(r#"{"wb_hello":2,"session":"s","token":"t"}"#), None);
         assert_eq!(parse(r#"{"jsonrpc":"2.0"}"#), None);
+    }
+
+    #[test]
+    fn hook_lines_round_trip_and_reject_bad_version() {
+        let ev = HookEvent::from_claude_hook_json(
+            "PreToolUse",
+            &serde_json::json!({
+                "tool_name": "Bash",
+                "tool_input": {"command": "chctl local status"},
+                "timestamp_ms": 12345
+            }),
+            "claude-code",
+        );
+        let l = hook_line("s1", "ab", &ev);
+        assert_eq!(
+            parse_handshake(&l),
+            Some(Handshake::Hook {
+                session: "s1".into(),
+                token: "ab".into(),
+                event: Box::new(ev.clone()),
+            })
+        );
+        assert_eq!(parse(&l), None);
+        let bad = serde_json::json!({"wb_hook": 2, "session": "s1", "token": "ab", "event": ev})
+            .to_string();
+        assert_eq!(parse_handshake(&bad), None);
+    }
+
+    #[test]
+    fn verify_hook_checks_token_without_bumping_connections() {
+        let t = SessionTokens::new();
+        let tok = t.mint(sid("a"));
+        t.set_label(&sid("a"), "Claude Code · acme");
+        let got = t.verify_hook("a", tok.expose());
+        assert_eq!(got, Some((sid("a"), "Claude Code · acme".into())));
+        assert_eq!(t.list()[0].connections, 0);
+        assert_eq!(t.verify_hook("a", &"00".repeat(32)), None);
+        t.revoke(&sid("a"));
+        assert_eq!(t.verify_hook("a", tok.expose()), None);
     }
 }
