@@ -23,7 +23,10 @@ recommendation; build agents treat the recommendation as taken until a person ch
 | D-16 | Theme: ClickHouse dark brand palette, dark only | Taken |
 | D-17 | ClickCode is a generic agent profile, no special integration | Taken |
 | D-18 | Cloud request budget (one token bucket, shared 429 pause) and one active organization scoping Cloud views | Taken |
-| D-19 | UX v2: projects hold local servers and one Cloud organization; no Inspector; terminal agents (`07-ux-v2.md`) | Proposed |
+| D-19 | UX v2: projects hold local servers and one Cloud organization; no Inspector; terminal agents (`07-ux-v2.md`) | Taken |
+| D-20 | Data-plane production safety: no background `system.*` polling on `prod` or idle Cloud targets; explicit intent, bounded queries, local-only auto fingerprinting | Taken |
+| D-21 | Hybrid local-to-Cloud promotion: deterministic DDL diffs for simple cases; structured context + "Send to agent" for complex promotions | Taken |
+| D-22 | Layered agent supervision and Send-to-Agent: staged context + bracketed paste (no Enter); 3-layer agent→Workbench visibility | Taken |
 
 ## D-01 — Rune
 
@@ -190,11 +193,57 @@ with 9 organizations and about 150 services. 64 of those calls got HTTP 429; the
 Rejected: concurrency limits per feature (they bound parallelism, not requests per second, and don't add up across
 features), and fetching every organization in the background "to be ready".
 
-## D-19 — UX v2: projects (proposed)
+## D-19 — UX v2: projects
 
-Agreed in a mock-up review on 2026-11-10; not built. A project is a folder plus its local servers plus at most one
-Cloud organization and that organization's API key. The sidebar lists projects; organizations not in a project are
-"unassigned". The Inspector and dock tabs go away, the project page (Map) replaces Fleet, and agents stay
-terminal-based. This replaces the active-organization half of D-18; the request budget half stands. One
-organization per project was chosen because an API key is scoped to one organization and saved per folder; the
-cost is that one organization's services cannot be split across projects. Full design: `07-ux-v2.md`.
+Agreed in a mock-up review on 2026-11-10 and taken as the product direction. A project is a folder plus its local
+servers plus at most one Cloud organization and that organization's API key. The sidebar lists projects;
+organizations not in a project are "unassigned". The Inspector and dock tabs go away, the project page (Map)
+replaces Fleet, and agents stay terminal-based. This replaces the active-organization half of D-18; the request
+budget half stands. One organization per project was chosen because an API key is scoped to one organization and
+saved per folder, and `clickhousectl 0.6.1`'s `cloud use` (`.clickhouse/context.json`) directly backs that model;
+the cost is that one organization's services cannot be split across projects. Full design: `07-ux-v2.md`.
+
+## D-20 — Data-plane production safety
+
+Opening the app or selecting a project must never cause background load on production clusters or wake idle Cloud
+services.
+
+- **No background data-plane polling on `prod` or idle Cloud targets.** Workbench never runs background `system.*`
+  polling, eager schema scraping, lineage extraction, or `system.query_log` scans on `prod`-tagged targets (or
+  idle Cloud services) merely from opening the app, expanding a project, or switching tabs.
+- **Explicit user intent, bounded queries, aggressive caching.** Data-plane queries on `prod` run only on explicit
+  user action (opening a view or pressing Refresh). All introspection queries on `prod` use bounded queries
+  (`LIMIT`, short time windows, and `SETTINGS log_queries = 0, max_execution_time = 5, max_threads = 2`) and cache
+  results aggressively across views.
+- **Local-only automatic schema fingerprinting.** `WB-047` automatic schema fingerprinting runs on local targets
+  (and explicitly opted-in non-prod targets) only — never on `prod` or idle Cloud services.
+
+## D-21 — Hybrid local-to-Cloud promotion (deterministic context + agent execution)
+
+Compare and Migration (`WB-039`, `WB-040`) keep simple deterministic DDL diffs (`CREATE` / `ALTER` between two
+schemas, generated into a query tab and never auto-applied per D-14).
+
+We explicitly do **not** over-engineer deterministic Rust translators for complex local-to-Cloud promotion edge
+cases: Cloud `SharedMergeTree` engine rewrites, ClickPipes equivalents for local Kafka or S3 table engines,
+Postgres CDC pipelines, or IAM/network bring-up. Instead, Workbench deterministically assembles structured local
+and target context (schemas, engines, settings, service metadata, diff summary) and hands it off to an agent via
+"Send to agent", letting the agent plan and execute the promotion under user supervision.
+
+## D-22 — Layered agent supervision and Send-to-Agent
+
+Agent integration runs in both directions without building a custom chat UI or mutating a user's global harness
+configuration.
+
+- **Workbench → Terminal ("Send to agent").** A default agent harness setting selects which terminal profile to
+  open or target. Workbench writes deterministic staged context files under
+  `.clickhouse/workbench/staged/<id>.md` and injects a reference into the terminal via bracketed paste
+  (`\x1b[200~…\x1b[201~`) with **no trailing Enter**, so the user can inspect, edit, or confirm before submitting.
+- **Agent → Workbench (three visibility layers):**
+  1. **`WB-047` zero-config watchers:** filesystem and state watchers over `.clickhouse/servers/*.json`,
+     `.clickhouse/context.json`, `.clickhouse/credentials.json`, the command journal, and local-only schema
+     fingerprints (D-20).
+  2. **Live subprocess inspection:** `sysinfo`-based inspection of active `clickhousectl` subprocesses running
+     under the terminal so Workbench shows in-flight CLI work in real time.
+  3. **Ephemeral per-session harness hooks:** where a harness supports session-scoped hook config (for example,
+     Claude Code `--settings <tmpdir>/settings.json` invoking `wb-bridge-hook` over `bridge.sock`), Workbench
+     wires hooks into a temporary per-session file with zero pollution of the user's global harness configs.

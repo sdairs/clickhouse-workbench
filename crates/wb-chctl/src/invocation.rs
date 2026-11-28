@@ -24,6 +24,27 @@ pub struct BudgetTicket {
 pub const READ_TIMEOUT: Duration = Duration::from_secs(30);
 /// Default timeout for a `mutating` invocation.
 pub const MUTATING_TIMEOUT: Duration = Duration::from_secs(120);
+/// The env var pinning clickhousectl's project root (0.6+), skipping parent discovery.
+pub const PROJECT_DIR_ENV: &str = "CLICKHOUSECTL_PROJECT_DIR";
+
+/// Whether `token` names the ClickHouse Cloud service command group: canonical `clickhouse`,
+/// visible alias `ch` (clickhousectl 0.6+), or compatibility alias `service`.
+pub fn is_cloud_clickhouse_group(token: &str) -> bool {
+    matches!(token, "clickhouse" | "ch" | "service")
+}
+
+/// The subcommand verb (e.g. `"list"`, `"get"`, `"query"`) when `args` is a
+/// `cloud clickhouse|ch|service <verb> …` command.
+pub fn cloud_clickhouse_verb<S: AsRef<str>>(args: &[S]) -> Option<&str> {
+    let [first, group, verb, ..] = args else {
+        return None;
+    };
+    if first.as_ref() == "cloud" && is_cloud_clickhouse_group(group.as_ref()) {
+        Some(verb.as_ref())
+    } else {
+        None
+    }
+}
 
 /// A clickhousectl invocation. Build with [`Invocation::new`] and the builder methods.
 ///
@@ -70,6 +91,16 @@ impl Invocation {
 
     pub fn cwd(mut self, p: impl Into<PathBuf>) -> Self {
         self.cwd = Some(p.into());
+        self
+    }
+
+    /// Sets [`PROJECT_DIR_ENV`] (`CLICKHOUSECTL_PROJECT_DIR`) for this invocation, cleanly
+    /// alongside or independent of [`Self::cwd`]. Calling it again replaces the previous value.
+    pub fn project_dir(mut self, p: impl Into<PathBuf>) -> Self {
+        let dir: PathBuf = p.into();
+        let value = dir.to_string_lossy().into_owned();
+        self.env.retain(|(k, _)| k != PROJECT_DIR_ENV);
+        self.env.push((PROJECT_DIR_ENV.to_owned(), value));
         self
     }
 
@@ -129,6 +160,19 @@ impl Invocation {
     /// A `cloud …` command: it talks to the ClickHouse Cloud API and is budgeted (D-18).
     pub fn is_cloud(&self) -> bool {
         self.args.first().is_some_and(|a| a == "cloud")
+    }
+
+    /// A `cloud clickhouse …`, `cloud ch …`, or `cloud service …` command.
+    pub fn is_cloud_clickhouse(&self) -> bool {
+        let Some(group) = self.args.get(1) else {
+            return false;
+        };
+        self.is_cloud() && is_cloud_clickhouse_group(group)
+    }
+
+    /// The subcommand verb of a `cloud clickhouse|ch|service <verb> …` invocation.
+    pub fn cloud_clickhouse_subcommand(&self) -> Option<&str> {
+        cloud_clickhouse_verb(&self.args)
     }
 
     /// The timeout that applies: the explicit one, else the read or mutating default.
@@ -260,5 +304,63 @@ mod tests {
                 .effective_timeout(),
             Duration::from_millis(5)
         );
+    }
+
+    #[test]
+    fn project_dir_sets_env_cleanly_with_or_without_cwd() {
+        let without_cwd = Invocation::new(["local", "clickhouse", "list"])
+            .project_dir(PathBuf::from("/fixture/acme"));
+        assert_eq!(without_cwd.cwd, None);
+        assert_eq!(
+            without_cwd.env,
+            [(PROJECT_DIR_ENV.to_owned(), "/fixture/acme".to_owned())]
+        );
+        assert_eq!(without_cwd.env_names(), [PROJECT_DIR_ENV]);
+        assert_eq!(
+            without_cwd.env_display(),
+            ["CLICKHOUSECTL_PROJECT_DIR=/fixture/acme"]
+        );
+
+        let with_cwd = Invocation::new(["cloud", "use"])
+            .cwd("/other/dir")
+            .project_dir(PathBuf::from("/fixture/first"))
+            .project_dir(PathBuf::from("/fixture/second"));
+        assert_eq!(with_cwd.cwd, Some(PathBuf::from("/other/dir")));
+        assert_eq!(
+            with_cwd.env,
+            [(PROJECT_DIR_ENV.to_owned(), "/fixture/second".to_owned())]
+        );
+    }
+
+    #[test]
+    fn cloud_clickhouse_classification_recognizes_all_spellings() {
+        for group in ["clickhouse", "ch", "service"] {
+            assert!(is_cloud_clickhouse_group(group), "{group}");
+            let inv = Invocation::new(["cloud", group, "list", "--json"]);
+            assert!(inv.is_cloud(), "{group}");
+            assert!(inv.is_cloud_clickhouse(), "{group}");
+            assert_eq!(inv.cloud_clickhouse_subcommand(), Some("list"), "{group}");
+            let args = ["cloud", group, "get"];
+            let verb = cloud_clickhouse_verb(&args);
+            assert_eq!(verb, Some("get"));
+        }
+
+        let no_verb = Invocation::new(["cloud", "clickhouse"]);
+        assert!(no_verb.is_cloud_clickhouse());
+        assert_eq!(no_verb.cloud_clickhouse_subcommand(), None);
+
+        for non_match in [
+            &["cloud", "postgres", "list"][..],
+            &["cloud", "org", "list"],
+            &["cloud", "use"],
+            &["local", "clickhouse", "list"],
+            &["local", "ch", "list"],
+            &["cloud"],
+        ] {
+            let inv = Invocation::new(non_match.iter().copied());
+            assert!(!inv.is_cloud_clickhouse(), "{non_match:?}");
+            assert_eq!(inv.cloud_clickhouse_subcommand(), None, "{non_match:?}");
+            assert_eq!(cloud_clickhouse_verb(non_match), None, "{non_match:?}");
+        }
     }
 }

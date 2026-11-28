@@ -62,7 +62,8 @@ Commands run with `--json` where they accept it (the exception is `cloud service
 | --- | --- | --- |
 | Auth state / identity | `cloud auth status --json` · `cloud auth whoami --json` | WB-016 |
 | OAuth login (read-only) | `cloud auth login --json` as a captured subprocess (`stream_lines`); show `Code:`/`URL:`, then read the trailing `{saved, identity, verification, warning?}` | WB-016 |
-| API key login (writes) | `cloud auth login --interactive --json` driven over a PTY (`wb_term::Pty`) so the secret never hits argv: key after `API Key: `, secret after `API Secret: ` (plus a short settle so rpassword has turned echo off); stdout and stderr share the PTY, so the report or envelope is the transcript's tail; CHG-08 | WB-016 |
+| Account signup | `cloud auth signup --json` (`0.6.1+`): opens the Cloud sign-up page in the user's browser and returns `{url, browser_opened}` | WB-016 |
+| API key login (writes) | No longer uses brittle `cloud auth login --interactive` over a PTY: Workbench supplies credentials via `.env` / environment variables (`CLICKHOUSE_CLOUD_API_KEY`, `CLICKHOUSE_CLOUD_API_SECRET`) or direct credential login (`cloud auth login --api-key … --api-secret … --json`, writing `.clickhouse/credentials.json` without a PTY); CHG-08 tracks stdin secret input if needed later | WB-016 |
 | Logout | `cloud auth logout [--oauth \| --api-keys] --json` (prints text even with `--json`; exit code only) | WB-016 |
 | Organizations | `cloud org list --json` (every 10 min) | WB-017 |
 | Services / detail | `cloud service list --org-id O --json` (bare array; only for *expanded* organizations, plus one fetch of an active one never loaded: every 30 s, 90 s unfocused, none after 60 s unfocused or while hidden, one refresh on focus; D-18, FU-21) · `cloud service get ID --org-id O --json` | WB-017, FU-21 |
@@ -88,10 +89,49 @@ Commands run with `--json` where they accept it (the exception is `cloud service
 | Update chctl | `clickhousectl update --json` (streamed; `{current_version, latest_version, action}`, action ∈ up_to_date, update_available, updated) · `update --check --json` to look without installing | WB-004, WB-050 |
 | Agent skills | `clickhousectl skills --agent <claude\|codex\|opencode\|…> --json`. Without `--global` and a TTY it installs into the cwd's project, and the universal `.agents/skills` target always too. No ClickCode value (`--agent agents` = universal only) | WB-045 |
 
+## clickhousectl 0.6.1 alignment
+
+The contract table above was initially captured against `0.5.0`/`0.5.1`. `clickhousectl 0.6.1` introduces several
+changes that Workbench aligns with (especially for UX v2, [D-19](04-decisions.md#d-19--ux-v2-projects)):
+
+- **`cloud clickhouse` (`ch`) replaces `cloud service`.** `clickhouse` is now the canonical subcommand with
+  visible alias `ch`; `service` remains as a hidden compatibility alias (and `cloud postgres` adds visible alias
+  `pg`). New commands emitted by Workbench should prefer `cloud clickhouse` while continuing to accept `service`
+  in allowlists and fixtures.
+- **`cloud use` (`.clickhouse/context.json`).** `clickhousectl cloud use --org-id <ID>` or `--org <NAME>`
+  (alias `--org-name`) pins one Cloud organization per project in `.clickhouse/context.json` (gitignored beside
+  `.clickhouse/credentials.json` and bound to the normalized API base URL). Bare `cloud use [--json]` prints the
+  pin; `cloud use --clear` removes it; explicit `--org`/`--org-id` overrides it. This natively backs UX v2's
+  one-org-per-project model.
+- **`cloud auth signup`.** Opens the ClickHouse Cloud sign-up page in a browser; with `--json`, returns
+  `{url, browser_opened}`.
+- **API-key login without `--interactive` PTY.** Workbench drops the brittle `cloud auth login --interactive`
+  over a PTY dance in favor of `.env` / environment variables (`CLICKHOUSE_CLOUD_API_KEY`,
+  `CLICKHOUSE_CLOUD_API_SECRET`) or direct credential login (`cloud auth login --api-key … --api-secret … --json`),
+  keeping credentials out of the command log via `Secret` redaction.
+- **`CLICKHOUSECTL_PROJECT_DIR` and `.clickhouse/` parent-directory walk-up.** Setting
+  `CLICKHOUSECTL_PROJECT_DIR=<dir>` explicitly pins the project root and skips discovery (rejecting missing,
+  non-directory, or `$HOME` paths). When unset, `clickhousectl` now walks upward from `cwd` to the nearest
+  user-owned `.clickhouse/` directory (like Git), stopping before `$HOME` so `~/.clickhouse/` remains global
+  state — meaning commands and terminal agents work from any subdirectory of a project.
+- **`debug-log` JSONL feature (proto-`CHG-02`).** An internal, non-default Cargo feature (`--features debug-log`,
+  never shipped in released binaries) that, when `CLICKHOUSECTL_DEBUG_LOG=<path>` is set, appends one unredacted
+  JSON line per invocation (`argv`, `cwd`, `CLICKHOUSE_*`/`CLICKHOUSECTL_*`/`CHCTL_*` env, `.env` vars, detected
+  agent, `json_output`, `outcome`, `exit_code`, `duration_ms`). Useful as a prototype for the structured command
+  journal (`CHG-02`), though not a substitute for a redacted, release-shipped journal.
+- **Cloud Postgres graduation from Beta.** `cloud postgres` (`pg`) graduated from Beta and expanded beyond the
+  0.5.1 surface: `--standby-count` (0–2, validated against `--ha-type`) on `create`/`update`,
+  `--deletion-protection` on `update`, `cloud postgres private-endpoint` (`get`/`create`/`update`/`delete`, AWS
+  PrivateLink, Beta), and operational/observability coverage including blocking queries, `logs`, `metrics`,
+  `slow-queries`, `prometheus`, and `backup list`.
+
 ## Rules the app follows
 
-1. **Never put secrets or SQL in argv.** SQL and secrets go on stdin. Where chctl only accepts a secret as a flag,
-   the app uses the command's interactive mode over a PTY or lets chctl generate the secret.
+1. **Avoid leaking secrets or SQL in argv.** SQL goes on stdin (`--queries-file -`, `--sql-file -`); generated
+   passwords use `--generate` or server generation. For API-key login, Workbench drops brittle `--interactive`
+   over a PTY in favor of `.env` / environment variables (`CLICKHOUSE_CLOUD_API_KEY`,
+   `CLICKHOUSE_CLOUD_API_SECRET`) or direct credential login with `Secret` redaction in logs (CHG-08 tracks
+   stdin secret input if added to chctl later).
 2. **No `--wait`.** Mutations return when accepted; jobs poll the getter with backoff (2 s → 15 s cap) until the
    target state. Timeouts per [automation reference](../../docs/reference/automation.md#wait-for-completion-and-retry-deliberately).
 3. **Never retry writes blindly.** A Query API timeout may have completed; a failed mutation may have partly
@@ -130,4 +170,4 @@ tests + docs) if the prototype graduates; until then the prototype uses the fall
 | One state vocabulary | Local `running: bool` vs Cloud's 14 states vs Postgres | Map per command in `wb-chctl` | CHG-05 |
 | Progress as JSON lines | Install and image-pull progress | Indeterminate spinner | CHG-06 |
 | Query API: JSON errors and settings | `cloud service query` with `--format` + JSON error envelope, and `--setting K=V` (for `readonly`, `log_comment`) | Exit status only; prod read-only enforced in the app | CHG-07 |
-| Login secret from stdin | `cloud auth login --api-key K` reading the secret from stdin | `--interactive` over a PTY | CHG-08 |
+| Login secret from stdin | `cloud auth login --api-key K` reading the secret from stdin | `.env` / env vars or direct credential login (dropped `--interactive` PTY) | CHG-08 |

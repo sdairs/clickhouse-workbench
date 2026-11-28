@@ -362,7 +362,7 @@ mod tests {
             k.key_id.as_deref(),
             Some("00000000-0000-4000-8000-000000000009")
         );
-        assert_eq!(k.name.as_deref(), Some("workbench-dev"));
+        assert_eq!(k.name.as_deref(), Some("acme-example-key"));
     }
 
     #[test]

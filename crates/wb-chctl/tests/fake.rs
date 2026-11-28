@@ -148,6 +148,31 @@ fn matching_cwd_and_env() {
 }
 
 #[test]
+fn matching_project_dir_and_cloud_clickhouse_aliases() {
+    let (f, _) = fake_of(&format!(
+        r#"{HEAD}
+        [[rule]]
+        argv = ["cloud", "service", "list", "--org-id", "*", "--json"]
+        stdout_inline = "listed"
+        [[rule]]
+        argv = ["cloud", "use", "--json"]
+        env = {{ CLICKHOUSECTL_PROJECT_DIR = "*/acme" }}
+        stdout = "chctl/cloud-use.pinned.json"
+        "#
+    ));
+    for group in ["service", "clickhouse", "ch"] {
+        let call = inv(&["cloud", group, "list", "--org-id", "o", "--json"]);
+        assert_eq!(stdout(f.respond_now(&call)), "listed", "{group}");
+    }
+    let ok = inv(&["cloud", "use", "--json"]).project_dir(PathBuf::from("/home/user/acme"));
+    let out = stdout(f.respond_now(&ok));
+    let pinned: wb_chctl::models::cloud_use::CloudUse = wb_chctl::decode(&out).unwrap();
+    assert!(pinned.is_pinned());
+    let miss = inv(&["cloud", "use", "--json"]).project_dir(PathBuf::from("/home/user/other"));
+    assert!(f.respond_now(&miss).is_err());
+}
+
+#[test]
 fn when_and_set_flags() {
     let (f, _) = fake_of(&format!(
         r#"{HEAD}
@@ -624,20 +649,34 @@ fn fixtures_dir_resolves_at_run_time() {
     let got = fake::fixtures_dir_from(Some(other.clone().into()), None, None);
     assert_eq!(got, other);
 
-    // From inside the workbench (a crate dir, as `cargo test` runs), and from the checkout
-    // root above it.
+    // From the repo root and from a crate dir (as `cargo test` runs).
+    let from_root = fake::fixtures_dir_from(None, Some(workbench.clone()), None);
+    assert_eq!(from_root, workbench.join("fixtures"));
     let from_crate = fake::fixtures_dir_from(None, Some(workbench.join("crates/wb-chctl")), None);
     assert_eq!(from_crate, workbench.join("fixtures"));
-    if let Some(root) = workbench.parent() {
-        let from_root = fake::fixtures_dir_from(None, Some(root.to_owned()), None);
-        assert_eq!(from_root, workbench.join("fixtures"));
-    }
 
-    // The cwd beats the executable, which beats the build-time path.
+    // Both standalone repos (`<repo>/fixtures`) and nested `checkout/workbench/fixtures` layouts
+    // resolve from inside the repo, from a nested checkout parent, and from the executable path,
+    // with cwd beating exe, which beats the build-time path.
     let dir = tempfile::tempdir().unwrap();
+    let standalone = dir.path().join("standalone");
+    std::fs::create_dir_all(standalone.join("fixtures/scenarios")).unwrap();
+    std::fs::create_dir_all(standalone.join("crates/wb-chctl")).unwrap();
+    assert_eq!(
+        fake::fixtures_dir_from(None, Some(standalone.clone()), None),
+        standalone.join("fixtures")
+    );
+    assert_eq!(
+        fake::fixtures_dir_from(None, Some(standalone.join("crates/wb-chctl")), None),
+        standalone.join("fixtures")
+    );
+
     let copy = dir.path().join("checkout/workbench");
     std::fs::create_dir_all(copy.join("fixtures/scenarios")).unwrap();
     std::fs::create_dir_all(copy.join("crates/wb-chctl")).unwrap();
+    let from_nested_root = fake::fixtures_dir_from(None, Some(dir.path().join("checkout")), None);
+    assert_eq!(from_nested_root, copy.join("fixtures"));
+
     let exe = copy.join("target/debug/deps/fake-0123");
     let got = fake::fixtures_dir_from(None, Some(dir.path().join("nowhere")), Some(exe.clone()));
     assert_eq!(got, copy.join("fixtures"));

@@ -40,17 +40,35 @@ impl Pattern {
 }
 
 /// Whether `args` match `pattern`. Tokens compare exactly; `--json` is a normal token.
+///
+/// For `cloud <group> …`, `clickhouse`, `ch` and `service` match each other (matching
+/// clickhousectl 0.6+'s canonical name, visible alias and hidden compatibility alias).
 pub fn argv_matches(pattern: &[Pattern], args: &[String]) -> bool {
+    let is_cloud = matches!(pattern.first(), Some(Pattern::Exact(t)) if t == "cloud")
+        && args.first().map(String::as_str) == Some("cloud");
     let mut i = 0;
     for p in pattern {
         match p {
             Pattern::Tail => return true,
             Pattern::One if i < args.len() => i += 1,
-            Pattern::Exact(t) if args.get(i) == Some(t) => i += 1,
+            Pattern::Exact(t) if token_matches(is_cloud, i, t, args.get(i)) => i += 1,
             _ => return false,
         }
     }
     i == args.len()
+}
+
+fn token_matches(is_cloud: bool, index: usize, expected: &str, actual: Option<&String>) -> bool {
+    let Some(actual) = actual else {
+        return false;
+    };
+    if actual == expected {
+        return true;
+    }
+    index == 1
+        && is_cloud
+        && crate::invocation::is_cloud_clickhouse_group(expected)
+        && crate::invocation::is_cloud_clickhouse_group(actual)
 }
 
 /// Shell-style glob over a whole string: `*` matches any run of characters (`/` included), `?`
@@ -112,6 +130,36 @@ mod tests {
         assert!(!argv_matches(&exact, &s(&["local", "list", "--json", "x"])));
         assert!(Pattern::parse_argv(&s(&["**", "x"])).is_err());
         assert!(Pattern::parse_argv(&[]).is_err());
+    }
+
+    #[test]
+    fn cloud_clickhouse_aliases_match_each_other_only_in_cloud_group_position() {
+        for rule_group in ["service", "clickhouse", "ch"] {
+            let p = pat(&["cloud", rule_group, "get", "*", "**"]);
+            for call_group in ["service", "clickhouse", "ch"] {
+                assert!(
+                    argv_matches(&p, &s(&["cloud", call_group, "get", "svc-1", "--json"])),
+                    "rule {rule_group} vs call {call_group}"
+                );
+            }
+            assert!(!argv_matches(
+                &p,
+                &s(&["cloud", "postgres", "get", "svc-1", "--json"])
+            ));
+        }
+
+        // Local clickhouse does not alias `service`, and later positional tokens stay exact.
+        let local = pat(&["local", "clickhouse", "list"]);
+        assert!(!argv_matches(&local, &s(&["local", "service", "list"])));
+        let named = pat(&["cloud", "service", "get", "service"]);
+        assert!(argv_matches(
+            &named,
+            &s(&["cloud", "clickhouse", "get", "service"])
+        ));
+        assert!(!argv_matches(
+            &named,
+            &s(&["cloud", "clickhouse", "get", "clickhouse"])
+        ));
     }
 
     #[test]

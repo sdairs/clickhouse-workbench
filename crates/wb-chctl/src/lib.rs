@@ -22,7 +22,7 @@ pub mod stream;
 pub use envelope::{ErrorEnvelope, Guidance};
 pub use error::ChctlError;
 pub use fake::FakeChctl;
-pub use invocation::{BudgetTicket, Invocation};
+pub use invocation::{BudgetTicket, Invocation, PROJECT_DIR_ENV};
 pub use locate::{LocateError, Located, MIN_VERSION, locate};
 pub use record::{CommandRecord, CommandSink, CommandTracker, Outcome, VecSink};
 pub use runner::{ChctlRunner, RunnerConfig};

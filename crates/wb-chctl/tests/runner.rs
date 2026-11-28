@@ -466,6 +466,42 @@ async fn cwd_is_passed() {
 }
 
 #[tokio::test]
+async fn project_dir_is_passed_with_or_without_cwd() {
+    let (r, _) = runner();
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("proj");
+    let other_cwd = dir.path().join("cwd");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::create_dir_all(&other_cwd).unwrap();
+
+    let dump1 = dir.path().join("env1");
+    let inv1 = Invocation::new(["a"])
+        .project_dir(project.clone())
+        .env("STUB_ENV_DUMP", dump1.to_str().unwrap());
+    let out1 = r.run(inv1).await.unwrap();
+    assert_eq!(
+        env_get(&read_env(&dump1), wb_chctl::PROJECT_DIR_ENV),
+        Some(project.to_str().unwrap())
+    );
+    assert!(
+        out1.record
+            .env_names
+            .contains(&wb_chctl::PROJECT_DIR_ENV.to_owned())
+    );
+
+    let inv2 = Invocation::new(["a"])
+        .cwd(&other_cwd)
+        .project_dir(project.clone())
+        .env("STUB_ENV_DUMP", "env2");
+    r.run(inv2).await.unwrap();
+    let env2 = read_env(&other_cwd.join("env2"));
+    assert_eq!(
+        env_get(&env2, wb_chctl::PROJECT_DIR_ENV),
+        Some(project.to_str().unwrap())
+    );
+}
+
+#[tokio::test]
 async fn secrets_reach_the_child_but_never_the_record() {
     let (r, sink) = runner();
     let dir = tempfile::tempdir().unwrap();

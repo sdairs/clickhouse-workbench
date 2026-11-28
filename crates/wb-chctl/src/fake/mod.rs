@@ -319,10 +319,11 @@ fn find_workbench(start: &Path) -> Option<PathBuf> {
 
 /// The fixtures of the checkout this crate was compiled in: the last resort.
 fn built_fixtures_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures")
-        .components()
-        .collect()
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    match manifest.parent().and_then(Path::parent) {
+        Some(root) => root.join("fixtures"),
+        None => manifest.join("../../fixtures").components().collect(),
+    }
 }
 
 /// `workbench/fixtures/scenarios/`.

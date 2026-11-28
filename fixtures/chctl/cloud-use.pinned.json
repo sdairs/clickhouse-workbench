@@ -1,0 +1,8 @@
+{
+  "org": {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "name": "Acme Example"
+  },
+  "api_url": "https://api.clickhouse.cloud/v1",
+  "path": ".clickhouse/context.json"
+}
