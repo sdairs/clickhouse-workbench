@@ -13,7 +13,8 @@
 //! `lineage/diagnostics` (+ `lineage/diagnostic/<i>`), `lineage/warning/<i>`, `lineage/refresh`,
 //! `lineage/fit`, `lineage/canvas`, `lineage/world`, `lineage/headers`, `lineage/edges`,
 //! `lineage/edges-lit`, `lineage/node/<NodeId>`, `lineage/search`, `lineage/empty`,
-//! `lineage/loading`, `lineage/error` (+ `lineage/error/details`, `lineage/retry`); the inspector's
+//! `lineage/loading`, `lineage/error` (+ `lineage/error/details`, `lineage/retry`),
+//! `lineage/send-to-agent`; the inspector's
 //! `inspector/lineage/{summary,ddl,upstream,downstream,edges,actions}`.
 
 pub mod canvas;

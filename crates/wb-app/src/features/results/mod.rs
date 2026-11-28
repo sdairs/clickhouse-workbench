@@ -8,7 +8,7 @@
 //! Keys: `results/area`, `results/entries`, `results/entry/<i>`, `results/panes`,
 //! `results/pane/<id>`, `results/grid`, `results/cell/<row>-<col>`, `results/cap-notice`,
 //! `results/sort-notice`, `results/sort-spinner`, `results/empty-rows`, `results/loading`,
-//! `results/expand`, `results/messages`, `results/raw`, `results/menu`, `results/copy-ask`.
+//! `results/expand`, `results/messages`, `results/send-to-agent`, `results/raw`, `results/menu`, `results/copy-ask`.
 
 pub mod cell;
 pub mod copy;

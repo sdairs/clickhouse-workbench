@@ -5,13 +5,18 @@
 //! (chart, stats, explain). A pane's `view` draws the active entry of query tab `TabId`; its
 //! `available` hides its sub-tab for entries it has nothing for.
 
+use std::path::{Path, PathBuf};
+
 use rune::{El, GrowthSpec, ScrollSpec, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, SegmentedControl};
+use wb_bridge::StagedItem;
+use wb_core::TargetId;
 use wb_query::error::QueryError;
 
 use super::entries::spaced;
 use super::{ActiveEntry, ResultEntry};
 use crate::feature::ViewCtx;
+use crate::features::jobs::{ToastKind, ToastSpec};
 use crate::features::query::state::{EntryState, RunOutcome};
 use crate::shell::TabId;
 use crate::state::AppState;
@@ -413,8 +418,9 @@ fn messages(s: &AppState, id: TabId, e: &ResultEntry, vcx: &mut ViewCtx<'_>) -> 
                 }
                 m = m.child(b);
             }
+            let mut actions = row().gap(8.0).center_y().flex_wrap();
             if wb_query::chctl::refused_auto_enable(err) {
-                m = m.child(
+                actions = actions.child(
                     Button::new("Enable Query API…")
                         .control_size(ControlSize::Small)
                         .variant(ButtonVariant::Warning)
@@ -425,6 +431,16 @@ fn messages(s: &AppState, id: TabId, e: &ResultEntry, vcx: &mut ViewCtx<'_>) -> 
                         .key("query/enable-query-api"),
                 );
             }
+            actions = actions.child(
+                Button::new("Send to agent")
+                    .control_size(ControlSize::Small)
+                    .variant(ButtonVariant::Outline)
+                    .help("Stage this query error and open an agent session")
+                    .on_press(move |s: &mut AppState| send_error_to_agent(s, id))
+                    .build(k)
+                    .key("results/send-to-agent"),
+            );
+            m = m.child(actions);
         }
         (EntryState::Done(RunOutcome::Cancelled), _) => {
             let may = matches!(e.error, Some(QueryError::Cancelled { may_complete: true }));
@@ -568,6 +584,84 @@ fn raw(e: &ResultEntry, vcx: &mut ViewCtx<'_>) -> El {
     c
 }
 
+/// Builds a [`StagedItem::QueryError`] from query tab `id`'s active failed result entry.
+pub fn build_query_error_staged_item(s: &AppState, id: TabId) -> Option<StagedItem> {
+    let tab = s.query.tabs.get(&id)?;
+    let entry = tab.results.active_entry()?;
+    let err = entry.error.as_ref()?;
+    let target = tab
+        .target
+        .as_ref()
+        .map(|tid| {
+            s.inventory
+                .store
+                .get(tid)
+                .map_or_else(|| tid.key(), |t| t.display_name.clone())
+        })
+        .unwrap_or_else(|| "unknown target".to_owned());
+    let (error_code, error_message) = match err {
+        QueryError::Server(se) => (Some(se.code), se.message.clone()),
+        other => (None, other.to_string()),
+    };
+    let sql = if entry.sql.trim().is_empty() {
+        tab.edit.text.clone()
+    } else {
+        entry.sql.to_string()
+    };
+    Some(StagedItem::QueryError {
+        target,
+        database: tab.database.clone(),
+        sql,
+        error_code,
+        error_message,
+    })
+}
+
+fn query_project_dir(s: &AppState, id: TabId) -> Option<PathBuf> {
+    s.projects.active_path().map(Path::to_path_buf).or_else(|| {
+        match s.query.tabs.get(&id).and_then(|t| t.target.as_ref()) {
+            Some(
+                TargetId::LocalClickHouse { project, .. } | TargetId::LocalPostgres { project, .. },
+            ) => Some(project.clone()),
+            _ => None,
+        }
+    })
+}
+
+fn push_send_toast(s: &mut AppState, title: &str, body: String, kind: ToastKind) {
+    s.agents.toast_seq += 1;
+    s.toasts.push(ToastSpec {
+        key: format!("results-send-agent-{}", s.agents.toast_seq),
+        title: title.to_owned(),
+        body: Some(body),
+        kind,
+        action: None,
+    });
+}
+
+fn send_error_to_agent(s: &mut AppState, id: TabId) {
+    let Some(item) = build_query_error_staged_item(s, id) else {
+        return;
+    };
+    let Some(project_dir) = query_project_dir(s, id) else {
+        push_send_toast(
+            s,
+            "Open a project first",
+            "Open a project folder before sending a query error to an agent.".to_owned(),
+            ToastKind::Info,
+        );
+        return;
+    };
+    if let Err(e) = crate::features::agents::send_to_agent(s, &project_dir, item) {
+        push_send_toast(
+            s,
+            "Could not send query error to agent",
+            e,
+            ToastKind::Failure,
+        );
+    }
+}
+
 fn lower_first(s: &str) -> String {
     let mut c = s.chars();
     match c.next() {
@@ -577,6 +671,7 @@ fn lower_first(s: &str) -> String {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
 
@@ -616,5 +711,74 @@ mod tests {
         ids.dedup();
         assert_eq!(ids.len(), n);
         assert!(ids.iter().all(|i| !i.contains('/')));
+    }
+
+    #[test]
+    fn build_query_error_staged_item_captures_sql_target_db_code_and_message() {
+        let mut s = AppState::default();
+        super::super::scenes::multi(&mut s);
+        let id = crate::features::query::active(&s).expect("active query tab");
+
+        let item = build_query_error_staged_item(&s, id).expect("staged query error");
+        let StagedItem::QueryError {
+            ref target,
+            ref database,
+            ref sql,
+            error_code,
+            ref error_message,
+        } = item
+        else {
+            panic!("expected StagedItem::QueryError, got {item:?}");
+        };
+        assert_eq!(target, "default");
+        assert_eq!(database.as_deref(), Some("analytics"));
+        assert!(sql.contains("analytics.missing"), "{sql}");
+        assert_eq!(error_code, Some(60));
+        assert!(
+            error_message.contains("analytics.missing"),
+            "{error_message}"
+        );
+
+        let md = wb_bridge::staged_context::render_markdown(&item);
+        assert!(md.contains("# Query Error"), "{md}");
+        assert!(md.contains("60"), "{md}");
+        assert!(md.contains("analytics.missing"), "{md}");
+    }
+
+    #[test]
+    fn send_error_to_agent_toasts_gracefully_without_open_project() {
+        let mut s = AppState::default();
+        let id = crate::features::query::new_tab(&mut s);
+        {
+            let tab = s.query.tab_mut(id);
+            tab.target = Some(TargetId::CloudService {
+                org: "org-1".into(),
+                id: "svc-1".into(),
+            });
+            tab.database = Some("default".into());
+            tab.set_text("SELECT * FROM nope");
+            let mut entry = ResultEntry::new(
+                std::sync::Arc::from("SELECT * FROM nope"),
+                wb_query::split::StatementKind::Select,
+                0..18,
+            );
+            entry.state = EntryState::Done(RunOutcome::Error);
+            entry.error = wb_query::error::parse_exception(super::super::scenes::UNKNOWN_TABLE)
+                .map(QueryError::Server);
+            tab.results.entries.push(entry);
+            tab.results.active = 0;
+        }
+        assert_eq!(s.toasts.len(), 0);
+        send_error_to_agent(&mut s, id);
+        assert_eq!(s.toasts.len(), 1);
+    }
+
+    #[test]
+    fn error_messages_view_shows_send_to_agent_button() {
+        let rt = super::super::layout_tests::settled(super::super::scenes::multi);
+        assert!(
+            rt.find("results/send-to-agent").is_some(),
+            "results/send-to-agent button missing on error view"
+        );
     }
 }

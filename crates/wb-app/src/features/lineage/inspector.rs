@@ -4,13 +4,18 @@
 //! (Open table, Query this, Copy name); and, as the shell's Commands section, where the facts came
 //! from: the `system.tables` query, or `clickhousectl cloud clickpipe get` for a pipe.
 
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
 use rune::{El, col, rich, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
+use wb_bridge::StagedItem;
 use wb_core::TargetId;
-use wb_lineage::{Node, NodeId, NodeKind, NodeState};
+use wb_lineage::{Graph, Node, NodeId, NodeKind, NodeState};
 
 use super::{KIND, LineageTab, Shown, cards, source, view};
 use crate::feature::{Inspector, Selection, ViewCtx};
+use crate::features::jobs::{ToastKind, ToastSpec};
 use crate::shell::TabId;
 use crate::state::AppState;
 
@@ -334,6 +339,7 @@ fn body(s: &AppState, id: TabId, tab: &LineageTab, sh: &Shown, n: &Node, vcx: &V
         .key("inspector/lineage/actions")
         .w_full()
         .gap(6.0)
+        .flex_wrap()
         .child(
             small("Open table")
                 .disabled(n.database.is_none() || n.kind == NodeKind::Missing)
@@ -351,11 +357,137 @@ fn body(s: &AppState, id: TabId, tab: &LineageTab, sh: &Shown, n: &Node, vcx: &V
                 .key("inspector/lineage/query"),
         );
     }
-    actions = actions.child(
-        small("Copy name")
-            .on_press_tx(move |_: &mut AppState, tx| tx.copy(copy.clone()))
-            .build(k)
-            .key("inspector/lineage/copy"),
-    );
+    actions = actions
+        .child(
+            small("Copy name")
+                .on_press_tx(move |_: &mut AppState, tx| tx.copy(copy.clone()))
+                .build(k)
+                .key("inspector/lineage/copy"),
+        )
+        .child(
+            small("Send to agent")
+                .help("Stage this node's lineage neighborhood and open an agent session")
+                .on_press(move |s: &mut AppState| send_to_agent(s, id))
+                .build(k)
+                .key("lineage/send-to-agent"),
+        );
     out.child(actions)
+}
+
+fn format_lineage_node(graph: &Graph, nid: &NodeId) -> String {
+    let Some(n) = graph.node(nid) else {
+        return nid.to_string();
+    };
+    let name = match &n.database {
+        Some(db) => format!("{db}.{}", n.name),
+        None if !n.label.is_empty() => n.label.clone(),
+        None => n.id.to_string(),
+    };
+    let subtitle = cards::subtitle(n);
+    match n.engine.as_deref().filter(|e| !e.is_empty()) {
+        Some(eng) if eng != subtitle => format!("{name} ({subtitle}, {eng})"),
+        Some(eng) => format!("{name} ({eng})"),
+        None => format!("{name} ({subtitle})"),
+    }
+}
+
+/// Builds a [`StagedItem::Lineage`] for the selected node of lineage tab `id`.
+pub fn build_lineage_staged_item(s: &AppState, id: TabId) -> Option<StagedItem> {
+    let tab = s.lineage.tabs.get(&id)?;
+    let focus_id = tab.selected.as_ref()?;
+    let data = s.lineage.data(&tab.target);
+    let graph = data
+        .map(|d| &d.graph)
+        .or_else(|| tab.shown.as_ref().map(|sh| &sh.graph))?;
+    let focus = graph.node(focus_id)?;
+    let focus_node = match &focus.database {
+        Some(db) => format!("{db}.{}", focus.name),
+        None if !focus.label.is_empty() => focus.label.clone(),
+        None => focus.id.to_string(),
+    };
+    let upstream_ids = graph.upstream(focus_id);
+    let downstream_ids = graph.downstream(focus_id);
+
+    let upstream: Vec<String> = upstream_ids
+        .iter()
+        .map(|nid| format_lineage_node(graph, nid))
+        .collect();
+    let downstream: Vec<String> = downstream_ids
+        .iter()
+        .map(|nid| format_lineage_node(graph, nid))
+        .collect();
+
+    let mut pipes = BTreeSet::new();
+    if let Some(d) = data {
+        for pipe in &d.inputs.clickpipes {
+            let name = pipe
+                .name
+                .as_deref()
+                .filter(|n| !n.is_empty())
+                .or(pipe.id.as_deref())
+                .unwrap_or("unnamed ClickPipe");
+            let state = pipe.state.as_deref().unwrap_or("unknown");
+            pipes.insert(format!("{name} ({state})"));
+        }
+    }
+    if pipes.is_empty() {
+        for nid in std::iter::once(focus_id)
+            .chain(upstream_ids.iter())
+            .chain(downstream_ids.iter())
+        {
+            if let Some(n) = graph.node(nid)
+                && n.kind == NodeKind::ClickPipe
+            {
+                pipes.insert(format_lineage_node(graph, nid));
+            }
+        }
+    }
+
+    Some(StagedItem::Lineage {
+        target: super::target_name(s, &tab.target),
+        focus_node,
+        upstream,
+        downstream,
+        clickpipes: pipes.into_iter().collect(),
+    })
+}
+
+fn lineage_project_dir(s: &AppState, id: TabId) -> Option<PathBuf> {
+    s.projects.active_path().map(Path::to_path_buf).or_else(|| {
+        let tab = s.lineage.tabs.get(&id)?;
+        match &tab.target {
+            TargetId::LocalClickHouse { project, .. } | TargetId::LocalPostgres { project, .. } => {
+                Some(project.clone())
+            }
+            _ => None,
+        }
+    })
+}
+
+/// Stages the selected lineage node's neighborhood and hands it off to a terminal agent (D-22).
+pub fn send_to_agent(s: &mut AppState, id: TabId) {
+    let Some(item) = build_lineage_staged_item(s, id) else {
+        return;
+    };
+    let Some(project_dir) = lineage_project_dir(s, id) else {
+        s.agents.toast_seq += 1;
+        s.toasts.push(ToastSpec {
+            key: format!("lineage-send-agent-{}", s.agents.toast_seq),
+            title: "Open a project first".into(),
+            body: Some("Open a project folder before sending lineage context to an agent.".into()),
+            kind: ToastKind::Info,
+            action: None,
+        });
+        return;
+    };
+    if let Err(e) = crate::features::agents::send_to_agent(s, &project_dir, item) {
+        s.agents.toast_seq += 1;
+        s.toasts.push(ToastSpec {
+            key: format!("lineage-send-agent-{}", s.agents.toast_seq),
+            title: "Could not send lineage context to agent".into(),
+            body: Some(e),
+            kind: ToastKind::Failure,
+            action: None,
+        });
+    }
 }

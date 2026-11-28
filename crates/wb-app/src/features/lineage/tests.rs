@@ -596,3 +596,61 @@ fn a_badged_card_is_wider_than_the_same_card_without_its_badge() {
         assert!((cards::MIN_W..=cards::MAX_W).contains(&w), "{name}: {w}");
     }
 }
+
+#[test]
+fn build_lineage_staged_item_captures_neighbors_and_clickpipes_and_button_renders() {
+    let rt = runtime(scenes::selected);
+    let id = tab_id(&rt);
+    assert!(
+        rt.find("lineage/send-to-agent").is_some(),
+        "lineage/send-to-agent button missing when a node is selected"
+    );
+
+    let item = inspector::build_lineage_staged_item(&rt.state, id).expect("staged lineage item");
+    let wb_bridge::StagedItem::Lineage {
+        ref target,
+        ref focus_node,
+        ref upstream,
+        ref downstream,
+        ..
+    } = item
+    else {
+        panic!("expected StagedItem::Lineage, got {item:?}");
+    };
+    assert_eq!(target, "default");
+    assert_eq!(focus_node, "raw.mv_geo");
+    assert!(
+        upstream.iter().any(|u| u.contains("raw.events_in")),
+        "{upstream:?}"
+    );
+    assert!(
+        downstream.iter().any(|d| d.contains("mart.events_geo")),
+        "{downstream:?}"
+    );
+    let md = wb_bridge::staged_context::render_markdown(&item);
+    assert!(md.contains("# Lineage: `raw.mv_geo`"), "{md}");
+    assert!(md.contains("raw.events_in"), "{md}");
+    assert!(md.contains("mart.events_geo"), "{md}");
+
+    // Cloud ClickPipes scene populates clickpipes when a node is selected.
+    let mut rt_cloud = runtime(scenes::cloud_pipes);
+    let cloud_id = tab_id(&rt_cloud);
+    select(
+        &mut rt_cloud.state,
+        cloud_id,
+        Some(NodeId("t:ingest.events".into())),
+    );
+    settle(&mut rt_cloud);
+    let cloud_item =
+        inspector::build_lineage_staged_item(&rt_cloud.state, cloud_id).expect("cloud lineage");
+    let wb_bridge::StagedItem::Lineage {
+        ref focus_node,
+        ref clickpipes,
+        ..
+    } = cloud_item
+    else {
+        panic!("expected StagedItem::Lineage, got {cloud_item:?}");
+    };
+    assert_eq!(focus_node, "ingest.events");
+    assert!(!clickpipes.is_empty(), "expected ClickPipes in staged item");
+}

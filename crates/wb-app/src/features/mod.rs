@@ -41,6 +41,7 @@ pub mod migration;
 pub mod nochctl;
 pub mod palette;
 pub mod prodsafety;
+pub mod project_home;
 pub mod projects;
 pub mod query;
 pub mod remotes;
@@ -83,6 +84,7 @@ pub static FEATURES: &[&Feature] = &[
     &nochctl::FEATURE,
     &palette::FEATURE,
     &prodsafety::FEATURE,
+    &project_home::FEATURE,
     &projects::FEATURE,
     &query::FEATURE,
     &remotes::FEATURE,

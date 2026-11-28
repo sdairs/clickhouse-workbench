@@ -13,6 +13,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::io::{BufRead, BufReader};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -30,6 +31,10 @@ pub const WORKSPACE_KEY: &str = "projects";
 /// The directory whose presence makes a project *initialized*.
 pub const DOT_CLICKHOUSE: &str = ".clickhouse";
 
+const CONTEXT_FILE: &str = "context.json";
+const CREDENTIALS_FILE: &str = "credentials.json";
+const DOT_ENV: &str = ".env";
+
 /// The first 12 hex characters of SHA-256 of the canonical path: a short, stable id for element
 /// keys (never contains `/`).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -41,6 +46,73 @@ impl fmt::Display for ProjectId {
     }
 }
 
+/// How a project folder was created or attached (UX v2, D-19).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ProjectSource {
+    /// An existing folder linked by the user.
+    #[default]
+    Linked,
+    /// A folder created and managed by Workbench under its managed root.
+    Managed,
+}
+
+/// Effective ClickHouse Cloud access level for a project (UX v2, D-19).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ProjectCloudAccess {
+    #[default]
+    LocalOnly,
+    CloudReadOnly,
+    CloudReadWrite,
+}
+
+impl ProjectCloudAccess {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::LocalOnly => "Local only",
+            Self::CloudReadOnly => "Cloud · read-only",
+            Self::CloudReadWrite => "Cloud · read/write",
+        }
+    }
+}
+
+/// Why attaching a ClickHouse Cloud organization to a project failed (D-19 1:1 invariant).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum OrgAttachError {
+    ProjectNotFound(ProjectId),
+    OrgAlreadyAssigned {
+        org_id: String,
+        project_name: String,
+    },
+    ProjectAlreadyHasOrg {
+        project_name: String,
+        existing_org_id: String,
+    },
+}
+
+impl fmt::Display for OrgAttachError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ProjectNotFound(id) => write!(f, "project {id} is not open"),
+            Self::OrgAlreadyAssigned {
+                org_id,
+                project_name,
+            } => write!(
+                f,
+                "organization {org_id} is already attached to project {project_name}"
+            ),
+            Self::ProjectAlreadyHasOrg {
+                project_name,
+                existing_org_id,
+            } => write!(
+                f,
+                "project {project_name} already has organization {existing_org_id} attached"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for OrgAttachError {}
+
 /// An open project.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Project {
@@ -51,6 +123,14 @@ pub struct Project {
     pub display: String,
     /// `<path>/.clickhouse/` exists (checked on open and after `local init`).
     pub initialized: bool,
+    /// Display name (defaults to folder basename, falling back to `display`).
+    pub name: String,
+    /// Whether the folder was linked by the user or created under Workbench's managed root.
+    pub source: ProjectSource,
+    /// At most one ClickHouse Cloud organization pinned to this project (D-19).
+    pub cloud_org_id: Option<String>,
+    /// Whether the project has a local API key configured (presence only; secret is never stored).
+    pub has_api_key: bool,
 }
 
 /// A recently opened project.
@@ -79,6 +159,7 @@ pub enum ProjectError {
     NotADirectory(PathBuf),
     Unreadable { path: PathBuf, error: String },
     Relative(PathBuf),
+    InvalidName(String),
 }
 
 impl fmt::Display for ProjectError {
@@ -90,6 +171,7 @@ impl fmt::Display for ProjectError {
                 write!(f, "{} can't be read: {error}", abbreviate_home(path))
             }
             Self::Relative(p) => write!(f, "{} is not an absolute path", p.display()),
+            Self::InvalidName(name) => write!(f, "invalid project name: {name:?}"),
         }
     }
 }
@@ -104,6 +186,19 @@ pub trait ProjectFs: Send + Sync {
     fn is_initialized(&self, p: &Path) -> bool;
     /// The directory still exists (recents).
     fn exists(&self, p: &Path) -> bool;
+    /// Creates `p` and any missing parent directories (used by [`Projects::create_managed`]).
+    fn create_dir_all(&self, p: &Path) -> Result<(), ProjectError>;
+    /// Reads the pinned Cloud organization id from `<p>/.clickhouse/context.json`, if present.
+    fn read_context_org_id(&self, p: &Path) -> Option<String> {
+        let _ = p;
+        None
+    }
+    /// Whether `<p>` has a local Cloud API key configured (`<p>/.clickhouse/credentials.json` or
+    /// `<p>/.env`), without reading or storing any secret.
+    fn has_api_key(&self, p: &Path) -> bool {
+        let _ = p;
+        false
+    }
     fn is_fake(&self) -> bool {
         false
     }
@@ -139,6 +234,25 @@ impl ProjectFs for RealFs {
     fn exists(&self, p: &Path) -> bool {
         p.is_dir()
     }
+
+    fn create_dir_all(&self, p: &Path) -> Result<(), ProjectError> {
+        if p.exists() && !p.is_dir() {
+            return Err(ProjectError::NotADirectory(p.to_owned()));
+        }
+        std::fs::create_dir_all(p).map_err(|e| ProjectError::Unreadable {
+            path: p.to_owned(),
+            error: e.to_string(),
+        })
+    }
+
+    fn read_context_org_id(&self, p: &Path) -> Option<String> {
+        read_context_org_id_from(&p.join(DOT_CLICKHOUSE).join(CONTEXT_FILE))
+    }
+
+    fn has_api_key(&self, p: &Path) -> bool {
+        credentials_has_api_key(&p.join(DOT_CLICKHOUSE).join(CREDENTIALS_FILE))
+            || dotenv_has_api_key(&p.join(DOT_ENV))
+    }
 }
 
 /// A lenient fake: every absolute path is a readable directory (canonical = lexically
@@ -156,6 +270,10 @@ struct FakeInner {
     files: BTreeSet<PathBuf>,
     /// Symlink → target.
     links: BTreeMap<PathBuf, PathBuf>,
+    /// `<path>/.clickhouse/context.json` org pins.
+    context_orgs: BTreeMap<PathBuf, String>,
+    /// Projects with a local Cloud API key configured.
+    api_keys: BTreeSet<PathBuf>,
 }
 
 impl FakeFs {
@@ -182,6 +300,35 @@ impl FakeFs {
     /// `from` is a symlink to `to`.
     pub fn link(&self, from: impl Into<PathBuf>, to: impl Into<PathBuf>) {
         self.with(|i| i.links.insert(from.into(), to.into()));
+    }
+
+    /// Configures the `.clickhouse/context.json` org pin returned for `p`.
+    pub fn set_context_org(&self, p: impl Into<PathBuf>, org_id: Option<String>) {
+        let p = normalise(&p.into());
+        let org_id = org_id.and_then(|s| {
+            let trimmed = s.trim();
+            (!trimmed.is_empty()).then(|| trimmed.to_owned())
+        });
+        self.with(|i| match org_id {
+            Some(id) => {
+                i.context_orgs.insert(p, id);
+            }
+            None => {
+                i.context_orgs.remove(&p);
+            }
+        });
+    }
+
+    /// Configures whether `p` reports a local Cloud API key.
+    pub fn set_api_key(&self, p: impl Into<PathBuf>, present: bool) {
+        let p = normalise(&p.into());
+        self.with(|i| {
+            if present {
+                i.api_keys.insert(p);
+            } else {
+                i.api_keys.remove(&p);
+            }
+        });
     }
 }
 
@@ -213,8 +360,149 @@ impl ProjectFs for FakeFs {
         self.with(|i| !i.missing.contains(p))
     }
 
+    fn create_dir_all(&self, p: &Path) -> Result<(), ProjectError> {
+        if !p.is_absolute() {
+            return Err(ProjectError::Relative(p.to_owned()));
+        }
+        let c = normalise(p);
+        self.with(|i| {
+            if i.files.contains(&c) {
+                return Err(ProjectError::NotADirectory(p.to_owned()));
+            }
+            i.missing.remove(&c);
+            Ok(())
+        })
+    }
+
+    fn read_context_org_id(&self, p: &Path) -> Option<String> {
+        let c = normalise(p);
+        self.with(|i| i.context_orgs.get(&c).cloned())
+    }
+
+    fn has_api_key(&self, p: &Path) -> bool {
+        let c = normalise(p);
+        self.with(|i| i.api_keys.contains(&c))
+    }
+
     fn is_fake(&self) -> bool {
         true
+    }
+}
+
+#[derive(Deserialize)]
+struct ContextFile {
+    #[serde(default)]
+    org: Option<ContextOrg>,
+}
+
+#[derive(Deserialize)]
+struct ContextOrg {
+    #[serde(default)]
+    id: String,
+}
+
+fn read_context_org_id_from(path: &Path) -> Option<String> {
+    let file = std::fs::File::open(path).ok()?;
+    let ctx: ContextFile = serde_json::from_reader(BufReader::new(file)).ok()?;
+    let id = ctx.org?.id;
+    let trimmed = id.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+#[derive(Deserialize)]
+struct CredentialsPresence {
+    #[serde(default)]
+    api_key: Option<String>,
+}
+
+fn credentials_has_api_key(path: &Path) -> bool {
+    let Ok(file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let Ok(creds) = serde_json::from_reader::<_, CredentialsPresence>(BufReader::new(file)) else {
+        return false;
+    };
+    creds
+        .api_key
+        .as_deref()
+        .is_some_and(|k| !k.trim().is_empty())
+}
+
+fn dotenv_has_api_key(path: &Path) -> bool {
+    let Ok(file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let reader = BufReader::new(file);
+    for line in reader.lines() {
+        let Ok(line) = line else {
+            return false;
+        };
+        if env_line_has_api_key(&line) {
+            return true;
+        }
+    }
+    false
+}
+
+fn env_line_has_api_key(raw_line: &str) -> bool {
+    let line = raw_line.trim();
+    if line.is_empty() || line.starts_with('#') {
+        return false;
+    }
+    let line = line
+        .strip_prefix("export")
+        .filter(|rest| rest.starts_with(char::is_whitespace))
+        .map_or(line, str::trim_start);
+    let Some((lhs, rhs)) = line.split_once('=') else {
+        return false;
+    };
+    let name = lhs.trim();
+    if name != "CLICKHOUSE_CLOUD_API_KEY" && name != "CLICKHOUSE_API_KEY" {
+        return false;
+    }
+    env_value_non_empty(rhs)
+}
+
+fn env_value_non_empty(rhs: &str) -> bool {
+    let v = rhs.trim();
+    if v.is_empty() || v.starts_with('#') {
+        return false;
+    }
+    if let Some(rest) = v.strip_prefix('"') {
+        let content = rest.split_once('"').map_or(rest, |(inner, _)| inner);
+        return !content.trim().is_empty();
+    }
+    if let Some(rest) = v.strip_prefix('\'') {
+        let content = rest.split_once('\'').map_or(rest, |(inner, _)| inner);
+        return !content.trim().is_empty();
+    }
+    let before_comment = v.split_once('#').map_or(v, |(val, _)| val);
+    !before_comment.trim().is_empty()
+}
+
+fn default_project_name(path: &Path, display: &str) -> String {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| !n.is_empty())
+        .map_or_else(|| display.to_owned(), str::to_owned)
+}
+
+fn validate_managed_name(name: &str) -> Result<&str, ProjectError> {
+    let trimmed = name.trim();
+    if trimmed.is_empty()
+        || trimmed != name
+        || name == "."
+        || name.contains("..")
+        || name.contains('/')
+        || name.contains('\\')
+        || name.contains('\0')
+    {
+        return Err(ProjectError::InvalidName(name.to_owned()));
+    }
+    let mut comps = Path::new(name).components();
+    match (comps.next(), comps.next()) {
+        (Some(Component::Normal(_)), None) => Ok(name),
+        _ => Err(ProjectError::InvalidName(name.to_owned())),
     }
 }
 
@@ -348,13 +636,189 @@ impl Projects {
             return i;
         }
         let initialized = self.fs.is_initialized(&canonical);
+        let display = abbreviate_home(&canonical);
+        let name = default_project_name(&canonical, &display);
+        let cloud_org_id = self
+            .fs
+            .read_context_org_id(&canonical)
+            .filter(|org_id| self.project_for_org(org_id).is_none());
+        let has_api_key = self.fs.has_api_key(&canonical);
         self.open.push(Project {
             id: project_id(&canonical),
-            display: abbreviate_home(&canonical),
             path: canonical,
+            display,
             initialized,
+            name,
+            source: ProjectSource::Linked,
+            cloud_org_id,
+            has_api_key,
         });
         self.open.len() - 1
+    }
+
+    /// Validates `name` (non-empty, safe single path segment, no `/` or `..`), creates
+    /// `<managed_root>/<name>` via [`ProjectFs::create_dir_all`], and opens it as
+    /// [`ProjectSource::Managed`].
+    pub fn create_managed(
+        &mut self,
+        name: &str,
+        managed_root: &Path,
+    ) -> Result<&Project, ProjectError> {
+        let valid_name = validate_managed_name(name)?;
+        if !managed_root.is_absolute() {
+            return Err(ProjectError::Relative(managed_root.to_owned()));
+        }
+        let target = managed_root.join(valid_name);
+        self.fs.create_dir_all(&target)?;
+        let canonical = self.fs.canonicalize(&target)?;
+        let i = self.insert(canonical);
+        self.open[i].source = ProjectSource::Managed;
+        self.open[i].name = valid_name.to_owned();
+        let id = self.open[i].id.clone();
+        let path = self.open[i].path.clone();
+        self.active = Some(id);
+        self.touch(&path, SystemTime::now());
+        self.changed();
+        Ok(&self.open[i])
+    }
+
+    /// Attaches `org_id` to project `id`, enforcing D-19's 1:1 invariant: at most one Cloud
+    /// organization per project, and one organization cannot be attached to two projects.
+    pub fn attach_cloud_org(
+        &mut self,
+        id: &ProjectId,
+        org_id: impl Into<String>,
+    ) -> Result<(), OrgAttachError> {
+        let org_id = org_id.into();
+        let Some(i) = self.open.iter().position(|p| &p.id == id) else {
+            return Err(OrgAttachError::ProjectNotFound(id.clone()));
+        };
+        if let Some(other) = self
+            .open
+            .iter()
+            .find(|p| &p.id != id && p.cloud_org_id.as_deref() == Some(org_id.as_str()))
+        {
+            return Err(OrgAttachError::OrgAlreadyAssigned {
+                org_id,
+                project_name: other.name.clone(),
+            });
+        }
+        if let Some(existing) = &self.open[i].cloud_org_id {
+            if *existing == org_id {
+                return Ok(());
+            }
+            return Err(OrgAttachError::ProjectAlreadyHasOrg {
+                project_name: self.open[i].name.clone(),
+                existing_org_id: existing.clone(),
+            });
+        }
+        self.open[i].cloud_org_id = Some(org_id);
+        self.changed();
+        Ok(())
+    }
+
+    /// Attaches or replaces project `id`'s Cloud organization, still refusing if `org_id` is
+    /// already attached to a different project.
+    pub fn replace_cloud_org(
+        &mut self,
+        id: &ProjectId,
+        org_id: impl Into<String>,
+    ) -> Result<(), OrgAttachError> {
+        let org_id = org_id.into();
+        let Some(i) = self.open.iter().position(|p| &p.id == id) else {
+            return Err(OrgAttachError::ProjectNotFound(id.clone()));
+        };
+        if let Some(other) = self
+            .open
+            .iter()
+            .find(|p| &p.id != id && p.cloud_org_id.as_deref() == Some(org_id.as_str()))
+        {
+            return Err(OrgAttachError::OrgAlreadyAssigned {
+                org_id,
+                project_name: other.name.clone(),
+            });
+        }
+        if self.open[i].cloud_org_id.as_deref() == Some(org_id.as_str()) {
+            return Ok(());
+        }
+        self.open[i].cloud_org_id = Some(org_id);
+        self.changed();
+        Ok(())
+    }
+
+    /// Detaches any Cloud organization attached to `id`, returning its id if one was attached.
+    pub fn detach_cloud_org(&mut self, id: &ProjectId) -> Option<String> {
+        let p = self.open.iter_mut().find(|p| &p.id == id)?;
+        let prev = p.cloud_org_id.take()?;
+        self.changed();
+        Some(prev)
+    }
+
+    /// The open project currently attached to `org_id`, if any.
+    pub fn project_for_org(&self, org_id: &str) -> Option<&Project> {
+        self.open
+            .iter()
+            .find(|p| p.cloud_org_id.as_deref() == Some(org_id))
+    }
+
+    /// Returns the subset of `all_org_ids` not currently attached to any open project, preserving
+    /// input order.
+    pub fn unassigned_org_ids<'a>(
+        &self,
+        all_org_ids: impl IntoIterator<Item = &'a str>,
+    ) -> Vec<&'a str> {
+        all_org_ids
+            .into_iter()
+            .filter(|org_id| self.project_for_org(org_id).is_none())
+            .collect()
+    }
+
+    /// Computes a project's effective ClickHouse Cloud access level (UX v2, D-19).
+    pub fn cloud_access(&self, id: &ProjectId, oauth_signed_in: bool) -> ProjectCloudAccess {
+        let Some(p) = self.get(id) else {
+            return ProjectCloudAccess::LocalOnly;
+        };
+        if p.has_api_key {
+            ProjectCloudAccess::CloudReadWrite
+        } else if p.cloud_org_id.is_some() && oauth_signed_in {
+            ProjectCloudAccess::CloudReadOnly
+        } else {
+            ProjectCloudAccess::LocalOnly
+        }
+    }
+
+    /// Updates runtime Cloud context (`cloud_org_id` and `has_api_key`) for `id` when
+    /// `.clickhouse/context.json` or `credentials.json` changes via WB-047 live refresh.
+    pub fn sync_project_context(
+        &mut self,
+        id: &ProjectId,
+        org_id: Option<String>,
+        has_api_key: bool,
+    ) {
+        let org_id = org_id.and_then(|s| {
+            let trimmed = s.trim();
+            (!trimmed.is_empty()).then(|| trimmed.to_owned())
+        });
+        let conflict = org_id.as_deref().is_some_and(|oid| {
+            self.open
+                .iter()
+                .any(|other| &other.id != id && other.cloud_org_id.as_deref() == Some(oid))
+        });
+        let Some(p) = self.open.iter_mut().find(|p| &p.id == id) else {
+            return;
+        };
+        let mut changed = false;
+        if !conflict && p.cloud_org_id != org_id {
+            p.cloud_org_id = org_id;
+            changed = true;
+        }
+        if p.has_api_key != has_api_key {
+            p.has_api_key = has_api_key;
+            changed = true;
+        }
+        if changed {
+            self.changed();
+        }
     }
 
     /// Moves `path` to the top of the recents.
@@ -513,11 +977,22 @@ impl Projects {
         }
         let i = self.open.iter().position(|p| p.path == path)?;
         let old = self.open[i].clone();
+        let display = abbreviate_home(scope_path);
+        let old_default = default_project_name(&old.path, &old.display);
+        let name = if old.name == old_default {
+            default_project_name(scope_path, &display)
+        } else {
+            old.name.clone()
+        };
         let new = Project {
             id: project_id(scope_path),
             path: scope_path.to_owned(),
-            display: abbreviate_home(scope_path),
+            display,
             initialized: old.initialized,
+            name,
+            source: old.source,
+            cloud_org_id: old.cloud_org_id.clone(),
+            has_api_key: old.has_api_key,
         };
         self.open[i] = new.clone();
         if self.active.as_ref() == Some(&old.id) {
@@ -560,10 +1035,22 @@ impl Projects {
         }
     }
 
-    /// Writes the open projects to `ws.open_projects` and the active project and recents to
-    /// `ws.extra["projects"]`.
+    /// Writes the open projects to `ws.open_projects` and the active project, recents, and UX v2
+    /// metadata (`org_pins`, `managed_paths`, `names`) to `ws.extra["projects"]`.
     pub fn save_to(&self, ws: &mut WorkspaceFile) {
         ws.open_projects = self.open.iter().map(|p| p.path.clone()).collect();
+        let mut org_pins = BTreeMap::new();
+        let mut managed_paths = BTreeSet::new();
+        let mut names = BTreeMap::new();
+        for p in &self.open {
+            if let Some(org_id) = &p.cloud_org_id {
+                org_pins.insert(p.path.clone(), org_id.clone());
+            }
+            if p.source == ProjectSource::Managed {
+                managed_paths.insert(p.path.clone());
+            }
+            names.insert(p.path.clone(), p.name.clone());
+        }
         let saved = SavedProjects {
             active: self.active().map(|p| p.path.clone()),
             recents: self
@@ -577,6 +1064,9 @@ impl Projects {
                         .map_or(0, |d| d.as_secs()),
                 })
                 .collect(),
+            org_pins,
+            managed_paths,
+            names,
         };
         // Plain paths, strings and integers: encoding can't fail.
         if let Ok(v) = serde_json::to_value(saved) {
@@ -607,7 +1097,26 @@ impl Projects {
         self.open.clear();
         for p in &ws.open_projects {
             if let Ok(c) = self.fs.canonicalize(p) {
-                self.insert(c);
+                let i = self.insert(c);
+                let path = self.open[i].path.clone();
+                if saved.managed_paths.contains(&path) || saved.managed_paths.contains(p) {
+                    self.open[i].source = ProjectSource::Managed;
+                }
+                if let Some(name) = saved.names.get(&path).or_else(|| saved.names.get(p)) {
+                    let trimmed = name.trim();
+                    if !trimmed.is_empty() {
+                        self.open[i].name = trimmed.to_owned();
+                    }
+                }
+                if self.open[i].cloud_org_id.is_none()
+                    && let Some(org_id) =
+                        saved.org_pins.get(&path).or_else(|| saved.org_pins.get(p))
+                {
+                    let trimmed = org_id.trim();
+                    if !trimmed.is_empty() && self.project_for_org(trimmed).is_none() {
+                        self.open[i].cloud_org_id = Some(trimmed.to_owned());
+                    }
+                }
             }
         }
         self.active = saved
@@ -627,6 +1136,12 @@ struct SavedProjects {
     active: Option<PathBuf>,
     #[serde(default)]
     recents: Vec<SavedRecent>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    org_pins: BTreeMap<PathBuf, String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    managed_paths: BTreeSet<PathBuf>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    names: BTreeMap<PathBuf, String>,
 }
 
 #[derive(Serialize, Deserialize)]

@@ -133,3 +133,46 @@ fn the_right_database_picker_waits_for_a_right_target() {
         .any(|e| e.path.contains("compare/left-db") && e.text.as_deref() == Some("default"));
     assert!(on, "the left picker shows its database");
 }
+
+#[test]
+fn build_compare_staged_item_produces_rich_diff_and_button_reflects_comparison_state() {
+    let rt = runtime(scenes::local_vs_cloud);
+    let btn = rt
+        .elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some("compare/send-to-agent"))
+        .expect("compare/send-to-agent button");
+    assert!(btn.focusable, "Send to agent is enabled once compared");
+
+    let item = super::build_compare_staged_item(&rt.state).expect("staged compare diff");
+    let wb_bridge::StagedItem::CompareDiff {
+        ref left_target,
+        ref right_target,
+        ref summary,
+        ref diff_text,
+    } = item
+    else {
+        panic!("expected CompareDiff, got {item:?}");
+    };
+    assert!(left_target.contains("default"), "{left_target}");
+    assert!(right_target.contains("prod-eu"), "{right_target}");
+    assert!(summary.contains("events"), "{summary}");
+    assert!(diff_text.contains("raw.events"), "{diff_text}");
+    assert!(
+        diff_text.contains('-') || diff_text.contains('+'),
+        "expected unified diff hunks: {diff_text}"
+    );
+    let md = wb_bridge::staged_context::render_markdown(&item);
+    assert!(md.contains("# Schema Comparison Diff"), "{md}");
+    assert!(md.contains("raw.events"), "{md}");
+
+    // When one side failed, no comparison exists and the button is disabled.
+    let rt_err = runtime(scenes::one_side_error);
+    assert!(super::build_compare_staged_item(&rt_err.state).is_none());
+    let btn_err = rt_err
+        .elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some("compare/send-to-agent"))
+        .expect("compare/send-to-agent button when error");
+    assert!(!btn_err.focusable, "Send to agent is disabled on error");
+}

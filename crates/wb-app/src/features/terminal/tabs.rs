@@ -8,8 +8,11 @@
 //! sidebar and the strip use one vocabulary. Every tab shows its close button (faint until
 //! hovered on inactive tabs), so tabs sit at even gaps.
 
+use std::path::Path;
+
 use rune::{El, Icon, Key, KeyEvent, Phase, PointerButton, TextEdit, Tx, col, el, icon, row, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Placement, TextInput, popover, scrim};
+use wb_chctl::models::cloud_auth::{AuthScope, AuthSource, AuthState};
 
 use super::dock::{activate, move_tab, new_session};
 use super::session::{SessionId, TerminalSession};
@@ -20,6 +23,115 @@ use crate::state::AppState;
 pub const STRIP_H: f32 = 30.0;
 /// Points between tabs, which a drag counts with the tab's width as one step.
 const TAB_GAP: f32 = 2.0;
+
+const ACCESS_LOCAL: (&str, &str) = (
+    "Local only",
+    "No ClickHouse Cloud credentials are active for this folder. Agents running in this terminal can only access local servers.",
+);
+const ACCESS_READ_ONLY: (&str, &str) = (
+    "Cloud · read-only",
+    "Agents running in this terminal inherit read-only ClickHouse Cloud OAuth credentials for this project.",
+);
+const ACCESS_READ_WRITE: (&str, &str) = (
+    "Cloud · read/write",
+    "Agents running in this terminal inherit this project's ClickHouse Cloud read/write API key.",
+);
+
+fn has_project_credentials(session: &TerminalSession) -> bool {
+    let creds = |dir: &Path| dir.join(".clickhouse").join("credentials.json").is_file();
+    creds(&session.cwd) || creds(session.current_cwd())
+}
+
+fn cwd_in_dir(session: &TerminalSession, dir: &Path) -> bool {
+    session.cwd.starts_with(dir) || session.current_cwd().starts_with(dir)
+}
+
+/// Returns `(label, tooltip)` describing the ClickHouse Cloud access level inherited by agents
+/// running in `session` (`"Local only"`, `"Cloud · read-only"`, or `"Cloud · read/write"`).
+pub fn session_access_badge(
+    s: &AppState,
+    session: &TerminalSession,
+) -> (&'static str, &'static str) {
+    // Project-scoped `.clickhouse/credentials.json` overrides global OAuth in `clickhousectl`.
+    let rejected_here = matches!(
+        s.cloud_auth.state(),
+        Some(AuthState::NeedsSignIn {
+            source: Some(AuthSource::ApiKey),
+            ..
+        })
+    ) && s
+        .projects
+        .active_path()
+        .is_none_or(|p| cwd_in_dir(session, p));
+    if !rejected_here && has_project_credentials(session) {
+        return ACCESS_READ_WRITE;
+    }
+
+    match s.cloud_auth.state() {
+        Some(AuthState::Active(active)) => match active.scope {
+            AuthScope::ReadWrite => match &active.source {
+                AuthSource::ApiKey => {
+                    if s.projects
+                        .active_path()
+                        .is_none_or(|p| cwd_in_dir(session, p))
+                    {
+                        ACCESS_READ_WRITE
+                    } else {
+                        ACCESS_LOCAL
+                    }
+                }
+                AuthSource::EnvFile(path) => {
+                    let matches_file = path.parent().is_some_and(|p| cwd_in_dir(session, p));
+                    let matches_active = s
+                        .projects
+                        .active_path()
+                        .is_none_or(|p| cwd_in_dir(session, p));
+                    if matches_file || matches_active {
+                        ACCESS_READ_WRITE
+                    } else {
+                        ACCESS_LOCAL
+                    }
+                }
+                AuthSource::EnvVars
+                | AuthSource::CliFlags
+                | AuthSource::OAuth
+                | AuthSource::Unknown(_) => ACCESS_READ_WRITE,
+            },
+            AuthScope::ReadOnly | AuthScope::Unknown(_) => ACCESS_READ_ONLY,
+        },
+        Some(AuthState::SignedOut)
+        | Some(AuthState::LoginRequired { .. })
+        | Some(AuthState::NeedsSignIn { .. })
+        | None => ACCESS_LOCAL,
+    }
+}
+
+fn access_badge(s: &AppState, session: &TerminalSession, vcx: &ViewCtx<'_>) -> El {
+    let k = vcx.th.kit;
+    let (label, tooltip) = session_access_badge(s, session);
+    let (fill, border, ink) = match label {
+        "Cloud · read/write" => (k.c.layer_02, k.c.border_strong, k.c.text_base),
+        "Cloud · read-only" => (k.c.layer_01, k.c.border_muted, k.c.text_muted),
+        _ => (k.c.layer_01, k.c.border_muted, k.c.text_faint),
+    };
+    row()
+        .key("terminal/access-badge")
+        .role("status")
+        .label(label)
+        .help(tooltip)
+        .h(20.0)
+        .px(7.0)
+        .radius(k.radius.sm)
+        .center()
+        .fill(fill)
+        .border(1.0, border)
+        .child(
+            text(label)
+                .font(k.ty.text_xsmall_medium)
+                .color(ink)
+                .a11y_hidden(),
+        )
+}
 
 /// + (rune-kit has no plus glyph).
 static PLUS: Icon = Icon {
@@ -69,7 +181,7 @@ pub fn strip(s: &AppState, vcx: &ViewCtx<'_>) -> El {
         .on_press(|s: &mut AppState| s.terminal.menu_open ^= true)
         .build(k)
         .key("terminal/new-menu");
-    row()
+    let mut strip = row()
         .key("terminal/strip")
         .w_full()
         .h(STRIP_H)
@@ -85,7 +197,11 @@ pub fn strip(s: &AppState, vcx: &ViewCtx<'_>) -> El {
         .child(tabs)
         .child(add)
         .child(menu)
-        .child(el().grow(1.0))
+        .child(el().grow(1.0));
+    if let Some(session) = s.terminal.active_session() {
+        strip = strip.child(access_badge(s, session, vcx));
+    }
+    strip
 }
 
 fn tab(s: &AppState, t: &TerminalSession, index: usize, count: usize, vcx: &ViewCtx<'_>) -> El {
@@ -351,4 +467,83 @@ pub fn menu(s: &AppState, vcx: &mut ViewCtx<'_>) {
         Placement::TopStart,
         4.0,
     ));
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use std::path::PathBuf;
+
+    use wb_chctl::models::cloud_auth::{Active, Verification};
+
+    use super::*;
+    use crate::features::cloud_auth::state::Check;
+    use crate::features::terminal::profiles::ProfileId;
+
+    fn session_at(dir: PathBuf) -> TerminalSession {
+        TerminalSession::new(ProfileId::new("login"), dir)
+    }
+
+    #[test]
+    fn access_badge_reports_local_only_when_signed_out_or_unchecked() {
+        let dir = tempfile::tempdir().unwrap();
+        let session = session_at(dir.path().to_path_buf());
+        let mut s = AppState::default();
+
+        let (label, tip) = session_access_badge(&s, &session);
+        assert_eq!(label, "Local only");
+        assert!(tip.contains("local"), "{tip}");
+
+        s.cloud_auth.check = Check::Known(AuthState::SignedOut);
+        let (label, _) = session_access_badge(&s, &session);
+        assert_eq!(label, "Local only");
+    }
+
+    #[test]
+    fn access_badge_reports_cloud_read_only_for_oauth() {
+        let dir = tempfile::tempdir().unwrap();
+        let session = session_at(dir.path().to_path_buf());
+        let mut s = AppState::default();
+        s.cloud_auth.check = Check::Known(AuthState::Active(Active {
+            source: AuthSource::OAuth,
+            scope: AuthScope::ReadOnly,
+            identity: None,
+            verification: Verification::Verified,
+            warning: None,
+        }));
+
+        let (label, tip) = session_access_badge(&s, &session);
+        assert_eq!(label, "Cloud · read-only");
+        assert!(tip.contains("read-only"), "{tip}");
+        assert!(tip.contains("inherit"), "{tip}");
+    }
+
+    #[test]
+    fn access_badge_reports_cloud_read_write_for_api_key_or_project_credentials() {
+        let dir = tempfile::tempdir().unwrap();
+        let session = session_at(dir.path().to_path_buf());
+
+        // Active API key via cloud_auth status.
+        let mut s = AppState::default();
+        s.cloud_auth.check = Check::Known(AuthState::Active(Active {
+            source: AuthSource::ApiKey,
+            scope: AuthScope::ReadWrite,
+            identity: None,
+            verification: Verification::Verified,
+            warning: None,
+        }));
+        let (label, tip) = session_access_badge(&s, &session);
+        assert_eq!(label, "Cloud · read/write");
+        assert!(tip.contains("read/write"), "{tip}");
+        assert!(tip.contains("inherit"), "{tip}");
+
+        // Project-local `.clickhouse/credentials.json` overrides OAuth / signed-out state.
+        let ch_dir = dir.path().join(".clickhouse");
+        std::fs::create_dir_all(&ch_dir).unwrap();
+        std::fs::write(ch_dir.join("credentials.json"), "{}").unwrap();
+        let mut signed_out = AppState::default();
+        signed_out.cloud_auth.check = Check::Known(AuthState::SignedOut);
+        let (label, _) = session_access_badge(&signed_out, &session);
+        assert_eq!(label, "Cloud · read/write");
+    }
 }

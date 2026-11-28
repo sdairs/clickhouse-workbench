@@ -39,6 +39,7 @@ pub struct AppState {
     pub nochctl: crate::features::nochctl::State,
     pub palette: crate::features::palette::PaletteState,
     pub prodsafety: crate::features::prodsafety::State,
+    pub project_home: crate::features::project_home::State,
     pub projects: crate::features::projects::State,
     pub query: crate::features::query::QueryFeatureState,
     pub remotes: crate::features::remotes::State,

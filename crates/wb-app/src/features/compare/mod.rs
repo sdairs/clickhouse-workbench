@@ -10,7 +10,8 @@
 //! WB-036's pair edges and WB-044's `show_diff` with targets.
 //!
 //! Keys: `compare/view`, `compare/header`, `compare/left`, `compare/right`, `compare/left-db`,
-//! `compare/right-db`, `compare/swap`, `compare/run`, `compare/generate`, `compare/pairs`,
+//! `compare/right-db`, `compare/swap`, `compare/run`, `compare/generate`, `compare/send-to-agent`,
+//! `compare/pairs`,
 //! `compare/pair/<index>`, `compare/tab/{objects,version,settings,rows}`, `compare/side/{left,right}`
 //! (`…/wake`, `…/error`), `compare/db-engine`, `compare/chip/<category>`, `compare/search`,
 //! `compare/summary`, `compare/summary/row/<name>`, `compare/diff`, `compare/raw`,
@@ -40,15 +41,18 @@ mod view_tests;
 mod worker;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::SystemTime;
 
 use rune::{KeyEvent, TextEdit, Tx};
-use rune_kit::diff::DiffState;
+use rune_kit::diff::{DiffState, FileDiff};
 use rune_kit::{ComboboxState, TableState};
 use serde_json::{Value, json};
+use wb_bridge::StagedItem;
 use wb_core::compare_pairs::{ComparePair, ComparePairStore};
 use wb_core::{Engine, Status, TargetId};
 
@@ -550,6 +554,166 @@ pub fn generate(s: &mut AppState) {
         kind: ToastKind::Info,
         action: None,
     });
+}
+
+/// Builds a [`StagedItem::CompareDiff`] from the active comparison run.
+pub fn build_compare_staged_item(s: &AppState) -> Option<StagedItem> {
+    const MAX_DIFF_BYTES: usize = 64 * 1024;
+    let run = s.compare.run.as_ref()?;
+    let c = run.comparison.as_ref()?;
+
+    let left_target = format!("{} ({})", target_name(s, &run.pair.left), run.pair.left_db);
+    let right_target = format!(
+        "{} ({})",
+        target_name(s, &run.pair.right),
+        run.pair.right_db
+    );
+
+    let counts: Vec<String> = Category::ALL
+        .iter()
+        .filter_map(|&cat| {
+            let n = c.count(cat);
+            (n > 0).then(|| format!("{n} {}", cat.label()))
+        })
+        .collect();
+    let mut summary_lines = Vec::new();
+    if counts.is_empty() {
+        summary_lines.push("No objects found on either side.".to_owned());
+    } else {
+        summary_lines.push(counts.join(", "));
+    }
+    if let Some(db_note) = c.database_note() {
+        summary_lines.push(db_note);
+    }
+    for o in &c.objects {
+        if o.category.is_drift() {
+            let detail = if o.reason.is_empty() {
+                o.category.label().to_owned()
+            } else {
+                format!("{}: {}", o.category.label(), o.reason)
+            };
+            summary_lines.push(format!("- {} ({}, {detail})", o.name, o.kind()));
+        }
+    }
+    let summary = summary_lines.join("\n");
+
+    let mut diff_text = String::new();
+    let db = &run.pair.left_db;
+    let raw = s.compare.raw;
+    let mut truncated = false;
+    for o in &c.objects {
+        if o.category == Category::Same {
+            continue;
+        }
+        if diff_text.len() >= MAX_DIFF_BYTES {
+            truncated = true;
+            break;
+        }
+        let path = format!("{db}.{}", o.name);
+        let side_raw = |side: &compare::SideInventory| {
+            side.objects
+                .get(&o.name)
+                .map(|x| normalize::canonical(&x.ddl))
+                .unwrap_or_default()
+        };
+        let (l_text, r_text) = if raw {
+            (side_raw(&c.left), side_raw(&c.right))
+        } else {
+            (
+                o.left.as_ref().map(|n| n.text.clone()).unwrap_or_default(),
+                o.right.as_ref().map(|n| n.text.clone()).unwrap_or_default(),
+            )
+        };
+        let _ = writeln!(diff_text, "--- left/{path}");
+        let _ = writeln!(diff_text, "+++ right/{path}");
+        if o.category == Category::ExpectedOnly && !raw {
+            let _ = writeln!(diff_text, "# {}", o.reason);
+            for (_, exp) in o
+                .left
+                .iter()
+                .chain(o.right.iter())
+                .flat_map(|n| n.expected.iter())
+            {
+                let _ = writeln!(diff_text, "# {}", exp.describe());
+            }
+            diff_text.push('\n');
+            continue;
+        }
+        let fd = FileDiff::from_texts(path, &l_text, &r_text);
+        for h in &fd.hunks {
+            let _ = writeln!(
+                diff_text,
+                "@@ -{},{} +{},{} @@",
+                h.old_start, h.old_count, h.new_start, h.new_count
+            );
+            for line in &h.lines {
+                let prefix = match (line.old.is_some(), line.new.is_some()) {
+                    (true, false) => '-',
+                    (false, true) => '+',
+                    _ => ' ',
+                };
+                let body = line.text.trim_end_matches(['\r', '\n']);
+                let _ = writeln!(diff_text, "{prefix}{body}");
+            }
+        }
+        diff_text.push('\n');
+    }
+    if truncated {
+        diff_text.push_str("# ... diff truncated for agent context size limit.\n");
+    }
+    if diff_text.trim().is_empty() {
+        diff_text.push_str("# No schema differences between left and right.\n");
+    }
+
+    Some(StagedItem::CompareDiff {
+        left_target,
+        right_target,
+        summary,
+        diff_text,
+    })
+}
+
+fn compare_project_dir(s: &AppState) -> Option<PathBuf> {
+    s.projects.active_path().map(Path::to_path_buf).or_else(|| {
+        let run = s.compare.run.as_ref()?;
+        [&run.pair.left, &run.pair.right]
+            .into_iter()
+            .find_map(|t| match t {
+                TargetId::LocalClickHouse { project, .. }
+                | TargetId::LocalPostgres { project, .. } => Some(project.clone()),
+                _ => None,
+            })
+    })
+}
+
+/// Stages the active comparison diff and hands it off to a terminal agent (D-21 & D-22).
+pub fn send_to_agent(s: &mut AppState) {
+    let Some(item) = build_compare_staged_item(s) else {
+        return;
+    };
+    let Some(project_dir) = compare_project_dir(s) else {
+        s.agents.toast_seq += 1;
+        s.toasts.push(ToastSpec {
+            key: format!("compare-send-agent-{}", s.agents.toast_seq),
+            title: "Open a project first".into(),
+            body: Some(
+                "Open a project folder before sending a schema comparison to an agent.".into(),
+            ),
+            kind: ToastKind::Info,
+            action: None,
+        });
+        return;
+    };
+    if let Err(e) = crate::features::agents::send_to_agent(s, &project_dir, item) {
+        s.agents.toast_seq += 1;
+        s.toasts.push(ToastSpec {
+            key: format!("compare-send-agent-{}", s.agents.toast_seq),
+            title: "Could not send comparison to agent".into(),
+            body: Some(e),
+            kind: ToastKind::Failure,
+            action: None,
+        });
+    }
 }
 
 /// Selects summary row `name` and scrolls the diff to it.

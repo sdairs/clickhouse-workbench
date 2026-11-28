@@ -293,6 +293,21 @@ fn header(s: &AppState, vcx: &mut ViewCtx<'_>) -> El {
                     None => "Compare two targets first".to_owned(),
                 }),
         )
+        .child(
+            Button::new("Send to agent")
+                .variant(ButtonVariant::Outline)
+                .control_size(ControlSize::Small)
+                .disabled(compared.is_none())
+                .on_press(super::send_to_agent)
+                .build(k)
+                .key("compare/send-to-agent")
+                .help(match compared {
+                    Some(_) => {
+                        "Stage this schema comparison diff and open an agent session".to_owned()
+                    }
+                    None => "Compare two targets first".to_owned(),
+                }),
+        )
 }
 
 fn pairs(s: &AppState, vcx: &ViewCtx<'_>) -> El {

@@ -91,6 +91,7 @@ pub static ACTIONS: &[&Action] = &[
     &crate::features::map::COPY_MERMAID,
     &crate::features::map::OPEN,
     &palette::OPEN,
+    &crate::features::project_home::OPEN,
     &crate::features::projects::CLOSE,
     &crate::features::projects::COPY_INIT_COMMAND,
     &crate::features::projects::INIT,
