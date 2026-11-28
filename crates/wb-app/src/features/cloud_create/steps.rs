@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use rune::{Cx, El, TextEdit, Tx, col, row, text};
 use rune_kit::{
-    Button, ButtonVariant, Combobox, ComboboxOption, ControlSize, Dialog, SegmentedControl, Select,
-    SelectAppearance, Switch, TextInput,
+    Button, ButtonVariant, Combobox, ComboboxOption, ComboboxState, ControlSize, Dialog,
+    SegmentedControl, Select, SelectAppearance, Switch, TextInput,
 };
 
 use super::args::{self, FieldError, FieldId, memory_hint};
@@ -481,7 +481,7 @@ fn region_combobox(w: &Wizard, vcx: &mut ViewCtx<'_>) -> El {
         .iter()
         .map(|r| ComboboxOption::new(*r, *r))
         .collect();
-    let typed = w.region_combo.search.text.trim().to_owned();
+    let typed = w.region_combo.search().text.trim().to_owned();
     if !typed.is_empty() && !f.provider.regions().contains(&typed.as_str()) {
         options.push(ComboboxOption::new(
             format!("{CUSTOM}{typed}"),
@@ -536,8 +536,7 @@ fn region_combobox(w: &Wizard, vcx: &mut ViewCtx<'_>) -> El {
         edit_form(s, |w| {
             w.form.region = region;
             w.form.profile = None;
-            w.region_combo.close();
-            w.region_combo.search = TextEdit::new("");
+            w.region_combo = ComboboxState::default();
         });
     })
     .build(k, vcx.layer);

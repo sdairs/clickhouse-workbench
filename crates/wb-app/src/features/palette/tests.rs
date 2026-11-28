@@ -89,7 +89,9 @@ fn cmd_k_opens_focused_and_tog_dock_return_toggles_the_dock() {
     assert!(rt.state.palette.open);
     assert!(rt.find("palette/root").is_some(), "the palette didn't open");
     let f = focused(&rt).unwrap_or_default();
-    assert!(f.contains("palette/input"), "focus is on {f:?}");
+    let input_seg = rune::path_segment("palette/input");
+    let input_seg: &str = &input_seg;
+    assert!(f.contains(input_seg), "focus is on {f:?}");
 
     type_text(&mut rt, "tog dock");
     assert_eq!(rt.state.palette.edit.text, "tog dock");
@@ -120,7 +122,9 @@ fn escape_closes_and_gives_focus_back() {
     assert!(before.is_some(), "Tab focused nothing");
 
     cmd_k(&mut rt);
-    assert!(focused(&rt).is_some_and(|f| f.contains("palette/input")));
+    let input_seg = rune::path_segment("palette/input");
+    let input_seg: &str = &input_seg;
+    assert!(focused(&rt).is_some_and(|f| f.contains(input_seg)));
     key(&mut rt, Key::Escape, |_| {});
     assert!(!rt.state.palette.open);
     assert!(rt.find("palette/root").is_none());
@@ -373,17 +377,48 @@ fn async_answers_wake_through_the_app_waker_not_a_16_ms_poll() {
     assert!(rt.state.palette.is_pending());
     // Let the open and typing animations finish; '#mid' answers after the debounce plus 150 ms.
     settle(&mut rt);
-    // Without a waker the palette polls every 16 ms while work is out; with one it asks for no
-    // frame of its own. The caret's blink still asks for one at a fixed logical time, so step just
-    // past the next blink, then hold the logical clock with zero-length frames: any deadline due
-    // soon after that is the palette's.
+    let end = Instant::now() + Duration::from_millis(1000);
+    while Instant::now() < end && rt.state.palette.is_pending() {
+        std::thread::sleep(Duration::from_millis(5));
+        rt.frame(DT);
+    }
+    rt.frame(DT);
+    assert!(
+        rt.find("palette/item/tables/mid").is_some(),
+        "the answer never landed"
+    );
+    assert_eq!(wakes.load(Ordering::SeqCst), 1, "one wake per answer");
+
+    // Without a waker `palette::poll` polls every 16 ms while work is out; with one it asks for
+    // no frame of its own. Test `poll` on an empty view so the pending `Spinner`'s own animation
+    // frames don't populate `wake_deadline`.
     let soon = |rt: &Runtime<AppState>| rt.wake_deadline().is_some_and(|d| d - rt.clock < 0.05);
+    let poll_only = |s: AppState| {
+        let env = Env {
+            system_dark: true,
+            scale: 2.0,
+        };
+        let mut rt = Runtime::new(s, |_, _| rune::el(), (1280.0, 800.0), env);
+        rt.poll = Some(poll);
+        rt.frame(0.0);
+        rt
+    };
+    let wakes2 = Arc::new(AtomicUsize::new(0));
+    let w2 = wakes2.clone();
+    let mut s = AppState::default();
+    s.palette.providers = WITH_TABLES;
+    s.services.set_waker(Arc::new(move || {
+        w2.fetch_add(1, Ordering::SeqCst);
+    }));
+    open_with(&mut s, "#mid");
+    let mut rt = poll_only(s);
     for _ in 0..60 {
         if !soon(&rt) {
             break;
         }
         rt.frame(DT);
     }
+    assert!(rt.state.palette.is_pending());
     let mut asked = false;
     let end = Instant::now() + Duration::from_millis(400);
     while Instant::now() < end {
@@ -392,18 +427,22 @@ fn async_answers_wake_through_the_app_waker_not_a_16_ms_poll() {
         asked |= rt.state.palette.is_pending() && soon(&rt);
     }
     assert!(!asked, "a pending provider asked for timed frames");
+    assert!(!rt.state.palette.is_pending());
     assert!(
-        rt.find("palette/item/tables/mid").is_some(),
+        rt.state
+            .palette
+            .results
+            .iter()
+            .any(|it| it.provider == "tables" && it.id == "mid"),
         "the answer never landed"
     );
-    assert_eq!(wakes.load(Ordering::SeqCst), 1, "one wake per answer");
+    assert_eq!(wakes2.load(Ordering::SeqCst), 1, "one wake per answer");
 
     // The control: no waker, so it falls back to polling while pending.
     let mut s = AppState::default();
     s.palette.providers = WITH_TABLES;
-    let mut rt = runtime(s);
-    cmd_k(&mut rt);
-    type_text(&mut rt, "#slow");
+    open_with(&mut s, "#slow");
+    let mut rt = poll_only(s);
     rt.frame(DT);
     assert!(rt.state.palette.is_pending() && soon(&rt));
 }

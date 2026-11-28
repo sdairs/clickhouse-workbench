@@ -1,6 +1,8 @@
 //! `--tree` assertions on WB-045's scenes, through the built `chwb` binary: the AGENTS rows in
 //! their four states, the profile menu with detection, the skills offer and a missing harness.
 
+mod common;
+
 use std::process::Command;
 
 fn tree(scene: &str) -> String {
@@ -36,9 +38,22 @@ fn sidebar_rows_show_running_waiting_and_exited() {
     ] {
         assert!(t.contains(needle), "no {needle} in the tree");
     }
+    let v: serde_json::Value =
+        serde_json::from_str(&t).unwrap_or_else(|e| panic!("parse tree: {e}"));
+    let paths: Vec<String> = v["elements"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e["path"].as_str())
+        .map(common::decode_path)
+        .collect();
     for n in 1..=4 {
         let k = format!("{}/avatar/status", row(n));
-        assert!(t.contains(&k), "no {k} in the tree");
+        let tail = format!("/{k}");
+        assert!(
+            paths.iter().any(|p| p.ends_with(&tail) || p == &k),
+            "no {k} in the tree"
+        );
     }
 }
 

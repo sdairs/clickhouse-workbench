@@ -134,7 +134,7 @@ pub(super) fn toolbar(
                     super::filter(s, id, Some(db.to_owned()));
                 })
                 .build(k, layer);
-            more_el = Some(more.key("lineage/db/more/box"));
+            more_el = Some(el().key("lineage/db/more/box").child(more));
         }
         // Many databases: the chips scroll sideways in a viewport that gives way, so every
         // database stays reachable and ⟳ and fit stay on screen.

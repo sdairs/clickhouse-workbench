@@ -2,6 +2,8 @@
 //! binary. The `rune::Runtime` tests of typing, keys and focus live beside the feature
 //! (`src/features/completion/tests.rs`).
 
+mod common;
+
 use std::process::Command;
 
 fn tree(scene: &str) -> Vec<serde_json::Value> {
@@ -38,9 +40,10 @@ fn walk(v: &serde_json::Value, out: &mut Vec<serde_json::Value>) {
 fn at<'a>(rows: &'a [serde_json::Value], suffix: &str) -> Option<&'a serde_json::Value> {
     let tail = format!("/{suffix}");
     rows.iter().find(|e| {
-        e["path"]
-            .as_str()
-            .is_some_and(|p| p.ends_with(&tail) || p == suffix)
+        e["path"].as_str().is_some_and(|p| {
+            let d = common::decode_path(p);
+            d.ends_with(&tail) || d == suffix
+        })
     })
 }
 

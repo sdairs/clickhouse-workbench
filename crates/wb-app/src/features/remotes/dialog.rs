@@ -12,8 +12,8 @@ use std::time::Duration;
 
 use rune::{El, FileDialogOptions, FileDialogResult, TextEdit, Tx, col, row, text};
 use rune_kit::{
-    Button, ButtonVariant, Checkbox, Combobox, ComboboxOption, ControlSize, Dialog, Select,
-    SelectAppearance, Spinner, Switch, TextInput,
+    Button, ButtonVariant, Checkbox, Combobox, ComboboxOption, ComboboxState, ControlSize, Dialog,
+    Select, SelectAppearance, Spinner, Switch, TextInput,
 };
 use uuid::Uuid;
 use wb_core::remotes::{DEFAULT_GROUP, RemoteTarget, SaveError, apply_password};
@@ -312,7 +312,7 @@ fn group_combo(s: &AppState, f: &Form, vcx: &mut ViewCtx<'_>) -> El {
         .iter()
         .map(|g| ComboboxOption::new(g.clone(), g.clone()))
         .collect();
-    let typed = f.group_combo.search.text.trim().to_owned();
+    let typed = f.group_combo.search().text.trim().to_owned();
     if !typed.is_empty() && !groups.contains(&typed) {
         options.push(ComboboxOption::new(
             format!("{NEW_GROUP}{typed}"),
@@ -360,8 +360,7 @@ fn group_combo(s: &AppState, f: &Form, vcx: &mut ViewCtx<'_>) -> El {
         let g = id.strip_prefix(NEW_GROUP).unwrap_or(id).to_owned();
         edit(s, |f| {
             f.group = g;
-            f.group_combo.close();
-            f.group_combo.search = TextEdit::new("");
+            f.group_combo = ComboboxState::default();
         });
     })
     .build(k, vcx.layer)

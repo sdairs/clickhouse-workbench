@@ -303,7 +303,7 @@ fn the_mixed_rows_keep_their_keys_and_indent_the_secondary() {
     assert!(has(&rt, &rows::row_key(&scenes::service(PROD_EU))));
     // The labels: the secondary's starts one indent further in.
     let left = |id: &str| {
-        let path = format!("{}/label", row_key(id));
+        let path = format!("{}/label", rune::path_segment(&row_key(id)));
         rt.elements()
             .iter()
             .find(|e| e.path.ends_with(&path))
@@ -747,9 +747,11 @@ fn the_awaking_scene_shows_awaking_and_no_wake() {
         Some("awaking")
     );
     let els = rt.elements();
+    let inspector_seg = rune::path_segment("shell/inspector");
+    let inspector_seg: &str = &inspector_seg;
     let inspector: String = els
         .iter()
-        .filter(|e| e.path.contains("shell/inspector"))
+        .filter(|e| e.path.contains(inspector_seg))
         .flat_map(|e| [e.label.clone(), e.text.clone()])
         .flatten()
         .collect::<Vec<_>>()

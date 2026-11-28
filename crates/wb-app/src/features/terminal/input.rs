@@ -190,6 +190,7 @@ pub fn on_physical(s: &mut AppState, ev: &PhysicalInput, _tx: &mut Tx) -> bool {
             mods: m,
             pressed: true,
             repeat,
+            ..
         } => {
             if m.cmd {
                 return false;

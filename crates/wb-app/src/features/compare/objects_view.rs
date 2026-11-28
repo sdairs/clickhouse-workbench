@@ -292,7 +292,7 @@ pub(super) fn objects(s: &AppState, vcx: &mut ViewCtx<'_>) -> El {
         |s: &AppState| &s.compare.diff,
         |s: &mut AppState| &mut s.compare.diff,
     )
-    .key("compare/diff")
+    .key("compare-diff")
     .annotation(move |s: &AppState, a: &Annotation| {
         let note = s.compare.notes.get(&a.id).cloned().unwrap_or_default();
         row()
@@ -374,7 +374,14 @@ pub(super) fn objects(s: &AppState, vcx: &mut ViewCtx<'_>) -> El {
                         tx.wake_after(std::time::Duration::ZERO);
                     }
                 })
-                .child(diff),
+                .child(
+                    col()
+                        .key("compare/diff")
+                        .w_full()
+                        .h_full()
+                        .min_h(0.0)
+                        .child(diff),
+                ),
         );
     row()
         .key("compare/objects")

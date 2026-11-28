@@ -346,7 +346,7 @@ fn agents_rows_show_four_states_and_a_click_focuses_the_tab() {
         let key = super::sidebar::row_key(sid(n));
         assert!(rt.find(&key).is_some(), "no {key}");
         assert_eq!(
-            label_of(&rt, &format!("{key}/avatar/status")).as_deref(),
+            label_of(&rt, &format!("{}/avatar/status", rune::path_segment(&key))).as_deref(),
             Some(label),
             "{key}"
         );
@@ -462,11 +462,11 @@ fn a_missing_harness_shows_how_to_install_and_takes_a_chosen_binary() {
     click(&mut rt, super::sidebar::NEW);
     assert!(rt.find(super::sidebar::MENU).is_some());
     assert_eq!(
-        label_of(&rt, "agents/profile/claude-code").as_deref(),
+        label_of(&rt, &rune::path_segment("agents/profile/claude-code")).as_deref(),
         Some("Claude Code, 2.0.14")
     );
     assert_eq!(
-        label_of(&rt, "agents/profile/codex").as_deref(),
+        label_of(&rt, &rune::path_segment("agents/profile/codex")).as_deref(),
         Some("Codex, Not installed")
     );
     click(&mut rt, "agents/profile/codex");

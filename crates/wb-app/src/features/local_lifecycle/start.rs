@@ -597,7 +597,7 @@ pub fn poll_remote(s: &mut AppState) -> bool {
     let Some(d) = s.local_lifecycle.start.as_mut() else {
         return false;
     };
-    if !d.version_combo.open || d.remote_asked {
+    if !d.version_combo.is_open() || d.remote_asked {
         return false;
     }
     d.remote_asked = true;

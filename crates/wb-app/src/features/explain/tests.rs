@@ -167,10 +167,11 @@ fn open_pane(rt: &mut Runtime<AppState>, tab: TabId, id: &str) {
         .find(|t| t.0 == id)
         .unwrap_or_else(|| panic!("no {id} pane"))
         .1;
+    let panes_seg = format!("{}/segment", rune::path_segment("results/panes"));
     let shown = rt
         .elements()
         .into_iter()
-        .find(|e| e.path.contains("results/panes/segment") && e.label.as_deref() == Some(title))
+        .find(|e| e.path.contains(&panes_seg) && e.label.as_deref() == Some(title))
         .and_then(|e| e.key);
     match shown {
         Some(seg) => click(rt, &format!("results/panes/{seg}")),

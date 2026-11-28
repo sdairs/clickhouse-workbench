@@ -119,18 +119,22 @@ fn compare_again_waits_until_both_sides_are_awake() {
 fn the_right_database_picker_waits_for_a_right_target() {
     let mut rt = runtime(scenes::pairs);
     assert!(rt.state.compare.draft.right.is_none());
+    let right_db = rune::path_segment("compare/right-db");
+    let right_db: &str = &right_db;
     let dash = rt
         .elements()
         .into_iter()
-        .any(|e| e.path.contains("compare/right-db") && e.text.as_deref() == Some("—"));
+        .any(|e| e.path.contains(right_db) && e.text.as_deref() == Some("—"));
     assert!(dash, "the right picker reads —");
     click(&mut rt, "compare/right-db/box");
     assert_eq!(rt.state.compare.db_open, None, "disabled: it doesn't open");
     // The left one, with its target chosen, is on.
+    let left_db = rune::path_segment("compare/left-db");
+    let left_db: &str = &left_db;
     let on = rt
         .elements()
         .into_iter()
-        .any(|e| e.path.contains("compare/left-db") && e.text.as_deref() == Some("default"));
+        .any(|e| e.path.contains(left_db) && e.text.as_deref() == Some("default"));
     assert!(on, "the left picker shows its database");
 }
 

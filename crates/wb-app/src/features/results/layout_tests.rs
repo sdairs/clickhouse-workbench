@@ -75,9 +75,10 @@ fn the_results_header_clips_nothing_beside_the_side_pane() {
         );
         let area = rect_of(&rt, "results/area");
         let els = rt.elements();
+        let panes_seg = format!("{}/segment", rune::path_segment("results/panes"));
         let labels: Vec<_> = els
             .iter()
-            .filter(|e| e.path.contains("results/panes/segment") && e.path.ends_with("/label"))
+            .filter(|e| e.path.contains(&panes_seg) && e.path.ends_with("/label"))
             .collect();
         assert!(!labels.is_empty(), "{name}: no sub-tabs");
         let more = els
@@ -219,16 +220,24 @@ fn raw_output_says_why_export_is_disabled() {
 
 /// The elements whose path runs through `under` (a key path) with `role`.
 fn under<'a>(els: &'a [rune::ElementInfo], under: &str, role: &str) -> Vec<&'a rune::ElementInfo> {
+    let seg = rune::path_segment(under);
+    let seg: &str = &seg;
     els.iter()
-        .filter(|e| e.role == role && !e.exiting && e.path.contains(under))
+        .filter(|e| e.role == role && !e.exiting && e.path.contains(seg))
         .collect()
 }
 
 /// The scroll viewport keyed `scroll` inside `parent`.
 fn viewport(rt: &Runtime<AppState>, parent: &str) -> [f32; 4] {
+    let child_scroll = format!("{}/scroll", rune::path_segment(parent));
+    let keyed_scroll = format!("{parent}/scroll");
     rt.elements()
         .into_iter()
-        .find(|e| e.path.ends_with(&format!("{parent}/scroll")) || e.key.as_deref() == Some(parent))
+        .find(|e| {
+            e.path.ends_with(&child_scroll)
+                || e.key.as_deref() == Some(keyed_scroll.as_str())
+                || e.key.as_deref() == Some(parent)
+        })
         .map(|e| e.rect)
         .unwrap_or_else(|| panic!("no {parent} viewport"))
 }
@@ -270,10 +279,11 @@ fn the_index_table_fits_its_grid_and_reads_whole() {
         "the viewport {view:?} is inside {grid:?}"
     );
     let els = rt.elements();
+    let grid_seg = rune::path_segment("explain/indexes/grid");
+    let grid_seg: &str = &grid_seg;
     assert!(
         els.iter()
-            .any(|e| e.key.as_deref() == Some("results/grid-more")
-                && e.path.contains("explain/indexes/grid")),
+            .any(|e| e.key.as_deref() == Some("results/grid-more") && e.path.contains(grid_seg)),
         "no right-edge fade"
     );
     let k = crate::theme::kit();
@@ -352,10 +362,11 @@ fn every_columns_tab_column_can_be_reached() {
     let view = viewport(&rt, "table/columns");
     assert!(within(view, grid));
     let els = rt.elements();
+    let cols_seg = rune::path_segment("table/columns");
+    let cols_seg: &str = &cols_seg;
     assert!(
         els.iter()
-            .any(|e| e.key.as_deref() == Some("results/grid-more")
-                && e.path.contains("table/columns")),
+            .any(|e| e.key.as_deref() == Some("results/grid-more") && e.path.contains(cols_seg)),
         "no right-edge fade"
     );
     assert!(
@@ -403,9 +414,11 @@ fn a_failed_table_read_is_the_shared_envelope_with_its_controls_off() {
     assert!(has("table/error"));
     assert!(has("table/error/actions"));
     assert!(has("table/retry") && has("table/copy-sql"));
+    let err_seg = rune::path_segment("table/error");
+    let err_seg: &str = &err_seg;
     assert!(
         els.iter()
-            .any(|e| e.path.contains("table/error") && e.label.as_deref() == Some("Details")),
+            .any(|e| e.path.contains(err_seg) && e.label.as_deref() == Some("Details")),
         "no Details disclosure"
     );
     assert!(!has("table/data/pager"));
@@ -418,9 +431,11 @@ fn a_failed_table_read_is_the_shared_envelope_with_its_controls_off() {
         export.help.as_deref(),
         Some(crate::features::table::data::LOAD_FAILED)
     );
+    let page_size_seg = rune::path_segment("table/data/page-size");
+    let page_size_seg: &str = &page_size_seg;
     let segments: Vec<_> = els
         .iter()
-        .filter(|e| e.path.contains("table/data/page-size") && e.role == "radio")
+        .filter(|e| e.path.contains(page_size_seg) && e.role == "radio")
         .collect();
     assert!(!segments.is_empty());
     assert!(
@@ -473,10 +488,11 @@ fn more_opens_a_sub_tab_that_did_not_fit() {
     let mut rt = settled(crate::features::query::status_scenes::done);
     let entry = super::ActiveEntry::get(&rt.state).unwrap_or_else(|| panic!("no entry"));
     let tabs = super::panes::tabs(entry);
+    let panes_seg = format!("{}/segment", rune::path_segment("results/panes"));
     let shown: Vec<String> = rt
         .elements()
         .into_iter()
-        .filter(|e| e.path.contains("results/panes/segment") && e.role == "radio")
+        .filter(|e| e.path.contains(&panes_seg) && e.role == "radio")
         .filter_map(|e| e.label)
         .collect();
     let (id, title) = *tabs
@@ -491,7 +507,7 @@ fn more_opens_a_sub_tab_that_did_not_fit() {
     let selected = rt
         .elements()
         .into_iter()
-        .any(|e| e.path.contains("results/panes/segment") && e.label.as_deref() == Some(title));
+        .any(|e| e.path.contains(&panes_seg) && e.label.as_deref() == Some(title));
     assert!(selected, "{title} took a place in the control");
     // Export still fits beside it.
     assert!(within(

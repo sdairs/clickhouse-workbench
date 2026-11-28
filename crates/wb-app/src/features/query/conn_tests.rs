@@ -301,22 +301,27 @@ fn a_cloud_service_without_a_password_runs_through_the_query_api() {
 
 #[test]
 fn runs_wake_through_the_services_waker_and_idle_frames_stay_at_zero() {
-    let (mut s, wakes) = primed(tokio_rt());
-    let t = Arc::new(ScriptedTransport::new(
-        vec![(
-            Duration::from_millis(300),
-            QueryEvent::Finished(Finish::default()),
-        )],
-        Caps::HTTP,
-    ));
-    s.query.resolver = Arc::new(move |_| {
-        Ok(Resolved {
-            transport: t.clone(),
-            route: Route::Http,
-            wakes: false,
-        })
-    });
-    let id = tab_with(&mut s, None, "SELECT 1");
+    let make_state = || {
+        let (mut s, wakes) = primed(tokio_rt());
+        let t = Arc::new(ScriptedTransport::new(
+            vec![(
+                Duration::from_millis(300),
+                QueryEvent::Finished(Finish::default()),
+            )],
+            Caps::HTTP,
+        ));
+        s.query.resolver = Arc::new(move |_| {
+            Ok(Resolved {
+                transport: t.clone(),
+                route: Route::Http,
+                wakes: false,
+            })
+        });
+        let id = tab_with(&mut s, None, "SELECT 1");
+        (s, wakes, id)
+    };
+
+    let (s, wakes, id) = make_state();
     let mut rt = runtime(s);
     // Settle whatever the first frames animate, then hold the logical clock.
     for _ in 0..120 {
@@ -326,6 +331,51 @@ fn runs_wake_through_the_services_waker_and_idle_frames_stay_at_zero() {
         rt.frame(DT);
     }
     assert!(!soon(&rt), "an idle window asks for timed frames");
+    run_all(&mut rt);
+    for _ in 0..1000 {
+        rt.frame(0.0);
+        if !rt.state.query.tabs[&id].running() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(
+        !rt.state.query.tabs[&id].running(),
+        "the run never finished"
+    );
+    // Routed, Begin, the Finished event and Done: one wake each.
+    assert_eq!(wakes.load(Ordering::SeqCst), 4);
+    // Let any busy-indicator exit transition finish, then confirm idle frames stay at zero.
+    for _ in 0..30 {
+        if !soon(&rt) {
+            break;
+        }
+        rt.frame(DT);
+    }
+    assert!(!soon(&rt), "idle again, yet a timed frame is due");
+    std::thread::sleep(Duration::from_millis(50));
+    rt.frame(0.0);
+    assert_eq!(wakes.load(Ordering::SeqCst), 4, "no wakes while idle");
+
+    // While a run is in flight, `shell::poll` itself must not request timed frames (tested on an
+    // empty view so the busy tab's `Spinner` animation doesn't populate `wake_deadline`).
+    let (s, wakes, id) = make_state();
+    let env = Env {
+        system_dark: true,
+        scale: 2.0,
+    };
+    let mut rt = Runtime::new(s, |_, _| rune::el(), (1280.0, 800.0), env);
+    rt.on_key = Some(crate::shell::on_key);
+    rt.poll = Some(crate::shell::poll);
+    rt.frame(0.0);
+    rt.frame(DT);
+    for _ in 0..120 {
+        if !soon(&rt) {
+            break;
+        }
+        rt.frame(DT);
+    }
+    assert!(!soon(&rt), "an idle poll loop asks for timed frames");
     run_all(&mut rt);
     let mut asked = false;
     for _ in 0..1000 {
@@ -341,11 +391,5 @@ fn runs_wake_through_the_services_waker_and_idle_frames_stay_at_zero() {
         "the run never finished"
     );
     assert!(!asked, "a run in flight asked for timed frames");
-    // Routed, Begin, the Finished event and Done: one wake each.
     assert_eq!(wakes.load(Ordering::SeqCst), 4);
-    rt.frame(0.0);
-    assert!(!soon(&rt), "idle again, yet a timed frame is due");
-    std::thread::sleep(Duration::from_millis(50));
-    rt.frame(0.0);
-    assert_eq!(wakes.load(Ordering::SeqCst), 4, "no wakes while idle");
 }

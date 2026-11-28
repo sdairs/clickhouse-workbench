@@ -90,11 +90,17 @@ fn mixed_has_the_project_cloud_and_remote_cards_in_order_with_their_rows() {
     let key = row(remote, &shard_b);
     let b = element(&t, &key).expect("ch-shard-b");
     assert_eq!(b["label"], "ch-shard-b");
+    let b_path = b["path"].as_str().expect("ch-shard-b path");
+    let b_prefix = format!("{b_path}/");
     let detail = t["elements"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|e| e["path"].as_str().is_some_and(|p| p.contains(&key)))
+        .filter(|e| {
+            e["path"]
+                .as_str()
+                .is_some_and(|p| p == b_path || p.starts_with(&b_prefix))
+        })
         .filter_map(|e| e["text"].as_str())
         .any(|x| x == "unreachable · 3m");
     assert!(detail, "ch-shard-b's detail");

@@ -103,16 +103,18 @@ fn history_rows_keep_one_line_and_errors_say_why() {
         rt.frame(1.0 / 60.0);
     }
     let els = rt.elements();
+    let row_seg = rune::path_segment("history/row");
+    let row_seg: &str = &row_seg;
     let more = els
         .iter()
         .find(|e| {
-            e.key.as_deref().is_some_and(|k| k.ends_with("/more")) && e.path.contains("history/row")
+            e.key.as_deref().is_some_and(|k| k.ends_with("/more")) && e.path.contains(row_seg)
         })
         .unwrap_or_else(|| panic!("no … on the cursor row"));
     let open = els
         .iter()
         .find(|e| {
-            e.key.as_deref().is_some_and(|k| k.ends_with("/open")) && e.path.contains("history/row")
+            e.key.as_deref().is_some_and(|k| k.ends_with("/open")) && e.path.contains(row_seg)
         })
         .unwrap_or_else(|| panic!("no Open"));
     assert!(

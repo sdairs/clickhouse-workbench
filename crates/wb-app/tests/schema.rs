@@ -2,6 +2,8 @@
 //! The `rune::Runtime` tests of loading, search, refresh and name insertion live beside the
 //! feature (`src/features/schema/tests.rs`).
 
+mod common;
+
 use std::process::Command;
 
 fn tree(scene: &str) -> serde_json::Value {
@@ -37,11 +39,15 @@ fn all(scene: &str) -> Vec<serde_json::Value> {
     out
 }
 
-/// The element whose path ends with `/<suffix>`.
+/// The element whose decoded path ends with `/<suffix>`.
 fn at<'a>(rows: &'a [serde_json::Value], suffix: &str) -> Option<&'a serde_json::Value> {
     let tail = format!("/{suffix}");
-    rows.iter()
-        .find(|e| e["path"].as_str().is_some_and(|p| p.ends_with(&tail)))
+    rows.iter().find(|e| {
+        e["path"].as_str().is_some_and(|p| {
+            let d = common::decode_path(p);
+            d.ends_with(&tail) || d == suffix
+        })
+    })
 }
 
 fn text_at(rows: &[serde_json::Value], suffix: &str) -> Option<String> {

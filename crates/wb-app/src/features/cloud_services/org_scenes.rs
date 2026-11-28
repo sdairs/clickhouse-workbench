@@ -71,5 +71,7 @@ pub fn query_picker(s: &mut AppState) {
         crate::features::query::target_chip::set_target(s, id, target);
     }
     crate::features::schema::scenes::prime_catalog(s);
-    s.query.target_combo.open = true;
+    s.query
+        .target_combo
+        .step(rune_kit::ComboboxEvent::Toggle { current: None });
 }

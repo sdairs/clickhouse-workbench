@@ -488,10 +488,13 @@ fn the_local_server_menu_fits_every_label() {
         .find(|e| !e.exiting && e.key.as_deref() == Some("local_servers/menu-menu"))
         .map(|e| e.rect)
         .expect("the open menu");
+    let menu_seg = rune::path_segment("local_servers/menu-menu");
+    let menu_seg: &str = &menu_seg;
     let mut titles = Vec::new();
-    for e in els.iter().filter(|e| {
-        !e.exiting && e.path.contains("local_servers/menu-menu") && e.path.ends_with("/label")
-    }) {
+    for e in els
+        .iter()
+        .filter(|e| !e.exiting && e.path.contains(menu_seg) && e.path.ends_with("/label"))
+    {
         let t = e.text.clone().unwrap_or_default();
         let need = rune::text::measure(&t, &[], k.ty.ui_compact, None).0;
         assert!(e.rect[2] + 0.5 >= need, "{t} cut: {} < {need}", e.rect[2]);

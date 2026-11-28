@@ -360,7 +360,7 @@ fn choose(s: &mut AppState, item: &PaletteItem, keep_open: bool, tx: &mut Tx) {
 /// The query field's keys: Up/Down and Ctrl-N/P move, Return chooses, ⌘Return chooses and
 /// stays open, Escape and ⌘K close.
 fn field_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if s.palette.edit.preedit.is_some() {
+    if s.palette.edit.preedit().is_some() {
         return false;
     }
     let m = ev.mods;

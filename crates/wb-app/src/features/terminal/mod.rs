@@ -584,7 +584,7 @@ pub fn on_ime(s: &mut AppState, ime: &Ime, _tx: &mut Tx) -> bool {
         return false;
     };
     match ime {
-        Ime::Preedit(text, _) => {
+        Ime::Preedit(text, _, _) => {
             v.preedit = (!text.is_empty()).then(|| text.clone());
             v.refresh(Some(true));
         }

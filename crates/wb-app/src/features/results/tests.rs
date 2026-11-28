@@ -303,9 +303,10 @@ fn the_header_clips_neither_a_sub_tab_nor_export() {
     ] {
         let rt = runtime(scene);
         let els = rt.elements();
+        let panes_seg = format!("{}/segment", rune::path_segment("results/panes"));
         let labels: Vec<_> = els
             .iter()
-            .filter(|e| e.path.contains("results/panes/segment") && e.path.ends_with("/label"))
+            .filter(|e| e.path.contains(&panes_seg) && e.path.ends_with("/label"))
             .collect();
         let more = rt.find(super::panes::MORE_KEY).is_some();
         assert!(labels.len() >= 4 || more, "{} sub-tabs", labels.len());

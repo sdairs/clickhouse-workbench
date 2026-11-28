@@ -141,10 +141,17 @@ fn tree_text(rt: &Runtime<AppState>) -> String {
 /// `cloud_create/steps/segment5`).
 fn element(rt: &Runtime<AppState>, key: &str) -> rune::ElementInfo {
     let tail = format!("/{key}");
+    let escaped_tail = key
+        .rsplit_once('/')
+        .map(|(parent, child)| format!("/{}/{child}", rune::path_segment(parent)));
     rt.elements()
         .into_iter()
         .filter(|e| !e.exiting)
-        .find(|e| e.key.as_deref() == Some(key) || e.path.ends_with(&tail))
+        .find(|e| {
+            e.key.as_deref() == Some(key)
+                || e.path.ends_with(&tail)
+                || escaped_tail.as_deref().is_some_and(|t| e.path.ends_with(t))
+        })
         .unwrap_or_else(|| panic!("no {key}"))
 }
 

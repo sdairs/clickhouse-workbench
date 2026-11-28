@@ -356,10 +356,12 @@ fn pressing_a_row_opens_its_statement_in_the_inspector() {
         }
     );
     assert!(rt.find("activity/inspector").is_some());
+    let sql_seg = rune::path_segment("activity/inspector/sql");
+    let sql_seg: &str = &sql_seg;
     let sql = rt
         .elements()
         .into_iter()
-        .filter(|e| e.path.contains("activity/inspector/sql"))
+        .filter(|e| e.path.contains(sql_seg))
         .filter_map(|e| e.text)
         .collect::<String>();
     assert!(

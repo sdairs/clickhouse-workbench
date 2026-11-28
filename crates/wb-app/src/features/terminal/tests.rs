@@ -120,6 +120,8 @@ fn tab_and_escape_are_the_terminals_not_focus_navigations() {
             mods: Mods::default(),
             pressed: true,
             repeat: false,
+            text: None,
+            consumed_mods: Mods::default(),
         });
         rt.frame(DT);
     }
@@ -364,7 +366,7 @@ fn an_ime_composition_is_drawn_and_its_commit_typed() {
     let mut rt = runtime(scenes::shell_prompt);
     focus(&mut rt);
     rt.update(|s, tx| {
-        super::on_ime(s, &rune::Ime::Preedit("に".into(), None), tx);
+        super::on_ime(s, &rune::Ime::Preedit("に".into(), None, Vec::new()), tx);
     });
     settle(&mut rt);
     assert!(rt.find("terminal/preedit").is_some());

@@ -80,7 +80,7 @@ fn version_options(s: &AppState, d: &Dialog) -> Vec<ComboboxOption> {
         o.detail = "typed".to_owned();
         out.push(o);
     }
-    let typed = d.version_combo.search.text.trim().to_owned();
+    let typed = d.version_combo.search().text.trim().to_owned();
     if !typed.is_empty() && !has(&out, &typed) {
         let mut o = ComboboxOption::new(format!("typed:{typed}"), format!("Use {typed}"));
         o.detail = "typed".to_owned();
@@ -97,8 +97,7 @@ fn choose_version(s: &mut AppState, id: &str) {
         "default" => None,
         other => Some(other.strip_prefix("typed:").unwrap_or(other).to_owned()),
     };
-    d.version_combo.close();
-    d.version_combo.search = TextEdit::new("");
+    d.version_combo = ComboboxState::default();
 }
 
 fn combo(s: &mut AppState) -> &mut ComboboxState {

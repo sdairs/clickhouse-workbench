@@ -2,6 +2,8 @@
 //! binary. The `rune::Runtime` tests (⌘Y, the search, Return, Save to Cloud, pagination) live
 //! beside the feature (`src/features/history/tests.rs`).
 
+mod common;
+
 use std::process::Command;
 
 use serde_json::Value;
@@ -103,7 +105,7 @@ fn search_and_empty_states() {
     assert!(
         rows.iter().any(|e| e["path"]
             .as_str()
-            .is_some_and(|p| p.contains("history/search"))
+            .is_some_and(|p| common::decode_path(p).contains("history/search"))
             && e.to_string().contains("orders")),
         "the query is in the search field"
     );

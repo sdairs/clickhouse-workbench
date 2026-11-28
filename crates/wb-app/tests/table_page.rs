@@ -2,6 +2,8 @@
 //! `rune::Runtime` tests of filters, paging, server-side sort and ⌘E live beside the feature
 //! (`src/features/table/tests.rs`), the SQL goldens in `src/features/table/sql_tests.rs`.
 
+mod common;
+
 use std::process::Command;
 
 fn tree(scene: &str) -> serde_json::Value {
@@ -37,18 +39,23 @@ fn all(scene: &str) -> Vec<serde_json::Value> {
     out
 }
 
-/// Whether some element's path ends with `/<suffix>`.
-fn has(rows: &[serde_json::Value], suffix: &str) -> bool {
+fn at<'a>(rows: &'a [serde_json::Value], suffix: &str) -> Option<&'a serde_json::Value> {
     let tail = format!("/{suffix}");
-    rows.iter()
-        .any(|e| e["path"].as_str().is_some_and(|p| p.ends_with(&tail)))
+    rows.iter().find(|e| {
+        e["path"].as_str().is_some_and(|p| {
+            let d = common::decode_path(p);
+            d.ends_with(&tail) || d == suffix
+        })
+    })
+}
+
+/// Whether some element's decoded path ends with `/<suffix>`.
+fn has(rows: &[serde_json::Value], suffix: &str) -> bool {
+    at(rows, suffix).is_some()
 }
 
 fn text_at(rows: &[serde_json::Value], suffix: &str) -> Option<String> {
-    let tail = format!("/{suffix}");
-    rows.iter()
-        .find(|e| e["path"].as_str().is_some_and(|p| p.ends_with(&tail)))
-        .and_then(|e| e["text"].as_str().map(str::to_owned))
+    at(rows, suffix).and_then(|e| e["text"].as_str().map(str::to_owned))
 }
 
 #[test]

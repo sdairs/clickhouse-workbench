@@ -198,10 +198,10 @@ fn an_unlocked_prod_drop_waits_for_the_typed_name_and_cancel_sends_nothing() {
     // The statement as plain SQL, not a `$` command card (FU-10).
     let code = shown(&rt, "env_tags/confirm/code").expect("the statement");
     assert_eq!(code, "DROP TABLE x");
+    let cmd_seg = rune::path_segment("env_tags/confirm/commands");
+    let cmd_seg: &str = &cmd_seg;
     assert!(
-        !rt.elements()
-            .iter()
-            .any(|e| e.path.contains("env_tags/confirm/commands")),
+        !rt.elements().iter().any(|e| e.path.contains(cmd_seg)),
         "no command card for SQL"
     );
     click(&mut rt, "env_tags/confirm/cancel");

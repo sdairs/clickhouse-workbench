@@ -431,6 +431,10 @@ fn pinning_a_group_saves_it_lists_it_first_and_survives_a_reload() {
         Some("nightly-etl")
     );
 
+    // Let the dialog exit and the pinned row settle at the top before pressing it.
+    for _ in 0..30 {
+        r.rt.frame(DT);
+    }
     // Unpin from the inspector.
     r.click(&format!("connections/history/row/{key}"));
     assert_eq!(
@@ -522,7 +526,7 @@ fn kill_is_disabled_on_an_oauth_cloud_target() {
     let els = rt.elements();
     let b = els
         .iter()
-        .find(|e| e.path.ends_with(&format!("/{key}")))
+        .find(|e| e.key.as_deref() == Some(key.as_str()))
         .unwrap_or_else(|| panic!("no {key}"));
     assert!(!b.focusable, "disabled");
     assert!(b.help.as_deref().is_some_and(|h| h.contains("OAuth")));

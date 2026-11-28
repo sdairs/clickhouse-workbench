@@ -2,6 +2,8 @@
 //! binary. The `rune::Runtime` tests (one EXPLAIN per open, none for Indexes, Re-run, the flush
 //! before a local lookup, Find by text) live in `src/features/explain/tests.rs`.
 
+mod common;
+
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -51,7 +53,11 @@ fn keyed<'a>(rows: &'a [serde_json::Value], key: &str) -> Option<&'a serde_json:
 fn rows_under(rows: &[serde_json::Value], parent: &str) -> Vec<String> {
     rows.iter()
         .filter(|e| e["role"].as_str() == Some("row"))
-        .filter(|e| e["path"].as_str().is_some_and(|p| p.contains(parent)))
+        .filter(|e| {
+            e["path"]
+                .as_str()
+                .is_some_and(|p| common::decode_path(p).contains(parent))
+        })
         .filter_map(|e| e["key"].as_str().map(str::to_owned))
         .filter(|k| k != "header")
         .collect()
@@ -137,7 +143,7 @@ fn estimate_lays_out_all_five_columns_inside_its_border() {
             .filter(|e| {
                 e["path"]
                     .as_str()
-                    .is_some_and(|p| p.contains("explain/estimate"))
+                    .is_some_and(|p| common::decode_path(p).contains("explain/estimate"))
             })
             .collect()
     };
@@ -169,7 +175,7 @@ fn indexes_skipped_labels_stay_inside_the_table() {
             .any(|e| e["key"].as_str() == Some("results/grid-more")
                 && e["path"]
                     .as_str()
-                    .is_some_and(|p| p.contains("explain/indexes/grid"))),
+                    .is_some_and(|p| common::decode_path(p).contains("explain/indexes/grid"))),
         "no scroll fade over the index table"
     );
     for pct in ["52", "0", "92", "100"] {

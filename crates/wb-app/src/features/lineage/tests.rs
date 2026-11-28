@@ -106,9 +106,11 @@ fn wheel_pinch_and_drag_move_the_camera_without_a_commit() {
     let (cx, cy) = rt.find("lineage/canvas").expect("canvas");
     // A background point: below the fitted graph, inside the canvas.
     let (bx, by) = (cx, cy + 300.0);
+    let node_seg = rune::path_segment("lineage/node/");
+    let node_seg: &str = &node_seg;
     assert!(
         rt.element_at(bx, by)
-            .is_none_or(|p| !p.path().contains("lineage/node/")),
+            .is_none_or(|p| !p.path().contains(node_seg)),
         "the background point is off every card"
     );
     let (commits, live) = (rt.stats.commits, rt.live_only_events());
@@ -508,14 +510,12 @@ fn a_late_database_is_behind_more_and_filters() {
     for _ in 0..10 {
         rt.frame(DT);
     }
+    let more_seg = rune::path_segment("lineage/db/more-content");
+    let more_seg: &str = &more_seg;
     let option = rt
         .elements()
         .iter()
-        .find(|e| {
-            !e.exiting
-                && e.path.contains("lineage/db/more-content")
-                && e.text.as_deref() == Some("db05")
-        })
+        .find(|e| !e.exiting && e.path.contains(more_seg) && e.text.as_deref() == Some("db05"))
         .map(|e| e.rect)
         .unwrap_or_else(|| {
             let more: Vec<_> = rt
