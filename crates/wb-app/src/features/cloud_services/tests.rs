@@ -741,11 +741,14 @@ fn a_detail_shows_whole_parts_or_nothing() {
 /// say "awaking", and Wake isn't offered while it runs.
 #[test]
 fn the_awaking_scene_shows_awaking_and_no_wake() {
-    let rt = runtime_on(scenes::awaking);
+    let mut rt = runtime_on(scenes::awaking);
     assert_eq!(
         label(&rt, "cloud_services/page/pill").as_deref(),
         Some("awaking")
     );
+    // UX v2: the right-edge detail overlay stays closed on the service's own page until opened.
+    rt.update(|s, _| s.shell.inspector.set_open(true));
+    rt.frame(DT);
     let els = rt.elements();
     let inspector_seg = rune::path_segment("shell/inspector");
     let inspector_seg: &str = &inspector_seg;

@@ -354,7 +354,10 @@ fn agents_rows_show_four_states_and_a_click_focuses_the_tab() {
         assert_eq!(super::sidebar::status_of(&rt.state, t), st, "{key}");
     }
     assert_eq!(rt.state.terminal.active, Some(sid(1)));
-    click(&mut rt, &super::sidebar::row_key(sid(3)));
+    let row3 = super::sidebar::row_key(sid(3));
+    rt.update(|_, tx| tx.scroll_into_view(row3.clone()));
+    settle(&mut rt);
+    click(&mut rt, &row3);
     assert_eq!(rt.state.terminal.active, Some(sid(3)));
     assert!(terminal::showing(&rt.state));
 }

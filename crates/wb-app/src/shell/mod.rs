@@ -1,19 +1,21 @@
-//! The window frame (WB-003, 02-ux "Window"): `SplitView` with the sidebar, toolbar, main tab
-//! strip and inspector, over a full-width bottom dock. Everything inside comes from the
-//! features registered in `features::FEATURES` through the `Feature` API (`feature.rs`).
+//! The window frame (WB-003, UX v2 `07-ux-v2.md` "Window"): `SplitView` with the sidebar,
+//! toolbar, and main tab strip over an on-demand bottom panel and slim status bar, plus a
+//! right-edge detail overlay panel for selections. Everything inside comes from the features
+//! registered in `features::FEATURES` through the `Feature` API (`feature.rs`).
 //!
 //! Element keys: `shell/sidebar`, `shell/sidebar/empty`, `shell/toolbar/{leading,center,trailing}`,
 //! `shell/inspector-toggle`, `shell/tabs`, `shell/tab/<id>`, `shell/tab/<id>/close`,
-//! `shell/main`, `shell/main/empty`, `shell/inspector`, `shell/inspector/empty`,
-//! `shell/inspector/command/<i>`, `shell/dock`, `shell/dock/grip`, `shell/dock/tab/<id>`,
-//! `shell/dock/body`, `shell/close-confirm`. The panes themselves are rune-kit's
-//! `sidebar-pane` and `inspector-pane`.
+//! `shell/main`, `shell/main/empty`, `shell/inspector`, `shell/inspector/close`,
+//! `shell/inspector/empty`, `shell/inspector/command/<i>`, `shell/dock`, `shell/dock/grip`,
+//! `shell/dock/toggle`, `shell/dock/body`, `shell/status-bar`, `shell/status-bar/{commands,jobs,terminal}`,
+//! `shell/close-confirm`. The sidebar pane itself is rune-kit's `sidebar-pane`.
 
 pub mod actions;
 mod dock;
 mod inspector;
 mod keys;
 pub mod state;
+mod status_bar;
 mod tabs;
 mod toolbar;
 
@@ -29,6 +31,7 @@ use crate::theme::{self, Theme, brand};
 pub use dock::ctrl_backtick_keybind;
 pub use keys::on_key;
 pub use state::{ShellState, TabId};
+pub use status_bar::HEIGHT as STATUS_BAR_HEIGHT;
 
 /// The window's root view: the shell over every registered feature.
 pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
@@ -48,9 +51,18 @@ pub fn view_with(s: &AppState, cx: &mut Cx<AppState>, fs: &[&'static Feature]) -
     };
     let sidebar = sidebar(s, &mut vcx, fs);
     let toolbar = toolbar::build(s, &mut vcx, fs);
-    let inspector = inspector::view(s, &mut vcx, fs);
     let main = tabs::main(s, cx, &mut vcx);
     let dock = dock::view(s, cx, &mut vcx, fs, window_h);
+    let status_bar = status_bar::view(s, &mut vcx);
+    // UX v2 right-edge detail overlay: pinned below the toolbar and above the open dock / status bar,
+    // mounted before modals, palette and toasts so those always layer above it.
+    let top = cx
+        .layout("sidebar-pane")
+        .or_else(|| cx.layout("shell/workspace"))
+        .or_else(|| cx.layout("shell/main"))
+        .map_or(44.0, |r| r[1]);
+    let bottom = status_bar::HEIGHT + dock::open_height(s, window_h);
+    inspector::mount(s, &mut vcx, fs, top, bottom);
     tabs::confirm_dialog(s, &mut vcx);
     for f in fs {
         if let Some(overlays) = f.overlays {
@@ -62,11 +74,6 @@ pub fn view_with(s: &AppState, cx: &mut Cx<AppState>, fs: &[&'static Feature]) -
             &s.shell.sidebar,
             |s: &mut AppState| &mut s.shell.sidebar,
             sidebar,
-        )
-        .inspector(
-            &s.shell.inspector,
-            |s: &mut AppState| &mut s.shell.inspector,
-            inspector,
         )
         .toolbar(toolbar)
         .titlebar_inset(cx.titlebar_inset())
@@ -87,7 +94,8 @@ pub fn view_with(s: &AppState, cx: &mut Cx<AppState>, fs: &[&'static Feature]) -
                 .fill(k.c.bg_deep)
                 .child(split),
         )
-        .child(dock);
+        .child(dock)
+        .child(status_bar);
     rune_kit::root(body, layer)
 }
 
@@ -104,6 +112,7 @@ pub fn poll_with(s: &mut AppState, now: f64, tx: &mut Tx, fs: &[&'static Feature
             changed |= poll(s, now, tx);
         }
     }
+    changed |= s.shell.sync_selection();
     // `generation` isn't drawn, so moving it doesn't ask for a frame.
     s.shell.sync();
     changed

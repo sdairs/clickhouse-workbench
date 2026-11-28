@@ -110,9 +110,23 @@ pub fn start_create(s: &mut AppState) -> bool {
     let args = match create_args(&w.form) {
         Ok(a) => a,
         Err(errs) => {
+            let mut needs_advanced = false;
             for e in errs {
-                w.shown.insert(e.field.step());
+                let st = e.field.step();
+                w.shown.insert(st);
+                if matches!(
+                    st,
+                    super::form::Step::Idle
+                        | super::form::Step::Network
+                        | super::form::Step::Options
+                ) {
+                    needs_advanced = true;
+                }
             }
+            if w.compact_form && needs_advanced {
+                w.advanced_open = true;
+            }
+            s.cloud_create.changed();
             return false;
         }
     };

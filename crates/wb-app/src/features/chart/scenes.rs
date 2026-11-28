@@ -81,7 +81,7 @@ fn started_in(
 }
 
 /// The plot container's size in the scenes' 1280×800 window.
-pub const SNAP_SIZE: [f32; 2] = [700.0, 199.0];
+pub const SNAP_SIZE: [f32; 2] = [992.0, 202.0];
 
 /// Sets the first entry's chart state (a picked kind, an open card) before the first frame.
 fn with(s: &mut AppState, id: TabId, f: impl FnOnce(&mut EntryChart)) {

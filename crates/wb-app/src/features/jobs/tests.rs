@@ -278,7 +278,8 @@ fn toasts_never_cover_a_button_or_the_inspector() {
                 "{name}: over the inspector"
             );
         }
-        let dock_top = 800.0 - if s.dock.open { s.dock.height } else { 32.0 };
+        let dock_top =
+            800.0 - crate::shell::STATUS_BAR_HEIGHT - if s.dock.open { s.dock.height } else { 0.0 };
         assert!(r[1] + r[3] <= dock_top + 0.5, "{name}: over the dock");
         // The text these scenes named as cut: the query tab's results hint and editor status
         // line, and every text of the restarted service's page.

@@ -7,14 +7,17 @@
 //! outline and handlers. Rune's multi-line fields always wrap and have no line gutter, so long
 //! lines wrap and the status bar carries `Ln, Col`.
 
-use rune::{El, Key, KeyEvent, ScrollSpec, Span, TextEdit, Tx, col, row, text, text_input};
-use rune_kit::Kit;
+use rune::{El, Key, KeyEvent, ScrollSpec, Span, TextEdit, Tx, col, row, spacer, text, text_input};
 use rune_kit::syntax::SyntaxTheme;
+use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use wb_core::TargetId;
 use wb_query::split::{split, statement_at};
 use wb_query::transport::Route;
 
 use super::highlight;
 use super::state::QueryTab;
+use crate::feature::ViewCtx;
+use crate::features::jobs::{ToastKind, ToastSpec};
 use crate::shell::TabId;
 use crate::state::AppState;
 
@@ -410,6 +413,314 @@ pub fn route_label(r: Route) -> &'static str {
     }
 }
 
+/// Resolved saved-query and Query API endpoint metadata for a query tab (UX v2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SavedEndpointInfo {
+    pub saved_id: String,
+    pub org: Option<String>,
+    pub service: Option<String>,
+    pub endpoint_id: Option<String>,
+    pub url: Option<String>,
+    pub roles: Vec<String>,
+}
+
+/// Looks up saved-query backing and any matching published Query API endpoint for query tab `id`,
+/// checking `s.history.saved.refs`, `QueryTab::saved_id`, `QueryTab::endpoint_url`, and
+/// `s.connections.views`.
+pub fn saved_endpoint_info(s: &AppState, id: TabId) -> Option<SavedEndpointInfo> {
+    let tab = s.query.tabs.get(&id)?;
+    let saved_ref = s.history.saved.refs.get(&id);
+    let saved_id = saved_ref
+        .map(|r| r.id.clone())
+        .or_else(|| tab.saved_id.clone())?;
+    if saved_id.trim().is_empty() {
+        return None;
+    }
+    let (org, service) = match saved_ref {
+        Some(r) => (Some(r.org.clone()), Some(r.service.clone())),
+        None => match tab.target.as_ref() {
+            Some(TargetId::CloudService { org, id }) => (Some(org.clone()), Some(id.clone())),
+            _ => (None, None),
+        },
+    };
+    let service_target = match (&org, &service) {
+        (Some(o), Some(svc)) => Some(TargetId::CloudService {
+            org: o.clone(),
+            id: svc.clone(),
+        }),
+        _ => tab.target.clone(),
+    };
+    let matched = service_target
+        .as_ref()
+        .and_then(|t| s.connections.views.get(t))
+        .and_then(|v| v.cloud.saved.as_ref())
+        .and_then(|res| res.as_ref().ok())
+        .and_then(|list| {
+            list.endpoints().iter().find(|ep| {
+                ep.id.as_deref() == Some(saved_id.as_str())
+                    || saved_ref.is_some_and(|r| !ep.name.is_empty() && ep.name == r.name)
+            })
+        });
+    let url = tab
+        .endpoint_url
+        .clone()
+        .filter(|u| !u.trim().is_empty())
+        .or_else(|| {
+            matched
+                .and_then(|ep| ep.url.clone())
+                .filter(|u| !u.trim().is_empty())
+        })
+        .or_else(|| {
+            matched.map(|ep| {
+                default_endpoint_url(service.as_deref(), ep.id.as_deref().unwrap_or(&saved_id))
+            })
+        });
+    let endpoint_id = matched
+        .and_then(|ep| ep.id.clone())
+        .or_else(|| url.is_some().then(|| saved_id.clone()));
+    let roles = matched.map(|ep| ep.roles.clone()).unwrap_or_default();
+    Some(SavedEndpointInfo {
+        saved_id,
+        org,
+        service,
+        endpoint_id,
+        url,
+        roles,
+    })
+}
+
+fn default_endpoint_url(service: Option<&str>, endpoint_id: &str) -> String {
+    let svc = service.unwrap_or("<SERVICE_ID>");
+    format!("https://queries.clickhouse.cloud/service/{svc}/run/{endpoint_id}")
+}
+
+/// CLI command preview to publish a saved query as a Query API endpoint.
+pub fn publish_command(org: Option<&str>, service: Option<&str>, saved_id: &str) -> String {
+    let svc = service.unwrap_or("<SERVICE_ID>");
+    let mut cmd =
+        format!("clickhousectl cloud query-api-endpoint create {svc} --saved-query-id {saved_id}");
+    if let Some(o) = org
+        && !o.is_empty()
+    {
+        cmd.push_str(&format!(" --org-id {o}"));
+    }
+    cmd.push_str(" --json");
+    cmd
+}
+
+/// CLI command preview to unpublish (delete) a published Query API endpoint.
+pub fn unpublish_command(org: Option<&str>, service: Option<&str>, endpoint_id: &str) -> String {
+    let svc = service.unwrap_or("<SERVICE_ID>");
+    let mut cmd = format!("clickhousectl cloud query-api-endpoint delete {svc} {endpoint_id}");
+    if let Some(o) = org
+        && !o.is_empty()
+    {
+        cmd.push_str(&format!(" --org-id {o}"));
+    }
+    cmd.push_str(" --json");
+    cmd
+}
+
+fn shell_single_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+/// Builds a safe, parameterized `curl` snippet for a published Query API endpoint.
+/// Always uses the literal `<API_KEY>:<API_SECRET>` placeholder — never leaks real credentials.
+pub fn curl_snippet(url: &str, params: &[(String, String)]) -> String {
+    let payload = if params.is_empty() {
+        r#"{"format":"JSONEachRow"}"#.to_owned()
+    } else {
+        let mut vars = serde_json::Map::new();
+        for (name, val) in params {
+            let safe_val = if val.trim().is_empty() {
+                format!("<{name}>")
+            } else {
+                val.clone()
+            };
+            vars.insert(name.clone(), serde_json::Value::String(safe_val));
+        }
+        serde_json::json!({
+            "format": "JSONEachRow",
+            "queryVariables": vars,
+        })
+        .to_string()
+    };
+    let raw = format!(
+        "curl -X POST {} \\\n  -u '<API_KEY>:<API_SECRET>' \\\n  -H 'Content-Type: application/json' \\\n  -d {}",
+        shell_single_quote(url),
+        shell_single_quote(&payload),
+    );
+    wb_core::secrets::Redactor::global()
+        .redact(&raw)
+        .into_owned()
+}
+
+fn query_params_for_curl(s: &AppState, id: TabId) -> Vec<(String, String)> {
+    if let Some(p) = s.history.params.get(&id)
+        && !p.list.is_empty()
+    {
+        return p
+            .list
+            .iter()
+            .map(|(name, _)| {
+                let val = p
+                    .values
+                    .get(name)
+                    .map(|e| e.text.clone())
+                    .unwrap_or_default();
+                (name.clone(), val)
+            })
+            .collect();
+    }
+    s.query
+        .tabs
+        .get(&id)
+        .map(|tab| {
+            crate::features::history::params::parse(&tab.edit.text)
+                .into_iter()
+                .map(|(name, _)| (name, String::new()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// UX v2 Saved query endpoint strip (`query/endpoint-strip`) above the SQL editor when a tab is
+/// backed by a Cloud saved query (`07-ux-v2.md` "Saved query"). Returns `None` for plain tabs.
+pub fn endpoint_strip(s: &AppState, id: TabId, vcx: &ViewCtx<'_>) -> Option<El> {
+    let info = saved_endpoint_info(s, id)?;
+    let k = vcx.th.kit;
+    let strip = row()
+        .key("query/endpoint-strip")
+        .role("region")
+        .label("Saved query endpoint")
+        .w_full()
+        .min_h(32.0)
+        .px(10.0)
+        .py(4.0)
+        .gap(8.0)
+        .center_y()
+        .fill(k.c.layer_01)
+        .border(1.0, k.c.border_muted);
+    match info.url {
+        Some(url) => {
+            let params = query_params_for_curl(s, id);
+            let curl = curl_snippet(&url, &params);
+            let ep_id = info.endpoint_id.as_deref().unwrap_or(&info.saved_id);
+            let unpub_cmd = unpublish_command(info.org.as_deref(), info.service.as_deref(), ep_id);
+            let badge = row()
+                .key("query/endpoint/badge")
+                .role("status")
+                .label("Published API endpoint")
+                .h(18.0)
+                .px(6.0)
+                .center()
+                .radius(4.0)
+                .fill(k.c.info.bg)
+                .border(1.0, k.c.info.border)
+                .child(
+                    text("API")
+                        .font(k.ty.small_medium)
+                        .color(k.c.info.fg)
+                        .a11y_hidden(),
+                );
+            let mut bar = strip.child(badge).child(
+                text(url.clone())
+                    .key("query/endpoint/url")
+                    .font(k.ty.mono)
+                    .color(k.c.text_base)
+                    .truncate()
+                    .help_when_truncated(url)
+                    .grow(1.0)
+                    .shrink()
+                    .min_w(0.0),
+            );
+            if !info.roles.is_empty() {
+                bar = bar.child(
+                    text(format!("Roles: {}", info.roles.join(", ")))
+                        .key("query/endpoint/roles")
+                        .font(k.ty.small)
+                        .color(k.c.text_muted)
+                        .truncate(),
+                );
+            }
+            bar = bar
+                .child(
+                    Button::new("Copy as curl")
+                        .variant(ButtonVariant::Outline)
+                        .control_size(ControlSize::Small)
+                        .help("Copy curl snippet with <API_KEY>:<API_SECRET> placeholder")
+                        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                            tx.copy(curl.clone());
+                            s.toasts.push(ToastSpec {
+                                key: "query-endpoint-copy-curl".into(),
+                                title: "Copied curl snippet".into(),
+                                body: Some(
+                                    "Replace <API_KEY>:<API_SECRET> with your Cloud API key."
+                                        .into(),
+                                ),
+                                kind: ToastKind::Success,
+                                action: None,
+                            });
+                        })
+                        .build(k)
+                        .key("query/endpoint/copy-curl"),
+                )
+                .child(
+                    Button::new("Unpublish")
+                        .variant(ButtonVariant::GhostMuted)
+                        .control_size(ControlSize::Small)
+                        .help(unpub_cmd.clone())
+                        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                            tx.copy(unpub_cmd.clone());
+                            s.toasts.push(ToastSpec {
+                                key: "query-endpoint-unpublish".into(),
+                                title: "Copied unpublish endpoint command".into(),
+                                body: Some(unpub_cmd.clone()),
+                                kind: ToastKind::Info,
+                                action: None,
+                            });
+                        })
+                        .build(k)
+                        .key("query/endpoint/unpublish"),
+                );
+            Some(bar)
+        }
+        None => {
+            let pub_cmd =
+                publish_command(info.org.as_deref(), info.service.as_deref(), &info.saved_id);
+            Some(
+                strip
+                    .child(
+                        text("Saved query")
+                            .key("query/endpoint/label")
+                            .font(k.ty.small_medium)
+                            .color(k.c.text_muted),
+                    )
+                    .child(spacer())
+                    .child(
+                        Button::new("Publish as endpoint")
+                            .variant(ButtonVariant::Outline)
+                            .control_size(ControlSize::Small)
+                            .help(pub_cmd.clone())
+                            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                                tx.copy(pub_cmd.clone());
+                                s.toasts.push(ToastSpec {
+                                    key: "query-endpoint-publish".into(),
+                                    title: "Copied publish endpoint command".into(),
+                                    body: Some(pub_cmd.clone()),
+                                    kind: ToastKind::Info,
+                                    action: None,
+                                });
+                            })
+                            .build(k)
+                            .key("query/endpoint/publish"),
+                    ),
+            )
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -511,5 +822,161 @@ mod tests {
         );
         // No range: the server's own words.
         assert_eq!(editor_message(text, None, &se), se.message);
+    }
+
+    #[test]
+    fn curl_snippet_builds_safe_parameterized_command_without_leaking_secrets() {
+        let plain = curl_snippet(
+            "https://queries.clickhouse.cloud/service/svc-1/run/ep-1",
+            &[],
+        );
+        assert!(
+            plain
+                .contains("curl -X POST 'https://queries.clickhouse.cloud/service/svc-1/run/ep-1'")
+        );
+        assert!(plain.contains("-u '<API_KEY>:<API_SECRET>'"));
+        assert!(plain.contains(r#""format":"JSONEachRow""#));
+
+        let with_params = curl_snippet(
+            "https://queries.clickhouse.cloud/service/svc-1/run/ep-1",
+            &[
+                ("since".into(), "2026-11-01".into()),
+                ("status".into(), "".into()),
+            ],
+        );
+        assert!(with_params.contains("-u '<API_KEY>:<API_SECRET>'"));
+        assert!(with_params.contains(r#""since":"2026-11-01""#));
+        assert!(with_params.contains(r#""status":"<status>""#));
+
+        // Registered secrets are scrubbed even if passed in a parameter value.
+        let secret = wb_core::secrets::Secret::from("wb-curl-test-secret-998877");
+        wb_core::secrets::Redactor::global().register(&secret);
+        let scrubbed = curl_snippet(
+            "https://queries.clickhouse.cloud/service/svc-1/run/ep-1",
+            &[("tok".into(), secret.expose().to_owned())],
+        );
+        assert!(!scrubbed.contains(secret.expose()), "{scrubbed}");
+        wb_core::secrets::Redactor::global().forget(&secret);
+    }
+
+    #[test]
+    fn publish_and_unpublish_commands_include_service_and_org() {
+        assert_eq!(
+            publish_command(Some("org-1"), Some("svc-1"), "sq-42"),
+            "clickhousectl cloud query-api-endpoint create svc-1 --saved-query-id sq-42 --org-id org-1 --json"
+        );
+        assert_eq!(
+            unpublish_command(Some("org-1"), Some("svc-1"), "ep-9"),
+            "clickhousectl cloud query-api-endpoint delete svc-1 ep-9 --org-id org-1 --json"
+        );
+    }
+
+    fn settle_runtime(s: AppState) -> rune::Runtime<AppState> {
+        let env = rune::Env {
+            system_dark: true,
+            scale: 1.0,
+        };
+        let mut rt = rune::Runtime::new(s, crate::view::view, (1280.0, 800.0), env);
+        rt.on_key = Some(crate::shell::on_key);
+        rt.poll = Some(crate::shell::poll);
+        rt.frame(0.0);
+        rt.frame(1.0 / 60.0);
+        rt
+    }
+
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn endpoint_strip_renders_for_unpublished_published_and_not_plain_tabs() {
+        // 1. Plain full-width tab: no side pane and no endpoint strip.
+        let mut s = AppState::default();
+        let tab = crate::features::query::new_full_width_tab(&mut s);
+        let rt = settle_runtime(s);
+        assert!(!rt.state.query.tabs[&tab].side.pane.is_open());
+        assert!(rt.find("query/side/schema").is_none());
+        assert!(rt.find("query/endpoint-strip").is_none());
+
+        // 2. Unpublished saved query tab: shows "Saved query" + Publish button.
+        let mut s = AppState::default();
+        let tab = crate::features::query::new_full_width_tab(&mut s);
+        let svc = TargetId::CloudService {
+            org: "org-1".into(),
+            id: "svc-1".into(),
+        };
+        {
+            let t = s.query.tab_mut(tab);
+            t.target = Some(svc.clone());
+            t.saved_id = Some("sq-orders".into());
+        }
+        let mut rt = settle_runtime(s);
+        assert!(rt.find("query/endpoint-strip").is_some());
+        assert!(rt.find("query/endpoint/publish").is_some());
+        assert!(rt.find("query/endpoint/copy-curl").is_none());
+        let (x, y) = rt.find("query/endpoint/publish").expect("publish button");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        let copied = rt
+            .copy_request
+            .take()
+            .expect("copied publish command")
+            .content()
+            .text()
+            .to_owned();
+        assert!(
+            copied.contains(
+                "clickhousectl cloud query-api-endpoint create svc-1 --saved-query-id sq-orders --org-id org-1 --json"
+            ),
+            "{copied}"
+        );
+        assert_eq!(rt.state.toasts.len(), 1);
+
+        // 3. Published saved query tab (matched via s.connections.views): shows API badge,
+        //    URL, Copy as curl, and Unpublish.
+        let mut s = AppState::default();
+        let tab = crate::features::query::new_full_width_tab(&mut s);
+        {
+            let t = s.query.tab_mut(tab);
+            t.target = Some(svc.clone());
+            t.saved_id = Some("sq-orders".into());
+            t.set_text("SELECT count() FROM orders WHERE day = {day:Date}");
+        }
+        let conn = s.connections.views.entry(svc).or_default();
+        conn.cloud.saved = Some(Ok(
+            wb_chctl::models::query_endpoints::QueryApiEndpointList::Bare(vec![
+                wb_chctl::models::query_endpoints::QueryApiEndpoint {
+                    id: Some("sq-orders".into()),
+                    name: "Orders".into(),
+                    database: Some("default".into()),
+                    roles: vec!["reader".into()],
+                    allowed_origins: None,
+                    url: Some("https://queries.clickhouse.cloud/service/svc-1/run/ep-42".into()),
+                    owner_type: None,
+                    extra: Default::default(),
+                },
+            ]),
+        ));
+        let mut rt = settle_runtime(s);
+        assert!(rt.find("query/endpoint-strip").is_some());
+        assert!(rt.find("query/endpoint/badge").is_some());
+        assert!(rt.find("query/endpoint/url").is_some());
+        assert!(rt.find("query/endpoint/roles").is_some());
+        assert!(rt.find("query/endpoint/copy-curl").is_some());
+        assert!(rt.find("query/endpoint/unpublish").is_some());
+        assert!(rt.find("query/endpoint/publish").is_none());
+
+        let (x, y) = rt.find("query/endpoint/copy-curl").expect("copy curl");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        let curl = rt
+            .copy_request
+            .take()
+            .expect("copied curl")
+            .content()
+            .text()
+            .to_owned();
+        assert!(curl.contains("https://queries.clickhouse.cloud/service/svc-1/run/ep-42"));
+        assert!(curl.contains("<API_KEY>:<API_SECRET>"));
+        assert!(curl.contains("day"), "{curl}");
     }
 }

@@ -95,6 +95,7 @@ pub static ACTIONS: &[&Action] = &[
     &crate::features::projects::CLOSE,
     &crate::features::projects::COPY_INIT_COMMAND,
     &crate::features::projects::INIT,
+    &crate::features::sidebar_v2::NEW_MANAGED_PROJECT,
     &crate::features::projects::OPEN,
     &crate::features::projects::SWITCH,
     &crate::features::query::cancel::CANCEL,

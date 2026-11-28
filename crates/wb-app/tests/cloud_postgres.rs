@@ -129,13 +129,12 @@ fn postgres_rows_follow_clickhouse_and_the_replica_is_apart() {
 fn oauth_disables_every_postgres_write() {
     let dir = out_dir("readonly");
     let els = tree("cloud-pg-readonly", None, "0.5", &dir.join("home"), &dir);
+    // UX v2: the Postgres service page holds the controls; the right-edge detail overlay stays
+    // closed over a thing's own page until opened on demand.
     for k in [
         "cloud_postgres/restart",
         "cloud_postgres/delete",
         "cloud_postgres/reset-password",
-        "cloud_postgres/inspector/restart",
-        "cloud_postgres/inspector/delete",
-        "cloud_postgres/inspector/reset-password",
     ] {
         let b = find(&els, k).unwrap_or_else(|| panic!("no {k}"));
         assert_eq!(b["help"], NEEDS_KEY, "{k}");

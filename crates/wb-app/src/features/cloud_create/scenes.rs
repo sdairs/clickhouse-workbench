@@ -46,10 +46,19 @@ pub fn staging_form() -> CreateForm {
     f
 }
 
-/// Opens the wizard on `form` at `step`.
+/// Opens the wizard on `form` at `step` (step-by-step mode, keeping existing scenes unchanged).
 pub fn wizard(s: &mut AppState, form: CreateForm, step: Step) {
     let mut w = Wizard::new(form);
+    w.compact_form = false;
     w.step = step;
+    s.cloud_create.wizard = Some(w);
+    s.cloud_create.changed();
+}
+
+/// Opens the UX v2 streamlined one-form Quick create mode on `form`.
+#[allow(dead_code, reason = "used by quick-form tests and UX v2 create flows")]
+pub fn quick_form(s: &mut AppState, form: CreateForm) {
+    let w = Wizard::new(form);
     s.cloud_create.wizard = Some(w);
     s.cloud_create.changed();
 }

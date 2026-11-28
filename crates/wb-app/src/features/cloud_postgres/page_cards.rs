@@ -121,7 +121,11 @@ pub(super) fn access(svc: &PostgresService, vcx: &ViewCtx<'_>) -> El {
             .color(k.c.text_muted);
         match w {
             Some(w) => e.w(w),
-            None => e.grow(1.0).shrink(),
+            None => row()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .child(e.shrink().truncate()),
         }
     };
     let mut lines = Vec::new();
@@ -163,13 +167,14 @@ pub(super) fn access(svc: &PostgresService, vcx: &ViewCtx<'_>) -> El {
                 .child(mono(vcx, r.source.clone()).w(180.0).a11y_hidden())
                 .child(mono(vcx, ports).w(110.0).a11y_hidden())
                 .child(
-                    text(desc)
-                        .font(k.ty.ui)
-                        .color(k.c.text_muted)
-                        .grow(1.0)
-                        .shrink()
-                        .truncate()
-                        .a11y_hidden(),
+                    row().grow(1.0).shrink().min_w(0.0).a11y_hidden().child(
+                        text(desc)
+                            .font(k.ty.ui)
+                            .color(k.c.text_muted)
+                            .shrink()
+                            .truncate()
+                            .a11y_hidden(),
+                    ),
                 ),
         );
     }

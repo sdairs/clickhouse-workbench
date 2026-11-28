@@ -35,7 +35,6 @@ use wb_core::command_log::{self, CAPACITY, CommandLog, LogFilter, PREVIOUS};
 
 use crate::action::Action;
 use crate::feature::{DockSpec, Feature, Selection};
-use crate::features::FEATURES;
 use crate::state::AppState;
 
 pub static FEATURE: Feature = Feature {
@@ -172,22 +171,9 @@ pub fn open_dock(s: &mut AppState) {
     s.shell.sync();
 }
 
-/// Whether the Command log tab is on screen: the dock open on it (it is the default item when
-/// none was picked and it comes first).
+/// Whether the Command log panel is on screen (the bottom panel open on Command log).
 pub fn showing(s: &AppState) -> bool {
-    let dock = &s.shell.dock;
-    if !dock.open {
-        return false;
-    }
-    match dock.active.as_deref() {
-        Some(a) => a == DOCK_ID,
-        None => FEATURES
-            .iter()
-            .filter_map(|f| f.dock.as_ref())
-            .flat_map(|d| (d.items)(s))
-            .next()
-            .is_some_and(|i| i.id == DOCK_ID),
-    }
+    s.shell.dock.open && s.shell.dock.active.as_deref() == Some(DOCK_ID)
 }
 
 /// The selected record's id, if a record is selected.

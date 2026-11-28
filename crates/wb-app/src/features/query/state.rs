@@ -114,6 +114,18 @@ impl Default for SideState {
     }
 }
 
+impl SideState {
+    /// UX v2 full-width default: side pane closed with no pane selected (`07-ux-v2.md`).
+    pub fn closed() -> Self {
+        let mut pane = PaneState::new(SIDE_WIDTH).range(200.0, 480.0);
+        pane.set_open(false);
+        SideState {
+            pane,
+            selected: None,
+        }
+    }
+}
+
 /// One query tab.
 pub struct QueryTab {
     pub target: Option<TargetId>,
@@ -140,6 +152,11 @@ pub struct QueryTab {
     pub flash_until: Option<f64>,
     /// WB-027: the status line's live handles and the run's cancel switch.
     pub status: super::status::TabStatus,
+    /// UX v2: Cloud saved query id when backed by a Cloud saved query (also read from
+    /// `s.history.saved.refs`).
+    pub saved_id: Option<String>,
+    /// UX v2: published Query API endpoint URL for a saved query tab when known directly.
+    pub endpoint_url: Option<String>,
 }
 
 impl Default for QueryTab {
@@ -160,11 +177,22 @@ impl Default for QueryTab {
             route: None,
             flash_until: None,
             status: super::status::TabStatus::default(),
+            saved_id: None,
+            endpoint_url: None,
         }
     }
 }
 
 impl QueryTab {
+    /// Creates a new UX v2 full-width query tab with `side` closed (`07-ux-v2.md`: the editor
+    /// takes the full width; schema browsing happens in the sidebar or search).
+    pub fn new() -> Self {
+        QueryTab {
+            side: SideState::closed(),
+            ..QueryTab::default()
+        }
+    }
+
     /// Unsaved: differs from its file, or an untitled buffer with text in it.
     pub fn dirty(&self) -> bool {
         match &self.file {
@@ -408,6 +436,18 @@ impl QueryFeatureState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn query_tab_new_defaults_side_pane_closed() {
+        let t = QueryTab::new();
+        assert!(
+            !t.side.pane.is_open(),
+            "UX v2 new SQL tabs default full-width"
+        );
+        assert!(t.side.selected.is_none());
+        assert!(t.saved_id.is_none());
+        assert!(t.endpoint_url.is_none());
+    }
 
     #[test]
     fn dirty_and_names() {

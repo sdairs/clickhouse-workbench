@@ -71,10 +71,17 @@ fn shell_tabs_has_three_tabs_and_the_second_is_selected() {
         "shell/main",
         "shell/sidebar",
         "shell/dock",
+        "shell/status-bar",
+        "shell/status-bar/commands",
+        "shell/status-bar/jobs",
+        "shell/status-bar/terminal",
         "shell/inspector-toggle",
     ] {
         assert!(all.iter().any(|e| key(e) == k), "no {k}");
     }
+    // UX v2: no permanent right inspector pane; detail overlay is closed by default.
+    assert!(!all.iter().any(|e| key(e) == "inspector-pane"));
+    assert!(!all.iter().any(|e| key(e) == "shell/inspector"));
 }
 
 #[test]
@@ -85,11 +92,16 @@ fn shell_empty_shows_every_empty_state() {
         // With no project open, WB-011's "Open a project folder…" row is the sidebar's empty state.
         "projects/empty/open",
         "shell/main/empty",
-        "shell/inspector/empty",
-        // Jobs (WB-010) always docks, so the dock is never without items.
-        "shell/dock/tab/jobs",
+        // UX v2: slim bottom status bar with live indicator, commands, jobs, and terminal toggle.
+        "shell/status-bar",
+        "live/indicator",
+        "shell/status-bar/commands",
+        "shell/status-bar/jobs",
+        "shell/status-bar/terminal",
     ] {
         assert!(all.iter().any(|e| key(e) == k), "no {k}");
     }
     assert!(!all.iter().any(|e| key(e).starts_with("shell/tab/")));
+    assert!(!all.iter().any(|e| key(e).starts_with("shell/dock/tab/")));
+    assert!(!all.iter().any(|e| key(e) == "shell/inspector"));
 }

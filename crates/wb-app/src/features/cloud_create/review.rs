@@ -169,7 +169,7 @@ pub(super) fn review(s: &AppState, w: &Wizard, vcx: &ViewCtx<'_>) -> El {
 }
 
 /// A command card whose text wraps, with its copy button top-right.
-fn wrapped_command(k: &rune_kit::Kit, cmd: &str, copy_key: &str) -> El {
+pub(super) fn wrapped_command(k: &rune_kit::Kit, cmd: &str, copy_key: &str) -> El {
     let copy = cmd.to_owned();
     row()
         .w_full()
@@ -222,40 +222,42 @@ pub(super) fn footer(s: &AppState, w: &Wizard, busy: bool, vcx: &ViewCtx<'_>) ->
     if busy {
         f = f.child(Spinner::new().size(14.0).build(k));
     }
-    if w.step != Step::Basics {
-        f = f.child(
-            Button::new("Back")
-                .variant(ButtonVariant::Outline)
-                .disabled(busy)
-                .on_press(|s: &mut AppState| {
-                    let to = s.cloud_create.wizard.as_ref().map(|w| w.step.prev());
+    if !w.compact_form {
+        if w.step != Step::Basics {
+            f = f.child(
+                Button::new("Back")
+                    .variant(ButtonVariant::Outline)
+                    .disabled(busy)
+                    .on_press(|s: &mut AppState| {
+                        let to = s.cloud_create.wizard.as_ref().map(|w| w.step.prev());
+                        if let Some(to) = to {
+                            goto(s, to);
+                        }
+                    })
+                    .build(k)
+                    .key("cloud_create/back"),
+            );
+        }
+        if w.step != Step::Review {
+            let blocked = super::form::ack_blocks(w, w.step.next());
+            let mut next = Button::new("Next")
+                .variant(ButtonVariant::Submit)
+                .disabled(blocked);
+            if blocked {
+                next = next.help(super::form::TICK_FIRST);
+            }
+            return f.child(
+                next.on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                    let to = s.cloud_create.wizard.as_ref().map(|w| w.step.next());
                     if let Some(to) = to {
                         goto(s, to);
                     }
+                    tx.wake_after(Duration::ZERO);
                 })
                 .build(k)
-                .key("cloud_create/back"),
-        );
-    }
-    if w.step != Step::Review {
-        let blocked = super::form::ack_blocks(w, w.step.next());
-        let mut next = Button::new("Next")
-            .variant(ButtonVariant::Submit)
-            .disabled(blocked);
-        if blocked {
-            next = next.help(super::form::TICK_FIRST);
+                .key("cloud_create/next"),
+            );
         }
-        return f.child(
-            next.on_press_tx(|s: &mut AppState, tx: &mut Tx| {
-                let to = s.cloud_create.wizard.as_ref().map(|w| w.step.next());
-                if let Some(to) = to {
-                    goto(s, to);
-                }
-                tx.wake_after(Duration::ZERO);
-            })
-            .build(k)
-            .key("cloud_create/next"),
-        );
     }
     if w.uncertain {
         return f.child(
@@ -281,9 +283,10 @@ pub(super) fn footer(s: &AppState, w: &Wizard, busy: bool, vcx: &ViewCtx<'_>) ->
         );
     }
     let blocked = super::can_write(s).err();
+    let disable_create = busy || blocked.is_some() || (!w.compact_form && preview(w).is_none());
     let mut create = Button::new(if busy { "Creating…" } else { "Create" })
         .variant(ButtonVariant::Submit)
-        .disabled(busy || blocked.is_some() || preview(w).is_none())
+        .disabled(disable_create)
         .on_press_tx(job::create);
     if let Some(why) = blocked {
         create = create.help(why);

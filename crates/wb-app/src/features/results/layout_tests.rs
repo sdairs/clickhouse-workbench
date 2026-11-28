@@ -9,16 +9,14 @@ use crate::state::AppState;
 
 const DT: f64 = 1.0 / 60.0;
 
-/// `scene` in a 1280 × 800 window at 2×, settled over a few frames (so the layout reads the
-/// views use have landed), as `--snap` renders it.
-pub(crate) fn settled(scene: fn(&mut AppState)) -> Runtime<AppState> {
+fn settled_at(scene: fn(&mut AppState), size: (f32, f32)) -> Runtime<AppState> {
     let mut s = AppState::default();
     scene(&mut s);
     let env = Env {
         system_dark: true,
         scale: 2.0,
     };
-    let mut rt = Runtime::new(s, crate::view::view, (1280.0, 800.0), env);
+    let mut rt = Runtime::new(s, crate::view::view, size, env);
     rt.on_key = Some(crate::shell::on_key);
     rt.poll = Some(crate::shell::poll);
     rt.frame(0.0);
@@ -26,6 +24,12 @@ pub(crate) fn settled(scene: fn(&mut AppState)) -> Runtime<AppState> {
         rt.frame(DT);
     }
     rt
+}
+
+/// `scene` in a 1280 × 800 window at 2×, settled over a few frames (so the layout reads the
+/// views use have landed), as `--snap` renders it.
+pub(crate) fn settled(scene: fn(&mut AppState)) -> Runtime<AppState> {
+    settled_at(scene, (1280.0, 800.0))
 }
 
 pub(crate) fn rect_of(rt: &Runtime<AppState>, key: &str) -> [f32; 4] {
@@ -191,6 +195,9 @@ fn the_last_visible_grid_header_keeps_its_name() {
                         .is_some_and(|t| t.starts_with(col.as_str()))
                 })
                 .unwrap_or_else(|| panic!("{name}: {key} has no label starting {col}"));
+            if label.rect[0] >= grid[0] + grid[2] - 0.5 {
+                continue; // label (e.g. a right-aligned column's) lies wholly past the edge
+            }
             let name_w = rune::text::measure(col, &[], st.header_font, None).0;
             assert!(
                 label.rect[0] + name_w <= grid[0] + grid[2] + 0.5,
@@ -485,7 +492,8 @@ fn click(rt: &mut Runtime<AppState>, k: &str) {
 /// Item 1's "More ▾": picking a sub-tab from it opens that pane and shows it in the control.
 #[test]
 fn more_opens_a_sub_tab_that_did_not_fit() {
-    let mut rt = settled(crate::features::query::status_scenes::done);
+    // Narrower window so sub-tabs overflow even without a permanent inspector column (UX v2).
+    let mut rt = settled_at(crate::features::query::status_scenes::done, (960.0, 800.0));
     let entry = super::ActiveEntry::get(&rt.state).unwrap_or_else(|| panic!("no entry"));
     let tabs = super::panes::tabs(entry);
     let panes_seg = format!("{}/segment", rune::path_segment("results/panes"));

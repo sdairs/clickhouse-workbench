@@ -227,6 +227,42 @@ pub fn open(s: &mut AppState, path: &Path) -> Result<(), ProjectError> {
     Ok(())
 }
 
+/// Root directory for Workbench-managed project folders (`<WB_HOME>/projects` or
+/// `~/.clickhouse/workbench/projects`).
+pub fn managed_projects_root(s: &AppState) -> PathBuf {
+    let base = s
+        .store
+        .store()
+        .root()
+        .map(Path::to_path_buf)
+        .or_else(|| s.cloud_auth.dirs.as_ref().and_then(|d| d.wb_root.clone()))
+        .or_else(|| wb_core::persist::Paths::from_env().map(|p| p.root))
+        .unwrap_or_else(|| std::env::temp_dir().join("clickhouse-workbench"));
+    base.join("projects")
+}
+
+/// Creates a new Workbench-managed project folder under [`managed_projects_root`], opens its
+/// Project Home tab, watches and schedules a local refresh, and saves the workspace.
+pub fn create_managed_project(s: &mut AppState, name: &str) -> Result<PathBuf, String> {
+    let root = managed_projects_root(s);
+    let path = s
+        .projects
+        .projects
+        .create_managed(name, &root)
+        .map_err(|e| e.to_string())?
+        .path
+        .clone();
+    s.projects.error = None;
+    s.projects.picker_open = false;
+    sync_watch(s);
+    s.inventory
+        .scheduler
+        .refresh_now(&RefreshKind::LocalProject(path.clone()));
+    crate::features::project_home::open(s, &path);
+    save(s);
+    Ok(path)
+}
+
 /// Activates the open project `id`; the inventory is re-scoped, not cleared, and its refresh
 /// runs at once.
 pub fn activate(s: &mut AppState, id: &ProjectId) {

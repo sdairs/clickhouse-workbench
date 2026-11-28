@@ -35,7 +35,16 @@ pub static TOGGLE_DOCK: Action = Action {
     section: "View",
     keywords: &["terminal", "log", "bottom", "panel"],
     shortcut: Some("ctrl+`"),
-    run: |s, _| s.shell.dock.open ^= true,
+    run: |s, _| {
+        if s.shell.dock.open {
+            s.shell.dock.open = false;
+        } else {
+            if s.shell.dock.active.is_none() {
+                s.shell.dock.active = Some(crate::features::terminal::DOCK_ID.to_owned());
+            }
+            s.shell.dock.open = true;
+        }
+    },
     ..Action::BASE
 };
 

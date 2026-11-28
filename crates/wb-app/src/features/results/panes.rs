@@ -40,6 +40,64 @@ pub static PANES: &[&PaneSpec] = &[
 /// Raw output shown at most (then "truncated; export to see all").
 pub const RAW_LIMIT: usize = 2 << 20;
 
+/// UX v2 semantic result pane category (`07-ux-v2.md`: Table or Chart as primary views;
+/// Messages, Stats, and Explain grouped under Details).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Pane {
+    Table,
+    Chart,
+    Messages,
+    Stats,
+    Explain,
+}
+
+impl Pane {
+    /// Maps a result sub-tab id (`"results"`, `"chart"`, `"messages"`, `"stats"`, `"explain"`)
+    /// to its [`Pane`] variant.
+    pub fn from_id(id: &str) -> Option<Self> {
+        match id {
+            "results" => Some(Self::Table),
+            "chart" => Some(Self::Chart),
+            "messages" => Some(Self::Messages),
+            "stats" => Some(Self::Stats),
+            "explain" => Some(Self::Explain),
+            _ => None,
+        }
+    }
+
+    #[allow(dead_code, reason = "UX v2 pane id helper")]
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Table => "results",
+            Self::Chart => "chart",
+            Self::Messages => "messages",
+            Self::Stats => "stats",
+            Self::Explain => "explain",
+        }
+    }
+}
+
+/// Whether `pane` is a secondary detail view (`Messages`, `Stats`, `Explain`) rather than a
+/// primary data view (`Table`, `Chart`).
+pub fn is_detail_pane(pane: Pane) -> bool {
+    matches!(pane, Pane::Messages | Pane::Stats | Pane::Explain)
+}
+
+/// Whether a sub-tab id corresponds to a secondary detail pane (`Messages`, `Stats`, `Explain`).
+pub fn is_detail_pane_id(id: &str) -> bool {
+    Pane::from_id(id).is_some_and(is_detail_pane)
+}
+
+/// Label for the compact overflow menu button: `"Details ▾"` when every overflowed sub-tab is a
+/// detail pane (`Messages`, `Stats`, `Explain`), else `"More ▾"`.
+pub fn more_button_label(hidden: &[(&'static str, &'static str)]) -> &'static str {
+    if !hidden.is_empty() && hidden.iter().all(|(id, _)| is_detail_pane_id(id)) {
+        "Details ▾"
+    } else {
+        "More ▾"
+    }
+}
+
 /// The sub-tabs for `e`: `(id, title)`. A pane the entry is on keeps its sub-tab even when it has
 /// nothing for the entry (it shows its empty state), so the control never loses its selection
 /// (FU-11 item 16).
@@ -121,7 +179,7 @@ pub fn switcher(s: &AppState, id: TabId, e: &ResultEntry, vcx: &mut ViewCtx<'_>)
     if e.sorting() {
         export_w += SPINNER_W;
     }
-    let more_w = button_w("More ▾", k);
+    let more_w = button_w("Details ▾", k).max(button_w("More ▾", k));
     let avail = rune::memo::layout_with("results/bar", |r| r[2]).unwrap_or(GUESS_W);
     let (shown, more) = fit_tabs(tabs.len(), sel, avail, seg, export_w, more_w);
     let shown_titles: Vec<&str> = shown.iter().map(|i| titles[*i]).collect();
@@ -146,8 +204,9 @@ pub fn switcher(s: &AppState, id: TabId, e: &ResultEntry, vcx: &mut ViewCtx<'_>)
             .filter(|i| !shown.contains(i))
             .map(|i| tabs[i])
             .collect();
+        let more_label = more_button_label(&hidden);
         left = left.child(
-            Button::new("More ▾")
+            Button::new(more_label)
                 .control_size(ControlSize::Small)
                 .variant(ButtonVariant::Ghost)
                 .help(hidden.iter().map(|t| t.1).collect::<Vec<_>>().join(", "))
@@ -209,7 +268,8 @@ fn pick(s: &mut AppState, id: TabId, pane: Option<&'static str>) {
     }
 }
 
-/// "More ▾"'s menu: the sub-tabs that didn't fit.
+/// "More ▾" / "Details ▾"'s menu: the sub-tabs that didn't fit, with detail panes (`Messages`,
+/// `Stats`, `Explain`) grouped under a subtle `"DETAILS"` label (UX v2).
 fn more_menu(id: TabId, hidden: &[(&'static str, &'static str)], vcx: &mut ViewCtx<'_>) {
     let k = vcx.th.kit;
     let mut body = col()
@@ -219,27 +279,51 @@ fn more_menu(id: TabId, hidden: &[(&'static str, &'static str)], vcx: &mut ViewC
         .w(180.0)
         .padding(4.0)
         .gap(2.0);
-    for (pid, title) in hidden.iter().copied() {
+    let item_row = |pid: &'static str, title: &'static str| {
+        k.interactive(
+            row()
+                .key(format!("results/panes-more/{pid}"))
+                .role("menuitem")
+                .label(title)
+                .w_full()
+                .min_h(28.0)
+                .px(10.0)
+                .center_y()
+                .radius(k.radius.sm)
+                .child(
+                    text(title)
+                        .font(k.ty.ui)
+                        .color(k.c.text_strong)
+                        .a11y_hidden(),
+                )
+                .on_press(move |s: &mut AppState| pick(s, id, Some(pid))),
+        )
+    };
+    let (details, primary): (Vec<_>, Vec<_>) = hidden
+        .iter()
+        .copied()
+        .partition(|(pid, _)| is_detail_pane_id(pid));
+    for (pid, title) in primary {
+        body = body.child(item_row(pid, title));
+    }
+    if !details.is_empty() {
         body = body.child(
-            k.interactive(
-                row()
-                    .key(format!("results/panes-more/{pid}"))
-                    .role("menuitem")
-                    .label(title)
-                    .w_full()
-                    .min_h(28.0)
-                    .px(10.0)
-                    .center_y()
-                    .radius(k.radius.sm)
-                    .child(
-                        text(title)
-                            .font(k.ty.ui)
-                            .color(k.c.text_strong)
-                            .a11y_hidden(),
-                    )
-                    .on_press(move |s: &mut AppState| pick(s, id, Some(pid))),
-            ),
+            row()
+                .key("results/panes-more/details-label")
+                .w_full()
+                .px(10.0)
+                .pt(4.0)
+                .pb(2.0)
+                .a11y_hidden()
+                .child(
+                    text("Details")
+                        .font(k.ty.text_xsmall_medium)
+                        .color(k.c.text_faint),
+                ),
         );
+        for (pid, title) in details {
+            body = body.child(item_row(pid, title));
+        }
     }
     vcx.layer.push(
         rune::el()
@@ -779,6 +863,71 @@ mod tests {
         assert!(
             rt.find("results/send-to-agent").is_some(),
             "results/send-to-agent button missing on error view"
+        );
+    }
+
+    #[test]
+    fn is_detail_pane_distinguishes_details_from_primary_views() {
+        assert!(!is_detail_pane(Pane::Table));
+        assert!(!is_detail_pane(Pane::Chart));
+        assert!(is_detail_pane(Pane::Messages));
+        assert!(is_detail_pane(Pane::Stats));
+        assert!(is_detail_pane(Pane::Explain));
+
+        assert_eq!(Pane::from_id("results"), Some(Pane::Table));
+        assert_eq!(Pane::from_id("chart"), Some(Pane::Chart));
+        assert_eq!(Pane::from_id("messages"), Some(Pane::Messages));
+        assert_eq!(Pane::from_id("stats"), Some(Pane::Stats));
+        assert_eq!(Pane::from_id("explain"), Some(Pane::Explain));
+        assert_eq!(Pane::from_id("unknown"), None);
+
+        assert!(!is_detail_pane_id("results"));
+        assert!(!is_detail_pane_id("chart"));
+        assert!(is_detail_pane_id("messages"));
+        assert!(is_detail_pane_id("stats"));
+        assert!(is_detail_pane_id("explain"));
+    }
+
+    #[test]
+    fn more_button_label_uses_details_when_only_detail_panes_overflow() {
+        assert_eq!(
+            more_button_label(&[("stats", "Stats"), ("explain", "Explain")]),
+            "Details ▾"
+        );
+        assert_eq!(more_button_label(&[("messages", "Messages")]), "Details ▾");
+        assert_eq!(
+            more_button_label(&[("explain", "Explain"), ("chart", "Chart")]),
+            "More ▾"
+        );
+        assert_eq!(more_button_label(&[]), "More ▾");
+    }
+
+    #[test]
+    fn more_menu_shows_details_grouping_label_for_overflowed_detail_panes() {
+        let mut s = AppState::default();
+        crate::features::query::status_scenes::done(&mut s);
+        let env = rune::Env {
+            system_dark: true,
+            scale: 2.0,
+        };
+        // Narrow width guarantees sub-tabs overflow into MORE_KEY even without an inspector pane.
+        let mut rt = rune::Runtime::new(s, crate::view::view, (820.0, 800.0), env);
+        rt.on_key = Some(crate::shell::on_key);
+        rt.poll = Some(crate::shell::poll);
+        rt.frame(0.0);
+        for _ in 0..8 {
+            rt.frame(1.0 / 60.0);
+        }
+        let (x, y) = rt.find(MORE_KEY).expect("overflow button");
+        rt.pointer_move(x, y);
+        rt.frame(1.0 / 60.0);
+        rt.pointer_down(x, y);
+        rt.frame(1.0 / 60.0);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.find("results/panes-more/details-label").is_some(),
+            "expected Details grouping cue in overflow menu"
         );
     }
 }

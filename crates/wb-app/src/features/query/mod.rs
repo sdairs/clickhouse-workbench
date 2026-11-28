@@ -123,7 +123,7 @@ pub static NEW_TAB: Action = Action {
     keywords: &["sql", "editor"],
     shortcut: Some("cmd+t"),
     run: |s, _| {
-        new_tab(s);
+        new_full_width_tab(s);
     },
     ..Action::BASE
 };
@@ -231,7 +231,7 @@ fn default_target(s: &AppState) -> Option<TargetId> {
     ch.first().map(|t| t.id.clone())
 }
 
-/// ⌘T: a new query tab on the active target with its last database, focused.
+/// Opens a query tab on the active target with its last database, focused.
 pub fn new_tab(s: &mut AppState) -> TabId {
     let target = default_target(s);
     let id = s.shell.tabs.open(KIND);
@@ -245,6 +245,25 @@ pub fn new_tab(s: &mut AppState) -> TabId {
     t.target = target;
     t.database = database;
     t.edit.focused = true;
+    s.shell.sync();
+    id
+}
+
+/// ⌘T / UX v2: opens a full-width query tab on the active target with the side pane closed.
+pub fn new_full_width_tab(s: &mut AppState) -> TabId {
+    let target = default_target(s);
+    let id = s.shell.tabs.open(KIND);
+    let number = s.query.next_number;
+    s.query.next_number += 1;
+    let database = target
+        .as_ref()
+        .and_then(|t| s.query.last_db.get(t).cloned());
+    let mut tab = state::QueryTab::new();
+    tab.number = number;
+    tab.target = target;
+    tab.database = database;
+    tab.edit.focused = true;
+    s.query.tabs.insert(id, tab);
     s.shell.sync();
     id
 }
@@ -282,6 +301,7 @@ fn view(s: &AppState, id: TabId, _cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) 
         None => false,
     };
     let editor_area = editor_area
+        .children(editor::endpoint_strip(s, id, vcx))
         .children(crate::features::history::params::bar(s, id, vcx))
         .child(editor::view(id, tab, prod, k))
         .child(editor::status_bar(tab, s.query.now, k));
@@ -483,6 +503,8 @@ fn save(s: &AppState, id: TabId) -> Option<Value> {
         "caret": t.edit.focus,
         "unsaved": t.dirty(),
         "number": t.number,
+        "saved_id": t.saved_id,
+        "endpoint_url": t.endpoint_url,
         "side": { "width": t.side.pane.width(), "open": t.side.pane.is_open(), "selected": t.side.selected },
     }))
 }
@@ -500,6 +522,8 @@ fn restore(s: &mut AppState, id: TabId, v: &Value) -> bool {
     t.target = target;
     t.database = str_of("database");
     t.number = number;
+    t.saved_id = str_of("saved_id");
+    t.endpoint_url = str_of("endpoint_url");
     match (&file, text) {
         (_, Some(text)) => t.set_text(&text),
         (Some(path), None) => {
@@ -525,8 +549,8 @@ fn restore(s: &mut AppState, id: TabId, v: &Value) -> bool {
         if let Some(w) = side.get("width").and_then(Value::as_f64) {
             t.side.pane.set_width(w as f32);
         }
-        if side.get("open").and_then(Value::as_bool) == Some(false) && t.side.pane.is_open() {
-            t.side.pane.toggle();
+        if let Some(open) = side.get("open").and_then(Value::as_bool) {
+            t.side.pane.set_open(open);
         }
         t.side.selected = side
             .get("selected")

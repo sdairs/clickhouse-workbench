@@ -9,8 +9,8 @@ use crate::state::AppState;
 
 /// The sidebar's default width and range (points).
 pub const SIDEBAR: (f32, f32, f32) = (260.0, 180.0, 480.0);
-/// The inspector's default width and range (points).
-pub const INSPECTOR: (f32, f32, f32) = (300.0, 240.0, 560.0);
+/// The right-edge detail overlay's default width and range (points).
+pub const INSPECTOR: (f32, f32, f32) = (320.0, 240.0, 560.0);
 /// The dock's default height, and its least (points). Its most is 70 % of the window.
 pub const DOCK_HEIGHT: f32 = 240.0;
 pub const DOCK_MIN: f32 = 120.0;
@@ -214,6 +214,7 @@ pub struct ShellState {
     /// The tab being dragged along the strip and how far (points), while it moves.
     pub tab_drag: Option<(TabId, f32)>,
     seen: Option<Fingerprint>,
+    seen_selection: Selection,
 }
 
 /// What `generation` follows.
@@ -233,7 +234,8 @@ impl Default for ShellState {
     fn default() -> Self {
         ShellState {
             sidebar: pane(SIDEBAR),
-            inspector: pane(INSPECTOR),
+            // UX v2: the detail panel is closed by default so the workspace gets 100 % width.
+            inspector: pane(INSPECTOR).collapsed(),
             dock: DockState::default(),
             tabs: Tabs::default(),
             selection: Selection::None,
@@ -241,11 +243,36 @@ impl Default for ShellState {
             confirm: None,
             tab_drag: None,
             seen: None,
+            seen_selection: Selection::None,
         }
     }
 }
 
 impl ShellState {
+    /// UX v2: selecting a new item opens the right-edge detail overlay on demand; closing the
+    /// overlay keeps it closed until a different item is selected or the user reopens it.
+    pub fn sync_selection(&mut self) -> bool {
+        if self.selection == self.seen_selection {
+            return false;
+        }
+        let has_item = self.selection != Selection::None;
+        let on_own_page = match (
+            &self.selection,
+            self.tabs.active().and_then(|id| self.tabs.get(id)),
+        ) {
+            (Selection::Item { feature, .. }, Some(tab)) => {
+                (*feature == "cloud_services" || *feature == "cloud_postgres")
+                    && tab.kind == "service"
+            }
+            _ => false,
+        };
+        self.seen_selection = self.selection.clone();
+        if has_item && !on_own_page && !self.inspector.is_open() {
+            self.inspector.set_open(true);
+            return true;
+        }
+        false
+    }
     fn fingerprint(&self) -> Fingerprint {
         let p = |p: &PaneState| (p.width().to_bits(), p.is_open());
         Fingerprint {
@@ -358,6 +385,7 @@ impl ShellState {
             None => tabs.active = None,
         }
         s.shell.tabs = tabs;
+        s.shell.seen_selection = s.shell.selection.clone();
         s.shell.seen = Some(s.shell.fingerprint());
     }
 }

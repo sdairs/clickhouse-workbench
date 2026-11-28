@@ -46,6 +46,7 @@ pub struct AppState {
     pub schema: crate::features::schema::SchemaState,
     pub services: crate::services::Services,
     pub shell: crate::shell::ShellState,
+    pub sidebar_v2: crate::features::sidebar_v2::State,
     pub store: crate::persist::Persist,
     pub table: crate::features::table::TablePages,
     pub terminal: crate::features::terminal::State,

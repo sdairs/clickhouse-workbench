@@ -34,11 +34,7 @@ pub fn build(s: &AppState, vcx: &mut ViewCtx<'_>, fs: &[&'static Feature]) -> To
     let center = slot(s, vcx, fs, ToolbarSlot::Center);
     let trailing = slot(s, vcx, fs, ToolbarSlot::Trailing);
     let open = s.shell.inspector.is_open();
-    let label = if open {
-        "Hide inspector"
-    } else {
-        "Show inspector"
-    };
+    let label = if open { "Hide details" } else { "Show details" };
     let toggle = IconButton::new(&INSPECTOR)
         .variant(IconButtonVariant::GhostMuted)
         .expanded(open)

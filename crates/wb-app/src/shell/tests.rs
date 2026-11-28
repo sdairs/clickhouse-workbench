@@ -75,6 +75,20 @@ fn taken(rt: &mut Runtime<AppState>, ev: KeyEvent) -> bool {
     taken
 }
 
+fn click(rt: &mut Runtime<AppState>, key: &str) {
+    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(rt);
+}
+
+fn label(rt: &Runtime<AppState>, key: &str) -> Option<String> {
+    rt.elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+        .and_then(|e| e.label.or(e.text))
+}
+
 #[test]
 fn the_three_pane_keys_collapse_and_restore_their_panes() {
     let mut rt = runtime(AppState::default());
@@ -89,23 +103,35 @@ fn the_three_pane_keys_collapse_and_restore_their_panes() {
     assert_eq!(width(&rt, "sidebar-pane"), 260.0);
     assert_eq!(rt.state.shell.generation, g0 + 2);
 
-    assert_eq!(width(&rt, "inspector-pane"), 300.0);
+    // UX v2: no permanent SplitView inspector column; detail panel starts closed and opens as a
+    // 320 pt right-edge overlay on demand.
+    assert!(rt.find("inspector-pane").is_none());
+    assert!(!rt.state.shell.inspector.is_open());
+    assert!(rt.find("shell/inspector").is_none());
     press(&mut rt, inspector_key());
-    assert_eq!(width(&rt, "inspector-pane"), 0.0);
+    assert!(rt.state.shell.inspector.is_open());
+    assert_eq!(width(&rt, "shell/inspector"), 320.0);
+    assert!(rt.find("shell/inspector/empty").is_some());
     assert_eq!(rt.state.shell.generation, g0 + 3);
     press(&mut rt, inspector_key());
-    assert_eq!(width(&rt, "inspector-pane"), 300.0);
+    assert!(!rt.state.shell.inspector.is_open());
+    assert!(rt.find("shell/inspector").is_none());
     assert_eq!(rt.state.shell.generation, g0 + 4);
 
-    // The dock starts closed: only its tab row shows.
-    assert_eq!(height(&rt, "shell/dock/body"), 0.0);
+    // UX v2: the bottom panel starts closed at 0 pt (the 26 pt status bar replaces the old tab
+    // strip); ⌃` opens Terminal and closes back to 0 pt.
+    assert_eq!(height(&rt, "shell/status-bar"), 26.0);
+    assert_eq!(height(&rt, "shell/dock"), 0.0);
+    assert!(rt.find("shell/dock/body").is_none());
     press(&mut rt, dock_key());
     let open = height(&rt, "shell/dock/body");
+    assert_eq!(rt.state.shell.dock.active.as_deref(), Some("terminal"));
     assert_eq!(height(&rt, "shell/dock"), 240.0);
     assert!(open > 150.0, "the dock body is {open} pt");
     assert_eq!(rt.state.shell.generation, g0 + 5);
     press(&mut rt, dock_key());
-    assert_eq!(height(&rt, "shell/dock/body"), 0.0);
+    assert_eq!(height(&rt, "shell/dock"), 0.0);
+    assert!(rt.find("shell/dock/body").is_none());
     assert_eq!(rt.state.shell.generation, g0 + 6);
 }
 
@@ -330,4 +356,171 @@ fn an_inspector_taller_than_its_pane_scrolls() {
     rt.wheel(x, y, -200.0);
     settle(&mut rt);
     assert!(title_y(&rt) < before, "the inspector did not scroll");
+}
+
+#[test]
+fn status_bar_shows_command_count_and_toggles_commandlog() {
+    let mut rt = runtime(AppState::default());
+    settle(&mut rt);
+    assert_eq!(height(&rt, "shell/status-bar"), 26.0);
+    assert!(rt.find("live/indicator").is_some());
+    assert_eq!(
+        label(&rt, "shell/status-bar/commands").as_deref(),
+        Some("0 commands")
+    );
+
+    let record = |id: u64| {
+        let inv = wb_chctl::Invocation::new(["local", "clickhouse", "list", "--json"]);
+        wb_chctl::CommandRecord {
+            outcome: wb_chctl::Outcome::Ok,
+            duration_ms: Some(5),
+            ..wb_chctl::CommandRecord::for_invocation(
+                id,
+                uuid::Uuid::new_v4(),
+                &inv,
+                "app:workbench",
+            )
+        }
+    };
+    crate::services::sink(&rt.state).record(&record(1));
+    rt.invalidate();
+    settle(&mut rt);
+    assert_eq!(
+        label(&rt, "shell/status-bar/commands").as_deref(),
+        Some("1 command")
+    );
+
+    crate::services::sink(&rt.state).record(&record(2));
+    rt.invalidate();
+    settle(&mut rt);
+    assert_eq!(
+        label(&rt, "shell/status-bar/commands").as_deref(),
+        Some("2 commands")
+    );
+
+    click(&mut rt, "shell/status-bar/commands");
+    assert!(rt.state.shell.dock.open);
+    assert_eq!(rt.state.shell.dock.active.as_deref(), Some("commandlog"));
+    assert_eq!(height(&rt, "shell/dock"), 240.0);
+
+    click(&mut rt, "shell/status-bar/commands");
+    assert!(!rt.state.shell.dock.open);
+    assert_eq!(height(&rt, "shell/dock"), 0.0);
+}
+
+#[test]
+fn status_bar_shows_jobs_running_and_failed_and_toggles_jobs() {
+    let mut rt = runtime(AppState::default());
+    settle(&mut rt);
+    assert_eq!(label(&rt, "shell/status-bar/jobs").as_deref(), Some("Jobs"));
+
+    rt.update(|s, _| {
+        s.jobs.runner.start(crate::features::jobs::demo_spec(None));
+    });
+    settle(&mut rt);
+    assert_eq!(
+        label(&rt, "shell/status-bar/jobs").as_deref(),
+        Some("1 running")
+    );
+
+    click(&mut rt, "shell/status-bar/jobs");
+    assert!(rt.state.shell.dock.open);
+    assert_eq!(rt.state.shell.dock.active.as_deref(), Some("jobs"));
+
+    click(&mut rt, "shell/status-bar/jobs");
+    assert!(!rt.state.shell.dock.open);
+
+    let mut failed_state = AppState::default();
+    crate::scenes::jobs::finished(&mut failed_state);
+    failed_state.shell.dock.open = false;
+    let mut rt_failed = runtime(failed_state);
+    settle(&mut rt_failed);
+    assert_eq!(
+        label(&rt_failed, "shell/status-bar/jobs").as_deref(),
+        Some("1 failed")
+    );
+}
+
+#[test]
+fn status_bar_terminal_toggles_panel_and_shows_activity_dot() {
+    let mut rt = runtime(AppState::default());
+    settle(&mut rt);
+    assert!(rt.find("shell/status-bar/terminal").is_some());
+    assert!(rt.find("shell/status-bar/terminal/dot").is_none());
+    assert_eq!(height(&rt, "shell/dock"), 0.0);
+
+    click(&mut rt, "shell/status-bar/terminal");
+    assert!(rt.state.shell.dock.open);
+    assert_eq!(rt.state.shell.dock.active.as_deref(), Some("terminal"));
+    assert_eq!(height(&rt, "shell/dock"), 240.0);
+
+    click(&mut rt, "shell/status-bar/terminal");
+    assert!(!rt.state.shell.dock.open);
+    assert_eq!(height(&rt, "shell/dock"), 0.0);
+
+    rt.update(|s, _| {
+        let mut sess = crate::features::terminal::TerminalSession::new(
+            s.terminal.profiles.default_id(),
+            std::path::PathBuf::from("/tmp"),
+        );
+        sess.bell = true;
+        s.terminal.sessions.push(sess);
+    });
+    settle(&mut rt);
+    assert!(
+        rt.find("shell/status-bar/terminal/dot").is_some(),
+        "activity dot should appear for hidden terminal with bell"
+    );
+}
+
+#[test]
+fn right_edge_detail_overlay_opens_and_closes_on_button_and_escape() {
+    let mut rt = runtime(tabs_scene());
+    settle(&mut rt);
+    assert!(!rt.state.shell.inspector.is_open());
+    assert!(rt.find("shell/inspector").is_none());
+
+    // Opening via toolbar button pins a 320 pt overlay on the right edge without shrinking main.
+    let main_w_closed = width(&rt, "shell/main");
+    click(&mut rt, "shell/inspector-toggle");
+    assert!(rt.state.shell.inspector.is_open());
+    let ins_rect = rt
+        .presented("shell/inspector")
+        .unwrap_or_else(|| panic!("no shell/inspector"))
+        .0;
+    assert_eq!(ins_rect[2], 320.0);
+    assert!((ins_rect[0] + ins_rect[2] - 1280.0).abs() < 0.5);
+    assert_eq!(width(&rt, "shell/main"), main_w_closed);
+
+    // Close button dismisses the overlay.
+    click(&mut rt, "shell/inspector/close");
+    assert!(!rt.state.shell.inspector.is_open());
+    assert!(rt.find("shell/inspector").is_none());
+
+    // Escape dismisses the overlay when no modal or focused terminal owns it.
+    press(&mut rt, inspector_key());
+    assert!(rt.state.shell.inspector.is_open());
+    assert!(taken(&mut rt, chord(Key::Escape, |_| {})));
+    assert!(!rt.state.shell.inspector.is_open());
+    assert!(rt.find("shell/inspector").is_none());
+
+    // Escape is NOT consumed by the detail overlay when a focused terminal owns it.
+    press(&mut rt, inspector_key());
+    assert!(rt.state.shell.inspector.is_open());
+    rt.update(|s, _| {
+        let mut v = crate::features::terminal::TermView::replay(
+            b"$ ",
+            wb_term::TermSize::cells(40, 4),
+            wb_term::BackendConfig::default(),
+        );
+        v.focused = true;
+        s.terminal.show_view(v);
+        crate::features::terminal::open_dock(s);
+    });
+    settle(&mut rt);
+    assert!(
+        !taken(&mut rt, chord(Key::Escape, |_| {})),
+        "focused terminal must receive Escape"
+    );
+    assert!(rt.state.shell.inspector.is_open());
 }

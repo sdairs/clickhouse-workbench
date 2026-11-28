@@ -97,6 +97,15 @@ pub fn shown_state(s: &AppState, j: &wb_core::Job) -> JobState {
     }
 }
 
+/// Number of jobs currently shown as failed (including partly failed).
+pub fn failed_count(s: &AppState) -> usize {
+    s.jobs
+        .runner
+        .jobs()
+        .filter(|j| matches!(shown_state(s, j), JobState::Failed { .. }))
+        .count()
+}
+
 /// [`status_line`] of the state the job is shown in.
 pub fn shown_line(s: &AppState, j: &wb_core::Job) -> String {
     match shown_state(s, j) {

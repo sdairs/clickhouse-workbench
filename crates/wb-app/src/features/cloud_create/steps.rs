@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use rune::{Cx, El, TextEdit, Tx, col, row, text};
+use rune::{Cx, El, ScrollSpec, TextEdit, Tx, col, row, spacer, text};
 use rune_kit::{
     Button, ButtonVariant, Combobox, ComboboxOption, ComboboxState, ControlSize, Dialog,
     SegmentedControl, Select, SelectAppearance, Switch, TextInput,
@@ -170,47 +170,110 @@ pub fn overlay(s: &AppState, w: &Wizard, _cx: &mut Cx<AppState>, vcx: &mut ViewC
     if let Some(b) = readonly_banner(s, vcx) {
         body = body.child(b);
     }
-    let titles: Vec<&str> = Step::ALL.iter().map(|st| st.title()).collect();
-    let mut tabs = SegmentedControl::new(&titles, Some(w.step.index()));
-    for (i, st) in Step::ALL.iter().enumerate() {
-        if *st != w.step && (busy || ack_blocks(w, *st)) {
-            tabs = tabs.segment_state(i, rune_kit::State::Disabled);
-        }
-    }
-    body = body.child(
-        tabs.label("Step")
-            .fit()
-            .on_pick(|s: &mut AppState, i: usize, tx: &mut Tx| {
-                if let Some(to) = Step::ALL.get(i) {
-                    goto(s, *to);
-                }
-                tx.wake_after(Duration::ZERO);
-            })
-            .build(k)
-            .key("cloud_create/steps"),
-    );
-    let content = {
-        let mut inner = ViewCtx {
-            th: vcx.th,
-            layer: &mut popups,
+    if w.compact_form {
+        body = body.child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(
+                    text("Quick create with sensible defaults")
+                        .font(k.ty.small)
+                        .color(k.c.text_muted),
+                )
+                .child(spacer())
+                .child(
+                    Button::new("Step-by-step")
+                        .variant(ButtonVariant::GhostMuted)
+                        .control_size(ControlSize::Small)
+                        .disabled(busy)
+                        .on_press(|s: &mut AppState| {
+                            edit_form(s, |w| {
+                                w.compact_form = false;
+                                w.open_select = None;
+                            });
+                        })
+                        .build(k)
+                        .key("cloud_create/mode-toggle"),
+                ),
+        );
+        let all_errs: Vec<FieldError> = if w.shown.is_empty() {
+            Vec::new()
+        } else {
+            args::errors(&w.form)
         };
-        match w.step {
-            Step::Basics => basics(s, w, &errs, &mut inner),
-            Step::Size => size(s, w, &errs, &mut inner),
-            Step::Idle => idle(w, &errs, &inner),
-            Step::Network => super::rows::network(w, &errs, &inner),
-            Step::Options => super::rows::options(w, &errs, &mut inner),
-            Step::Review => super::review::review(s, w, &inner),
+        let quick = {
+            let mut inner = ViewCtx {
+                th: vcx.th,
+                layer: &mut popups,
+            };
+            quick_form(s, w, &all_errs, &mut inner)
+        };
+        body = body.child(quick);
+    } else {
+        let titles: Vec<&str> = Step::ALL.iter().map(|st| st.title()).collect();
+        let mut tabs = SegmentedControl::new(&titles, Some(w.step.index()));
+        for (i, st) in Step::ALL.iter().enumerate() {
+            if *st != w.step && (busy || ack_blocks(w, *st)) {
+                tabs = tabs.segment_state(i, rune_kit::State::Disabled);
+            }
         }
-    };
-    body = body.child(
-        col()
-            .key(format!("cloud_create/step/{}", w.step.key()))
-            .w_full()
-            .min_h(260.0)
-            .gap(14.0)
-            .child(content),
-    );
+        body = body.child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(
+                    tabs.label("Step")
+                        .fit()
+                        .on_pick(|s: &mut AppState, i: usize, tx: &mut Tx| {
+                            if let Some(to) = Step::ALL.get(i) {
+                                goto(s, *to);
+                            }
+                            tx.wake_after(Duration::ZERO);
+                        })
+                        .build(k)
+                        .key("cloud_create/steps"),
+                )
+                .child(spacer())
+                .child(
+                    Button::new("Quick create")
+                        .variant(ButtonVariant::GhostMuted)
+                        .control_size(ControlSize::Small)
+                        .disabled(busy)
+                        .on_press(|s: &mut AppState| {
+                            edit_form(s, |w| {
+                                w.compact_form = true;
+                                w.open_select = None;
+                            });
+                        })
+                        .build(k)
+                        .key("cloud_create/mode-toggle"),
+                ),
+        );
+        let content = {
+            let mut inner = ViewCtx {
+                th: vcx.th,
+                layer: &mut popups,
+            };
+            match w.step {
+                Step::Basics => basics(s, w, &errs, &mut inner),
+                Step::Size => size(s, w, &errs, &mut inner),
+                Step::Idle => idle(w, &errs, &inner),
+                Step::Network => super::rows::network(w, &errs, &inner),
+                Step::Options => super::rows::options(w, &errs, &mut inner),
+                Step::Review => super::review::review(s, w, &inner),
+            }
+        };
+        body = body.child(
+            col()
+                .key(format!("cloud_create/step/{}", w.step.key()))
+                .w_full()
+                .min_h(260.0)
+                .gap(14.0)
+                .child(content),
+        );
+    }
     if let Some(e) = w.error.as_ref().filter(|e| e.kind == ErrorKind::Uncertain) {
         body = body.child(uncertain_card(vcx, "cloud_create/error", &e.message));
     } else if let Some(e) = w.error.as_ref().filter(|e| e.kind == ErrorKind::Found) {
@@ -293,6 +356,246 @@ pub fn overlay(s: &AppState, w: &Wizard, _cx: &mut Cx<AppState>, vcx: &mut ViewC
             .mount(k, vcx.layer);
     }
     vcx.layer.extend(popups);
+}
+
+/// UX v2 streamlined one-form Quick create (`cloud_create/quick-form`): Name, Org, Provider,
+/// Region, Size, and a collapsible "Advanced" section revealing Scaling mode / Profile, Idle
+/// timeout, IP allowlist, Release channel, Tags, and MySQL endpoint (`07-ux-v2.md`).
+fn quick_form(s: &AppState, w: &Wizard, errs: &[FieldError], vcx: &mut ViewCtx<'_>) -> El {
+    let k = vcx.th.kit;
+    let c = &k.c;
+    let mut form_col = col()
+        .key("cloud_create/quick-form")
+        .w_full()
+        .max_h(480.0)
+        .gap(14.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .child(basics(s, w, errs, vcx))
+        .child(quick_size(w, errs, vcx))
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(
+                    Button::new(if w.advanced_open {
+                        "▾ Advanced"
+                    } else {
+                        "▸ Advanced"
+                    })
+                    .variant(ButtonVariant::Ghost)
+                    .control_size(ControlSize::Small)
+                    .on_press(|s: &mut AppState| {
+                        edit_form(s, |w| {
+                            w.advanced_open = !w.advanced_open;
+                            w.open_select = None;
+                        });
+                    })
+                    .build(k)
+                    .key("cloud_create/advanced-toggle"),
+                )
+                .child(
+                    text("Scaling, idle timeout, IP allowlist, tags")
+                        .font(k.ty.small)
+                        .color(c.text_faint)
+                        .truncate(),
+                ),
+        );
+    if w.advanced_open {
+        let adv = col()
+            .key("cloud_create/advanced")
+            .w_full()
+            .padding(12.0)
+            .gap(14.0)
+            .radius(6.0)
+            .fill(c.layer_01)
+            .border(1.0, c.border_muted)
+            .child(quick_scaling_advanced(s, w, vcx))
+            .child(idle(w, errs, vcx))
+            .child(super::rows::network(w, errs, vcx))
+            .child(super::rows::options(w, errs, vcx));
+        form_col = form_col.child(adv);
+    }
+    if let Some(cmd) = super::review::preview(w) {
+        form_col = form_col.child(
+            col()
+                .key("cloud_create/preview")
+                .role("group")
+                .label(cmd.clone())
+                .w_full()
+                .gap(6.0)
+                .child(label(vcx, "Command"))
+                .child(super::review::wrapped_command(
+                    k,
+                    &cmd,
+                    "cloud_create/preview/copy",
+                )),
+        );
+    }
+    form_col
+}
+
+/// Compact size row shown at the top of Quick create (no key overlap with Advanced).
+fn quick_size(w: &Wizard, errs: &[FieldError], vcx: &ViewCtx<'_>) -> El {
+    let f = &w.form;
+    let num = |title: &str,
+               fid: FieldId,
+               edit: &TextEdit,
+               access: fn(&mut Wizard) -> Option<&mut TextEdit>| {
+        let e = error_of(errs, fid);
+        let mem_hint = matches!(fid, FieldId::MinMem | FieldId::MaxMem | FieldId::HMem)
+            .then(|| memory_hint(&edit.text))
+            .flatten();
+        field(
+            vcx,
+            title,
+            input(
+                vcx,
+                edit,
+                format!("cloud_create/{}", fid.key()),
+                "Server default",
+                e.is_some(),
+                access,
+            ),
+            e.map(|m| (fid, m)),
+            mem_hint,
+        )
+    };
+    let row_el = match f.mode {
+        Mode::Vertical => row()
+            .w_full()
+            .gap(12.0)
+            .items_start()
+            .child(col().w(0.0).grow(1.0).child(num(
+                "Replicas",
+                FieldId::Replicas,
+                &f.replicas,
+                |w| Some(&mut w.form.replicas),
+            )))
+            .child(col().w(0.0).grow(1.0).child(num(
+                "Min memory (GiB)",
+                FieldId::MinMem,
+                &f.min_mem,
+                |w| Some(&mut w.form.min_mem),
+            )))
+            .child(col().w(0.0).grow(1.0).child(num(
+                "Max memory (GiB)",
+                FieldId::MaxMem,
+                &f.max_mem,
+                |w| Some(&mut w.form.max_mem),
+            ))),
+        Mode::Horizontal => row()
+            .w_full()
+            .gap(12.0)
+            .items_start()
+            .child(col().w(0.0).grow(1.0).child(num(
+                "Min replicas",
+                FieldId::MinReplicas,
+                &f.min_replicas,
+                |w| Some(&mut w.form.min_replicas),
+            )))
+            .child(col().w(0.0).grow(1.0).child(num(
+                "Max replicas",
+                FieldId::MaxReplicas,
+                &f.max_replicas,
+                |w| Some(&mut w.form.max_replicas),
+            )))
+            .child(col().w(0.0).grow(1.0).child(num(
+                "Memory / replica (GiB)",
+                FieldId::HMem,
+                &f.h_mem,
+                |w| Some(&mut w.form.h_mem),
+            ))),
+    };
+    col()
+        .key("cloud_create/quick-size")
+        .w_full()
+        .gap(6.0)
+        .child(row_el)
+}
+
+/// Autoscaling mode and optional instance profile inside Quick create's Advanced section.
+fn quick_scaling_advanced(s: &AppState, w: &Wizard, vcx: &mut ViewCtx<'_>) -> El {
+    let k = vcx.th.kit;
+    let f = &w.form;
+    let mode = SegmentedControl::new(
+        &["Vertical", "Horizontal"],
+        Some(usize::from(f.mode == Mode::Horizontal)),
+    )
+    .label("Autoscaling")
+    .fit()
+    .on_pick(|s: &mut AppState, i: usize, _: &mut Tx| {
+        edit_form(s, |w| {
+            w.form.mode = if i == 1 {
+                Mode::Horizontal
+            } else {
+                Mode::Vertical
+            };
+        });
+    })
+    .build(k)
+    .key("cloud_create/mode");
+    let mut c = col().w_full().gap(12.0).child(field(
+        vcx,
+        "Autoscaling",
+        mode,
+        None,
+        Some(match f.mode {
+            Mode::Vertical => "Vertical: a fixed number of replicas whose memory scales.",
+            Mode::Horizontal => "Horizontal: a fixed memory per replica; the replica count scales.",
+        }),
+    ));
+    if let Some(el) = profile_field(s, w, vcx) {
+        c = c.child(el);
+    }
+    c
+}
+
+fn profile_field(s: &AppState, w: &Wizard, vcx: &mut ViewCtx<'_>) -> Option<El> {
+    let k = vcx.th.kit;
+    let f = &w.form;
+    let list = super::profiles(s).filter(|p| !p.is_empty())?;
+    let mut labels = vec!["No profile".to_owned()];
+    let mut details: Vec<Option<String>> = vec![Some("The service's default".into())];
+    for p in list {
+        labels.push(p.profile.clone().unwrap_or_default());
+        let mut d = Vec::new();
+        if let Some(cpu) = p.cpu_cores {
+            d.push(format!("{cpu} CPU"));
+        }
+        if let Some(m) = p.memory_gi {
+            d.push(format!("{m} GiB"));
+        }
+        details.push((!d.is_empty()).then(|| d.join(" · ")));
+    }
+    let profile = Select::new("cloud_create/profile-select", &labels)
+        .appearance(SelectAppearance::Field)
+        .label("Instance profile")
+        .width(360.0)
+        // Anchored to the field's left edge, under it (FU-18 27).
+        .placement(rune_kit::Placement::BottomStart)
+        .details(&details)
+        .current(Some(f.profile.as_deref().unwrap_or("No profile")))
+        .open(w.open_select == Some("profile"))
+        .on_toggle(|s: &mut AppState| select_toggle(s, "profile"))
+        .on_close(|s: &mut AppState| edit_form(s, |w| w.open_select = None))
+        .on_choose(|s: &mut AppState, v: &str, _: &mut Tx| {
+            let v = (v != "No profile").then(|| v.to_owned());
+            edit_form(s, |w| {
+                w.form.profile = v;
+                w.open_select = None;
+            });
+        })
+        .build(k, vcx.layer);
+    Some(field(
+        vcx,
+        "Instance profile",
+        keyed("cloud_create/profile", profile),
+        None,
+        Some("Enterprise and BYOC organizations: from clickhousectl cloud service profile list."),
+    ))
 }
 
 fn readonly_banner(s: &AppState, vcx: &ViewCtx<'_>) -> Option<El> {
@@ -673,48 +976,8 @@ fn size(s: &AppState, w: &Wizard, errs: &[FieldError], vcx: &mut ViewCtx<'_>) ->
                 ));
         }
     }
-    if let Some(list) = super::profiles(s).filter(|p| !p.is_empty()) {
-        let mut labels = vec!["No profile".to_owned()];
-        let mut details: Vec<Option<String>> = vec![Some("The service's default".into())];
-        for p in list {
-            labels.push(p.profile.clone().unwrap_or_default());
-            let mut d = Vec::new();
-            if let Some(cpu) = p.cpu_cores {
-                d.push(format!("{cpu} CPU"));
-            }
-            if let Some(m) = p.memory_gi {
-                d.push(format!("{m} GiB"));
-            }
-            details.push((!d.is_empty()).then(|| d.join(" · ")));
-        }
-        let profile = Select::new("cloud_create/profile-select", &labels)
-            .appearance(SelectAppearance::Field)
-            .label("Instance profile")
-            .width(360.0)
-            // Anchored to the field's left edge, under it (FU-18 27).
-            .placement(rune_kit::Placement::BottomStart)
-            .details(&details)
-            .current(Some(f.profile.as_deref().unwrap_or("No profile")))
-            .open(w.open_select == Some("profile"))
-            .on_toggle(|s: &mut AppState| select_toggle(s, "profile"))
-            .on_close(|s: &mut AppState| edit_form(s, |w| w.open_select = None))
-            .on_choose(|s: &mut AppState, v: &str, _: &mut Tx| {
-                let v = (v != "No profile").then(|| v.to_owned());
-                edit_form(s, |w| {
-                    w.form.profile = v;
-                    w.open_select = None;
-                });
-            })
-            .build(k, vcx.layer);
-        c = c.child(field(
-            vcx,
-            "Instance profile",
-            keyed("cloud_create/profile", profile),
-            None,
-            Some(
-                "Enterprise and BYOC organizations: from clickhousectl cloud service profile list.",
-            ),
-        ));
+    if let Some(el) = profile_field(s, w, vcx) {
+        c = c.child(el);
     }
     c
 }

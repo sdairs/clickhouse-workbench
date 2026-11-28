@@ -47,6 +47,7 @@ pub mod query;
 pub mod remotes;
 pub mod results;
 pub mod schema;
+pub mod sidebar_v2;
 pub mod table;
 pub mod terminal;
 pub mod versions;
@@ -90,6 +91,8 @@ pub static FEATURES: &[&Feature] = &[
     &remotes::FEATURE,
     &results::FEATURE,
     &schema::FEATURE,
+    &sidebar_v2::FEATURE,
+    &sidebar_v2::account::FEATURE,
     &table::FEATURE,
     &terminal::FEATURE,
     &versions::FEATURE,

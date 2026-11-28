@@ -304,3 +304,45 @@ fn projects_survive_a_restart_through_workspace_json() {
             .is_watched(&RefreshKind::LocalProject(real.clone()))
     );
 }
+
+#[test]
+fn create_managed_project_creates_watches_and_opens_project_home() {
+    use wb_core::persist::open_store_from;
+    use wb_core::projects::ProjectSource;
+
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("wb-home");
+    let store = open_store_from(Some(home.as_os_str().to_owned()), None, true);
+    let mut s = AppState::default();
+    crate::persist::start(&mut s, store);
+
+    assert_eq!(managed_projects_root(&s), home.join("projects"));
+
+    let path = create_managed_project(&mut s, "acme-shop").expect("managed project");
+    let expected = std::fs::canonicalize(home.join("projects").join("acme-shop")).unwrap();
+    assert_eq!(path, expected);
+    assert!(path.is_dir());
+
+    let project = s.projects.projects.by_path(&path).expect("open project");
+    assert_eq!(project.source, ProjectSource::Managed);
+    assert_eq!(project.name, "acme-shop");
+    assert!(
+        s.inventory
+            .scheduler
+            .is_watched(&RefreshKind::LocalProject(path.clone()))
+    );
+
+    let active_tab = s.shell.tabs.active().expect("Project Home tab opened");
+    assert_eq!(
+        s.shell.tabs.get(active_tab).map(|t| t.kind),
+        Some(crate::features::project_home::KIND)
+    );
+    let (_, page) = s
+        .project_home
+        .page_for_tab(active_tab)
+        .expect("project home page");
+    assert_eq!(page.path, path);
+
+    assert!(create_managed_project(&mut s, "../escape").is_err());
+    assert!(create_managed_project(&mut s, "").is_err());
+}

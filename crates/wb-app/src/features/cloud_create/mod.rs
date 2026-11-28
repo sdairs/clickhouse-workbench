@@ -117,6 +117,10 @@ pub struct CreateError {
 /// The open wizard.
 pub struct Wizard {
     pub form: CreateForm,
+    /// UX v2 streamlined one-form mode ("Quick create") vs multi-step wizard mode.
+    pub compact_form: bool,
+    /// Collapsible "Advanced" section state in Quick create mode.
+    pub advanced_open: bool,
     pub step: Step,
     /// Steps whose errors show (Next or Create was pressed on them).
     pub shown: BTreeSet<Step>,
@@ -138,6 +142,8 @@ impl Wizard {
     pub fn new(form: CreateForm) -> Self {
         Self {
             form,
+            compact_form: true,
+            advanced_open: false,
             step: Step::Basics,
             shown: BTreeSet::new(),
             open_select: None,
@@ -270,10 +276,10 @@ pub fn profile_args(org: &str, region: &str) -> Vec<String> {
     .to_vec()
 }
 
-/// The (org, region) the open wizard wants profiles for, once past Basics.
+/// The (org, region) the open wizard wants profiles for, in Quick create or once past Basics.
 fn profile_key(s: &AppState) -> Option<(String, String)> {
     let w = s.cloud_create.wizard.as_ref()?;
-    if w.step < Step::Size {
+    if !w.compact_form && w.step < Step::Size {
         return None;
     }
     let org = w.form.org.clone()?;

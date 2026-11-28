@@ -273,14 +273,11 @@ pub fn overlay(s: &AppState, _cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) {
         .push(region.build(k).pin(None, None, Some(right), Some(bottom)));
 }
 
-/// The closed dock's tab row (`shell::dock::ROW_H`, private to the shell).
-const DOCK_ROW: f32 = 32.0;
-
 /// Gap between the stack and the main column's edges.
 pub const INSET: f32 = 16.0;
 
 /// The stack's `[right, bottom]` distance from the window's edges: past the open inspector, and
-/// above the open dock (else its tab row) and an empty query tab's foot ([`query_foot`]).
+/// above the status bar, open dock, and an empty query tab's foot ([`query_foot`]).
 pub fn inset(s: &AppState) -> [f32; 2] {
     let sh = &s.shell;
     let right = if sh.inspector.is_open() {
@@ -288,12 +285,11 @@ pub fn inset(s: &AppState) -> [f32; 2] {
     } else {
         0.0
     } + INSET;
-    let dock = if sh.dock.open {
-        sh.dock.height
-    } else {
-        DOCK_ROW
-    };
-    [right, dock + query_foot(s) + INSET]
+    let dock = if sh.dock.open { sh.dock.height } else { 0.0 };
+    [
+        right,
+        crate::shell::STATUS_BAR_HEIGHT + dock + query_foot(s) + INSET,
+    ]
 }
 
 /// The active query tab's status bar (`query::editor::status_bar`, 24 high).

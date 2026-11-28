@@ -169,15 +169,20 @@ fn indexes_skipped_labels_stay_inside_the_table() {
         rect(keyed(&rows, "explain-indexes").unwrap_or_else(|| panic!("no explain-indexes")));
     let grid =
         rect(keyed(&rows, "explain/indexes/grid").unwrap_or_else(|| panic!("no indexes grid")));
-    assert!(table[2] > grid[2], "the table fits: {table:?} in {grid:?}");
-    assert!(
-        rows.iter()
-            .any(|e| e["key"].as_str() == Some("results/grid-more")
-                && e["path"]
-                    .as_str()
-                    .is_some_and(|p| common::decode_path(p).contains("explain/indexes/grid"))),
-        "no scroll fade over the index table"
-    );
+    // UX v2 removes the permanent 300px Inspector column, so at 1280px the index table now fits
+    // cleanly inside its grid without horizontal overflow; when narrower, the scroll fade appears.
+    if table[2] > grid[2] {
+        assert!(
+            rows.iter()
+                .any(|e| e["key"].as_str() == Some("results/grid-more")
+                    && e["path"]
+                        .as_str()
+                        .is_some_and(|p| common::decode_path(p).contains("explain/indexes/grid"))),
+            "no scroll fade over the index table"
+        );
+    } else {
+        assert!(inside(grid, table), "{table:?} outside {grid:?}");
+    }
     for pct in ["52", "0", "92", "100"] {
         let k = format!("explain/indexes/skipped/{pct}");
         let e = keyed(&rows, &k).unwrap_or_else(|| panic!("no {k}"));

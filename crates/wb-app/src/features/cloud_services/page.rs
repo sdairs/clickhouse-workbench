@@ -15,18 +15,22 @@
 //!   (exit 4), and runs at once when either ends. A failed `get` doubles the interval per
 //!   consecutive failure, up to the Cadence's Cloud backoff cap; a good one resets it.
 
+use std::path::Path;
 use std::time::Duration;
 
 use rune::{Cx, El, ScrollSpec, Tx, col, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, SegmentedControl};
 use serde_json::Value;
+use wb_bridge::StagedItem;
 use wb_chctl::models::cloud_services::Service;
 use wb_chctl::{ChctlError, Invocation, Output};
-use wb_core::{Scope, Target, TargetId, Update, map};
+use wb_core::{Location, Scope, Target, TargetId, Update, map};
+use wb_lineage::NodeKind;
 
 use crate::feature::{CloseVerdict, TabTitle, ViewCtx};
 use crate::features::cloud_auth::status::{Backend, Call};
 use crate::features::env_tags::badge;
+use crate::features::jobs::{ToastKind, ToastSpec};
 use crate::shell::TabId;
 use crate::state::AppState;
 use crate::theme;
@@ -54,9 +58,20 @@ pub struct ServicePageTab {
     pub polls: bool,
 }
 
+/// The Service page's Lineage section tab (UX v2: tables, views, materialized views, and
+/// direct launch into the interactive lineage graph).
+pub static LINEAGE_TAB: ServicePageTab = ServicePageTab {
+    id: "lineage",
+    title: "Lineage",
+    applies: |id| matches!(id, TargetId::CloudService { .. }),
+    view: lineage_view,
+    polls: false,
+};
+
 /// The page-tab registry (append-only).
 pub static PAGE_TABS: &[&ServicePageTab] = &[
     &overview::TAB,
+    &LINEAGE_TAB,
     &crate::features::cloud_postgres::page::TAB,
     &crate::features::connections::PAGE_TAB,
     &crate::features::activity::PAGE_TAB,
@@ -524,6 +539,7 @@ fn header(s: &AppState, tab: TabId, p: &Page, t: Option<&Target>, vcx: &ViewCtx<
     }
     h = h.child(spacer());
     if !p.gone {
+        let mut actions = row().key("cloud_services/page/actions").gap(6.0).center_y();
         for id in HEADER_ACTIONS {
             let Some(a) = crate::action::find(id) else {
                 continue;
@@ -532,7 +548,7 @@ fn header(s: &AppState, tab: TabId, p: &Page, t: Option<&Target>, vcx: &ViewCtx<
                 continue;
             }
             let run = a.run;
-            h = h.child(
+            actions = actions.child(
                 Button::new(a.title)
                     .control_size(ControlSize::Small)
                     .on_press_tx(move |s: &mut AppState, tx| run(s, tx))
@@ -540,7 +556,30 @@ fn header(s: &AppState, tab: TabId, p: &Page, t: Option<&Target>, vcx: &ViewCtx<
                     .key(format!("cloud_services/page/action/{}", a.id)),
             );
         }
-        h = h.child(
+        if matches!(p.target, TargetId::CloudService { .. }) {
+            let target_id = p.target.clone();
+            actions = actions.child(
+                Button::new("Query")
+                    .variant(ButtonVariant::Outline)
+                    .control_size(ControlSize::Small)
+                    .help("Open a SQL query tab for this service")
+                    .on_press(move |s: &mut AppState| {
+                        open_query_tab(s, target_id.clone());
+                    })
+                    .build(k)
+                    .key("cloud_services/page/action/query"),
+            );
+        }
+        actions = actions.child(
+            Button::new("Send to agent")
+                .variant(ButtonVariant::Outline)
+                .control_size(ControlSize::Small)
+                .help("Stage this service's status and endpoints for an agent session")
+                .on_press(move |s: &mut AppState| send_service_to_agent(s, tab))
+                .build(k)
+                .key("cloud_services/page/action/send-to-agent"),
+        );
+        actions = actions.child(
             Button::new("Refresh")
                 .variant(ButtonVariant::GhostMuted)
                 .control_size(ControlSize::Small)
@@ -549,8 +588,323 @@ fn header(s: &AppState, tab: TabId, p: &Page, t: Option<&Target>, vcx: &ViewCtx<
                 .build(k)
                 .key("cloud_services/page/refresh"),
         );
+        h = h.child(actions);
     }
     h
+}
+
+/// Opens a new UX v2 full-width SQL query tab targeting `target`.
+pub fn open_query_tab(s: &mut AppState, target: TargetId) -> TabId {
+    s.query.active_target = Some(target.clone());
+    let id = crate::features::query::new_full_width_tab(s);
+    let t = s.query.tab_mut(id);
+    t.target = Some(target);
+    s.shell.sync();
+    id
+}
+
+/// Builds a secret-redacted [`StagedItem`] capturing the service page's state for troubleshooting
+/// in a terminal agent session.
+pub fn build_service_staged_item(s: &AppState, tab: TabId) -> Option<StagedItem> {
+    let p = s.cloud_services.pages.get(&tab)?;
+    let t = s.inventory.store.get(&p.target);
+    let name = t
+        .map(|t| t.display_name.clone())
+        .filter(|n| !n.is_empty())
+        .or_else(|| (!p.name.is_empty()).then(|| p.name.clone()))
+        .unwrap_or_else(|| p.target.key());
+    let cmd = match &p.target {
+        TargetId::CloudService { org, id } => get_command(org, id),
+        other => other.key(),
+    };
+    if let Some((code, message)) = &p.error {
+        return Some(StagedItem::QueryError {
+            target: name,
+            database: None,
+            sql: cmd,
+            error_code: None,
+            error_message: format!("{code}: {message}"),
+        });
+    }
+    let mut sample_rows: Vec<Vec<String>> = Vec::new();
+    sample_rows.push(vec!["target_id".into(), p.target.key()]);
+    if let Some(st) = p.state(t) {
+        sample_rows.push(vec!["state".into(), st.to_owned()]);
+    }
+    if let Some(ver) = p
+        .service
+        .as_ref()
+        .and_then(|svc| svc.clickhouse_version.clone())
+        .or_else(|| t.and_then(|t| t.version.clone()))
+    {
+        sample_rows.push(vec!["version".into(), ver]);
+    }
+    if let Some(Location::Cloud { provider, region }) = t.map(|t| &t.location) {
+        sample_rows.push(vec!["location".into(), format!("{provider} · {region}")]);
+    } else if let Some(svc) = &p.service {
+        sample_rows.push(vec![
+            "location".into(),
+            format!("{} · {}", svc.provider, svc.region),
+        ]);
+    }
+    if let Some(svc) = &p.service {
+        let scaling = overview::scaling_lines(svc).join("; ");
+        if !scaling.is_empty() {
+            sample_rows.push(vec!["scaling".into(), scaling]);
+        }
+        sample_rows.push(vec!["idle".into(), overview::idle_line(svc)]);
+        if !svc.endpoints.is_empty() {
+            let eps = svc
+                .endpoints
+                .iter()
+                .map(|e| format!("{} {}:{}", e.protocol, e.host, e.port))
+                .collect::<Vec<_>>()
+                .join(", ");
+            sample_rows.push(vec!["endpoints".into(), eps]);
+        }
+        let open_all = svc
+            .ip_access_list
+            .iter()
+            .any(|e| e.source == overview::OPEN_TO_ALL);
+        sample_rows.push(vec![
+            "ip_access_entries".into(),
+            if open_all {
+                format!("{} (includes 0.0.0.0/0)", svc.ip_access_list.len())
+            } else {
+                svc.ip_access_list.len().to_string()
+            },
+        ]);
+    }
+    Some(StagedItem::QueryResult {
+        target: name,
+        database: None,
+        sql: cmd,
+        row_count: sample_rows.len() as u64,
+        columns: vec![
+            ("field".into(), "String".into()),
+            ("value".into(), "String".into()),
+        ],
+        sample_rows,
+    })
+}
+
+fn send_service_to_agent(s: &mut AppState, tab: TabId) {
+    let Some(item) = build_service_staged_item(s, tab) else {
+        return;
+    };
+    let Some(project_dir) = s.projects.active_path().map(Path::to_path_buf) else {
+        s.agents.toast_seq += 1;
+        s.toasts.push(ToastSpec {
+            key: format!("service-send-agent-{}", s.agents.toast_seq),
+            title: "Open a project first".into(),
+            body: Some("Open a project folder before sending a service to an agent.".into()),
+            kind: ToastKind::Info,
+            action: None,
+        });
+        return;
+    };
+    if let Err(e) = crate::features::agents::send_to_agent(s, &project_dir, item) {
+        s.agents.toast_seq += 1;
+        s.toasts.push(ToastSpec {
+            key: format!("service-send-agent-{}", s.agents.toast_seq),
+            title: "Could not send service to agent".into(),
+            body: Some(e),
+            kind: ToastKind::Failure,
+            action: None,
+        });
+    }
+}
+
+fn lineage_kind_label(kind: NodeKind) -> &'static str {
+    match kind {
+        NodeKind::Table | NodeKind::NullTable => "Table",
+        NodeKind::MaterializedView | NodeKind::RefreshableView => "MV",
+        NodeKind::View => "View",
+        NodeKind::ClickPipe => "ClickPipe",
+        NodeKind::Dictionary => "Dictionary",
+        NodeKind::Distributed => "Distributed",
+        NodeKind::Buffer => "Buffer",
+        NodeKind::Merge => "Merge",
+        NodeKind::StreamSource | NodeKind::QueueSource => "Source",
+        NodeKind::ExternalTable | NodeKind::ExternalDatabase => "External",
+        NodeKind::Endpoint => "Endpoint",
+        NodeKind::TableFunction => "Function",
+        NodeKind::Missing => "Missing",
+    }
+}
+
+fn opens_as_table(kind: NodeKind) -> bool {
+    matches!(
+        kind,
+        NodeKind::Table
+            | NodeKind::NullTable
+            | NodeKind::MaterializedView
+            | NodeKind::RefreshableView
+            | NodeKind::View
+            | NodeKind::Distributed
+            | NodeKind::Buffer
+            | NodeKind::Merge
+            | NodeKind::ExternalTable
+    )
+}
+
+/// Service page Lineage section (`cloud_services/page/lineage`): lists cached tables, views,
+/// materialized views, and ClickPipes (clicking a table opens it) and opens the full interactive
+/// Lineage canvas for this service.
+fn lineage_view(s: &AppState, tab: TabId, vcx: &mut ViewCtx<'_>) -> El {
+    let k = vcx.th.kit;
+    let Some(p) = s.cloud_services.pages.get(&tab) else {
+        return col();
+    };
+    let target = p.target.clone();
+    let open_target = target.clone();
+    let cached = s.lineage.data(&p.target);
+    let summary = match cached {
+        Some(data) => format!(
+            "{} objects · {} edges",
+            data.graph.nodes.len(),
+            data.graph.edges.len()
+        ),
+        None => "Tables, views, materialized views, and ClickPipes".to_owned(),
+    };
+    let top = row()
+        .w_full()
+        .gap(10.0)
+        .center_y()
+        .child(
+            col()
+                .grow(1.0)
+                .shrink()
+                .gap(2.0)
+                .child(
+                    text("Lineage")
+                        .role("heading")
+                        .font(k.ty.ui_medium)
+                        .color(k.c.text_strong),
+                )
+                .child(text(summary).font(k.ty.small).color(k.c.text_muted)),
+        )
+        .child(
+            Button::new("Open lineage graph")
+                .variant(ButtonVariant::Outline)
+                .control_size(ControlSize::Small)
+                .on_press(move |s: &mut AppState| {
+                    crate::features::lineage::open_at(s, open_target.clone(), None, None);
+                })
+                .build(k)
+                .key("cloud_services/page/lineage/open"),
+        );
+    let mut section = col()
+        .key("cloud_services/page/lineage")
+        .w_full()
+        .gap(12.0)
+        .child(top);
+    match cached {
+        Some(data) if !data.graph.nodes.is_empty() => {
+            let mut nodes: Vec<_> = data.graph.nodes.iter().collect();
+            nodes.sort_by(|a, b| {
+                a.database
+                    .cmp(&b.database)
+                    .then_with(|| a.name.cmp(&b.name))
+            });
+            let mut list = col()
+                .key("cloud_services/page/lineage/list")
+                .w_full()
+                .gap(4.0);
+            for (idx, node) in nodes.into_iter().take(100).enumerate() {
+                let kind_label = lineage_kind_label(node.kind);
+                let display = match &node.database {
+                    Some(db) if !db.is_empty() => format!("{db}.{}", node.name),
+                    _ => node.label.clone(),
+                };
+                let target_click = target.clone();
+                let db_click = node.database.clone();
+                let name_click = node.name.clone();
+                let id_click = node.id.clone();
+                let is_table = opens_as_table(node.kind);
+                let row_el = k.interactive(
+                    row()
+                        .key(format!("cloud_services/page/lineage/node/{idx}"))
+                        .role("button")
+                        .label(format!("{kind_label} {display}"))
+                        .w_full()
+                        .min_h(30.0)
+                        .px(10.0)
+                        .gap(8.0)
+                        .center_y()
+                        .radius(6.0)
+                        .fill(k.c.layer_01)
+                        .border(1.0, k.c.border_weak)
+                        .child(
+                            text(kind_label)
+                                .font(k.ty.small_medium)
+                                .color(k.c.text_muted)
+                                .w(72.0)
+                                .a11y_hidden(),
+                        )
+                        .child(
+                            text(display)
+                                .font(k.ty.mono)
+                                .color(k.c.text_strong)
+                                .truncate()
+                                .grow(1.0)
+                                .shrink()
+                                .min_w(0.0)
+                                .a11y_hidden(),
+                        )
+                        .on_press(move |s: &mut AppState| {
+                            if is_table
+                                && let Some(db) = db_click.as_deref()
+                                && !db.is_empty()
+                            {
+                                crate::features::table::open(
+                                    s,
+                                    target_click.clone(),
+                                    db,
+                                    &name_click,
+                                );
+                            } else {
+                                crate::features::lineage::open_at(
+                                    s,
+                                    target_click.clone(),
+                                    db_click.clone(),
+                                    Some(id_click.clone()),
+                                );
+                            }
+                        }),
+                );
+                list = list.child(row_el);
+            }
+            section = section.child(list);
+        }
+        _ => {
+            section = section.child(
+                col()
+                    .key("cloud_services/page/lineage/empty")
+                    .w_full()
+                    .padding(14.0)
+                    .gap(6.0)
+                    .radius(8.0)
+                    .fill(k.c.layer_01)
+                    .border(1.0, k.c.border_weak)
+                    .child(
+                        text("Lineage graph not loaded for this service yet.")
+                            .font(k.ty.ui_medium)
+                            .color(k.c.text_strong),
+                    )
+                    .child(
+                        text(
+                            "Open the interactive lineage graph to inspect tables, views, \
+                             materialized views, and ClickPipes.",
+                        )
+                        .font(k.ty.small)
+                        .color(k.c.text_muted)
+                        .wrap(),
+                    ),
+            );
+        }
+    }
+    section
 }
 
 fn gone(tab: TabId, vcx: &ViewCtx<'_>) -> El {
@@ -590,4 +944,136 @@ fn gone(tab: TabId, vcx: &ViewCtx<'_>) -> El {
                     .key("cloud_services/page/gone/close"),
             ),
         )
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::unwrap_used)]
+mod tests {
+    use rune::{Env, Runtime};
+
+    use super::*;
+    use crate::features::cloud_services::scenes::{self, PROD_EU};
+
+    const DT: f64 = 1.0 / 60.0;
+
+    fn runtime_on(apply: fn(&mut AppState)) -> Runtime<AppState> {
+        let mut s = AppState::default();
+        apply(&mut s);
+        let env = Env {
+            system_dark: true,
+            scale: 1.0,
+        };
+        let mut rt = Runtime::new(s, crate::view::view, (1280.0, 800.0), env);
+        rt.on_key = Some(crate::shell::on_key);
+        rt.poll = Some(crate::shell::poll);
+        rt.frame(0.0);
+        rt.frame(DT);
+        rt
+    }
+
+    fn click_key(rt: &mut Runtime<AppState>, key: &str) {
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(DT);
+        rt.frame(DT);
+    }
+
+    fn click_tab(rt: &mut Runtime<AppState>, label: &str) {
+        let seg = format!("{}/segment", rune::path_segment("cloud_services/page/tabs"));
+        let rect = rt
+            .elements()
+            .into_iter()
+            .find(|e| {
+                e.path.contains(&seg) && e.role == "radio" && e.label.as_deref() == Some(label)
+            })
+            .unwrap_or_else(|| panic!("no service tab {label}"))
+            .rect;
+        let (x, y) = (rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0);
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(DT);
+        rt.frame(DT);
+    }
+
+    #[test]
+    fn header_exposes_unified_action_bar_and_query_opens_full_width_tab() {
+        let mut rt = runtime_on(scenes::overview_running);
+        assert!(rt.find("cloud_services/page/header").is_some());
+        assert!(rt.find("cloud_services/page/actions").is_some());
+        assert!(rt.find("cloud_services/page/action/query").is_some());
+        assert!(
+            rt.find("cloud_services/page/action/send-to-agent")
+                .is_some()
+        );
+        assert!(rt.find("cloud_services/page/refresh").is_some());
+
+        click_key(&mut rt, "cloud_services/page/action/query");
+        let qid = crate::features::query::active(&rt.state).expect("active query tab");
+        let tab = &rt.state.query.tabs[&qid];
+        assert_eq!(tab.target, Some(scenes::service(PROD_EU)));
+        assert!(!tab.side.pane.is_open(), "UX v2 query tab opens full-width");
+    }
+
+    #[test]
+    fn section_tabs_switch_between_overview_lineage_connections_and_activity() {
+        let mut rt = runtime_on(scenes::overview_running);
+        let tab_id = rt.state.shell.tabs.active().expect("service tab");
+
+        let seg = format!("{}/segment", rune::path_segment("cloud_services/page/tabs"));
+        let labels: Vec<String> = rt
+            .elements()
+            .into_iter()
+            .filter(|e| e.path.contains(&seg) && e.role == "radio")
+            .filter_map(|e| e.label)
+            .collect();
+        assert_eq!(labels, ["Overview", "Lineage", "Connections", "Activity"]);
+
+        click_tab(&mut rt, "Lineage");
+        assert_eq!(rt.state.cloud_services.pages[&tab_id].tab, "lineage");
+        assert!(rt.find("cloud_services/page/lineage").is_some());
+        assert!(rt.find("cloud_services/page/lineage/open").is_some());
+
+        click_tab(&mut rt, "Connections");
+        assert_eq!(rt.state.cloud_services.pages[&tab_id].tab, "connections");
+
+        click_tab(&mut rt, "Activity");
+        assert_eq!(rt.state.cloud_services.pages[&tab_id].tab, "activity");
+
+        click_tab(&mut rt, "Lineage");
+        click_key(&mut rt, "cloud_services/page/lineage/open");
+        let lineage_tab = crate::features::lineage::active(&rt.state).expect("lineage tab");
+        assert_eq!(
+            rt.state.lineage.tabs[&lineage_tab].target,
+            scenes::service(PROD_EU)
+        );
+    }
+
+    #[test]
+    fn send_to_agent_stages_service_troubleshooting_and_toasts_without_project() {
+        let mut rt = runtime_on(scenes::overview_running);
+        let tab_id = rt.state.shell.tabs.active().expect("service tab");
+
+        let item = build_service_staged_item(&rt.state, tab_id).expect("staged service item");
+        let md = wb_bridge::staged_context::render_markdown(&item);
+        assert!(md.contains("prod-eu"), "{md}");
+        assert!(md.contains("running"), "{md}");
+        assert!(md.contains("cloud service get"), "{md}");
+
+        // With an error on the page, stages a QueryError troubleshooting item.
+        if let Some(p) = rt.state.cloud_services.pages.get_mut(&tab_id) {
+            p.error = Some(("rate_limited".into(), "too many requests".into()));
+        }
+        let err_item = build_service_staged_item(&rt.state, tab_id).expect("error staged item");
+        assert!(matches!(err_item, StagedItem::QueryError { .. }));
+
+        // Without an open project folder, sending toasts cleanly instead of failing silently.
+        let mut bare = AppState::default();
+        let bare_tab = open(&mut bare, &scenes::service(PROD_EU));
+        assert_eq!(bare.toasts.len(), 0);
+        send_service_to_agent(&mut bare, bare_tab);
+        assert_eq!(bare.toasts.len(), 1);
+    }
 }

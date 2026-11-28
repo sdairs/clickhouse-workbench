@@ -596,3 +596,74 @@ fn size_defaults_within_the_unpaid_limit() {
             .is_some_and(|h| h.contains("May be rejected") && h.contains("GiB"))
     );
 }
+
+#[test]
+fn quick_form_defaults_compact_with_collapsible_advanced_and_step_switch() {
+    let (s, _, _) = app("cloud-create-ok");
+    let mut rt = runtime(s);
+    open(&mut rt.state, None);
+    settle(&mut rt);
+
+    // Defaults to UX v2 one-form Quick create with Advanced collapsed.
+    assert!(rt.state.cloud_create.wizard.as_ref().unwrap().compact_form);
+    assert!(!rt.state.cloud_create.wizard.as_ref().unwrap().advanced_open);
+    assert!(rt.find("cloud_create/quick-form").is_some());
+    assert!(rt.find("cloud_create/quick-size").is_some());
+    assert!(rt.find("cloud_create/name").is_some());
+    assert!(rt.find("cloud_create/org").is_some());
+    assert!(rt.find("cloud_create/provider").is_some());
+    assert!(rt.find("cloud_create/region").is_some());
+    assert!(rt.find("cloud_create/advanced-toggle").is_some());
+    assert!(rt.find("cloud_create/advanced").is_none());
+    assert!(rt.find("cloud_create/steps").is_none());
+
+    // Expanding Advanced reveals Scaling, Idle timeout, IP allowlist, and Tags.
+    click(&mut rt, "cloud_create/advanced-toggle");
+    assert!(rt.state.cloud_create.wizard.as_ref().unwrap().advanced_open);
+    assert!(rt.find("cloud_create/advanced").is_some());
+    assert!(rt.find("cloud_create/mode").is_some());
+    assert!(rt.find("cloud_create/idle").is_some());
+    assert!(rt.find("cloud_create/ip-only").is_some());
+    assert!(rt.find("cloud_create/tag/add").is_some());
+
+    // Toggling Advanced again collapses it cleanly.
+    click(&mut rt, "cloud_create/advanced-toggle");
+    assert!(!rt.state.cloud_create.wizard.as_ref().unwrap().advanced_open);
+    assert!(rt.find("cloud_create/advanced").is_none());
+
+    // "Step-by-step" switches to the wizard steps and back.
+    click(&mut rt, "cloud_create/mode-toggle");
+    assert!(!rt.state.cloud_create.wizard.as_ref().unwrap().compact_form);
+    assert!(rt.find("cloud_create/steps").is_some());
+    assert!(rt.find("cloud_create/quick-form").is_none());
+
+    click(&mut rt, "cloud_create/mode-toggle");
+    assert!(rt.state.cloud_create.wizard.as_ref().unwrap().compact_form);
+    assert!(rt.find("cloud_create/quick-form").is_some());
+}
+
+#[test]
+fn quick_form_create_validates_and_submits_with_defaults() {
+    let (s, fake, _) = app_with("cloud-create-ok", "wb-quick-form-secret");
+    let mut rt = runtime(s);
+    open(&mut rt.state, None);
+    settle(&mut rt);
+
+    // Pressing Create with missing name & IP reveals errors and expands Advanced.
+    click(&mut rt, "cloud_create/create");
+    assert!(calls(&fake, &["cloud", "service", "create"]).is_empty());
+    assert!(rt.find("cloud_create/name/error").is_some());
+    assert!(
+        rt.state.cloud_create.wizard.as_ref().unwrap().advanced_open,
+        "Advanced auto-expands when Network validation fails"
+    );
+
+    // Filling a valid form in Quick create mode shows the preview and submits cleanly.
+    scenes::quick_form(&mut rt.state, scenes::staging_form());
+    settle(&mut rt);
+    assert!(rt.find("cloud_create/quick-form").is_some());
+    assert!(rt.find("cloud_create/preview").is_some());
+    click(&mut rt, "cloud_create/create");
+    assert_eq!(calls(&fake, &["cloud", "service", "create"]).len(), 1);
+    assert!(rt.state.cloud_create.wizard.is_none());
+}

@@ -729,6 +729,8 @@ fn oauth_disables_every_write_with_the_api_key_tooltip() {
     let (mut s, fake, _) = app("cloud-pg-readonly", "x");
     select(&mut s, &pg(PG_PROD));
     page::open(&mut s, &pg(PG_PROD));
+    // UX v2: the right-edge detail overlay stays closed on the service's own page until opened.
+    s.shell.inspector.set_open(true);
     let mut rt = runtime(s);
     for k in [
         "cloud_postgres/restart",
