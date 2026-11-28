@@ -29,6 +29,8 @@ pub const REJECTED: &str = "Cloud needs you to sign in again";
 /// The two sign-in buttons' labels, everywhere ("…": Use API key opens a dialog).
 pub const SIGN_IN: &str = "Sign in to Cloud";
 pub const USE_KEY: &str = "Use API key…";
+/// Secondary button label to open ClickHouse Cloud sign-up when signed out.
+pub const CREATE_ACCOUNT: &str = "Create account";
 /// The line under the sign-in buttons.
 pub const SIGN_IN_NOTE: &str =
     "Browser sign-in is read-only. An API key can also start, stop and create services.";
@@ -71,10 +73,15 @@ pub fn sections(s: &AppState, vcx: &mut ViewCtx<'_>) -> Vec<SidebarSection> {
         return vec![section.row(p.label(f.title.clone()).description(f.details.clone()))];
     }
     if ca.needs_sign_in() {
+        let signed_out = matches!(ca.state(), Some(AuthState::SignedOut));
         let message = match ca.state() {
             Some(AuthState::LoginRequired { message }) => message.as_str(),
             _ => SIGNED_OUT,
         };
+        let mut action_buttons = buttons(k);
+        if signed_out {
+            action_buttons = action_buttons.child(create_account_button(k, "cloud_auth/signup"));
+        }
         let p = panel(k, false)
             .child(
                 text(message.to_owned())
@@ -83,7 +90,7 @@ pub fn sections(s: &AppState, vcx: &mut ViewCtx<'_>) -> Vec<SidebarSection> {
                     .color(k.c.text_base)
                     .wrap(),
             )
-            .child(buttons(k))
+            .child(action_buttons)
             .child(
                 text(SIGN_IN_NOTE)
                     .font(k.ty.small)
@@ -237,6 +244,19 @@ pub(super) fn sign_in_buttons(k: &Kit, prefix: &str, key_first: bool) -> El {
 
 fn buttons(k: &Kit) -> El {
     sign_in_buttons(k, "cloud_auth/", false)
+}
+
+/// Secondary button that runs `clickhousectl cloud auth signup` to open Cloud account sign-up.
+pub(super) fn create_account_button(k: &Kit, key: &str) -> El {
+    Button::new(CREATE_ACCOUNT)
+        .variant(ButtonVariant::Ghost)
+        .control_size(ControlSize::Small)
+        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+            super::start_signup(s);
+            tx.wake_after(Duration::ZERO);
+        })
+        .build(k)
+        .key(key.to_owned())
 }
 
 /// The "sign in again" banner: an exit 4 while the credentials looked usable. A refused API

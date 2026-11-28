@@ -470,3 +470,74 @@ fn a_status_check_that_fails_is_the_error_chip_and_card() {
     assert!(!screen(&rt).contains("fake-chctl:"), "no fixture text");
     assert!(rt.find("cloud_auth/section/retry").is_some());
 }
+
+#[test]
+fn signup_invocation_and_start_signup_toast_follow_chctl_contract() {
+    let inv = super::signup_invocation();
+    assert_eq!(inv.args, ["cloud", "auth", "signup", "--json"]);
+    assert!(!inv.mutating);
+    assert_eq!(inv.display(), "clickhousectl cloud auth signup --json");
+    assert_eq!(super::SIGNUP.id, "cloud-auth.signup");
+    assert_eq!(super::SIGNUP.title, "Create ClickHouse Cloud account");
+
+    let toml = r#"
+name = "signup-test"
+chctl_version = "0.6.1"
+
+[[rule]]
+argv = ["--version"]
+stdout = "chctl/version.stdout"
+
+[[rule]]
+argv = ["local", "clickhouse", "list", "**"]
+stdout = "chctl/local-clickhouse-list.empty.json"
+
+[[rule]]
+argv = ["local", "postgres", "list", "**"]
+stdout = "chctl/local-postgres-list.empty.json"
+
+[[rule]]
+argv = ["cloud", "auth", "status", "--json"]
+stdout = "chctl/cloud-auth-status.signed-out.json"
+
+[[rule]]
+argv = ["cloud", "auth", "signup", "--json"]
+stdout_inline = '{"url":"https://console.clickhouse.cloud/signUp?utm_source=clickhousectl","browser_opened":true}'
+"#;
+    let sc = Scenario::parse(toml, &wb_chctl::fake::fixtures_dir()).unwrap();
+    let fake = Arc::new(FakeChctl::new(sc, VecSink::new()));
+    let mut s = AppState::default();
+    s.env_tags.use_store(None);
+    crate::services::start_inline(&mut s, fake.clone());
+    crate::features::projects::fixture(&mut s, PROJECT);
+    let mut rt = runtime(s);
+
+    assert!(rt.find("cloud_auth/signup").is_some());
+    click(&mut rt, "cloud_auth/signup");
+    assert_eq!(calls(&fake, &["cloud", "auth", "signup"]).len(), 1);
+    assert!(rt.find("toast/cloud_auth-signup").is_some());
+    let toast = shown(&rt, "toast/cloud_auth-signup");
+    assert!(toast.contains("sign-up"), "{toast}");
+    assert!(toast.contains("OAuth"), "{toast}");
+}
+
+#[test]
+fn pasting_dotenv_block_in_key_dialog_populates_both_key_and_secret() {
+    let (s, _) = app("cloud-auth-oauth", VecSink::new());
+    let mut rt = runtime(s);
+    rt.update(|s, _| {
+        super::key_dialog::open(s);
+        s.cloud_auth.key.key_id = rune::TextEdit::new(format!(
+            "export CLICKHOUSE_CLOUD_API_KEY=\"{KEY_ID}\"\n\
+             export CLICKHOUSE_CLOUD_API_SECRET=\"{SECRET}\"\n"
+        ));
+        assert!(super::key_dialog::apply_paste(s));
+    });
+    settle(&mut rt);
+    assert_eq!(rt.state.cloud_auth.key.key_id.text, KEY_ID);
+    assert_eq!(rt.state.cloud_auth.key.secret.text, SECRET);
+    assert!(
+        !screen(&rt).contains(SECRET),
+        "pasted secret must stay masked on screen"
+    );
+}

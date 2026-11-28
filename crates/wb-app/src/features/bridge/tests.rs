@@ -483,3 +483,156 @@ fn clone_shared(s: &wb_bridge::Shared) -> wb_bridge::Shared {
         sessions: s.sessions.clone(),
     }
 }
+
+#[test]
+fn hook_notification_tracks_activity_refreshes_inventory_and_marks_waiting() {
+    use std::path::PathBuf;
+    use wb_bridge::{HookEvent, HookNotification};
+    use wb_core::RefreshKind;
+
+    let mut s = AppState::default();
+    let proj = PathBuf::from("/fixture/acme");
+    crate::features::projects::fixture(&mut s, "/fixture/acme");
+
+    let local_kind = RefreshKind::LocalProject(proj.clone());
+    let global_kind = RefreshKind::LocalGlobal;
+    let cloud_kind = RefreshKind::CloudServices {
+        org: "org-1".into(),
+    };
+    s.inventory.orgs.push(wb_chctl::models::cloud_orgs::Org {
+        id: "org-1".into(),
+        name: "Acme".into(),
+        ..Default::default()
+    });
+    s.inventory.set_active_org("org-1");
+    s.inventory.scheduler.watch(local_kind.clone());
+    s.inventory.scheduler.watch(global_kind.clone());
+    s.inventory.scheduler.watch(cloud_kind.clone());
+
+    // Complete initial refreshes at t = 0.0 so nothing is due at t = 1.0.
+    for lane in s.inventory.scheduler.due_lanes(0.0) {
+        s.inventory.scheduler.completed_lane(&lane, Ok(()), 0.0);
+    }
+    assert!(s.inventory.scheduler.due(1.0).is_empty());
+
+    let sid = SessionId("hook-s1".into());
+
+    // 1. PreToolUse sets active tool/command and clears waiting.
+    super::on_hook_notification(
+        &mut s,
+        HookNotification {
+            session: sid.clone(),
+            label: "Claude Code · acme".into(),
+            event: HookEvent::from_claude_hook_json(
+                "PreToolUse",
+                &serde_json::json!({
+                    "tool_name": "Bash",
+                    "tool_input": { "command": "clickhousectl local start dev" },
+                    "cwd": "/fixture/acme"
+                }),
+                "claude-code",
+            ),
+        },
+    );
+    let act = &s.bridge.hook_activity[&sid];
+    assert_eq!(act.active_tool.as_deref(), Some("Bash"));
+    assert_eq!(
+        act.active_command.as_deref(),
+        Some("clickhousectl local start dev")
+    );
+    assert_eq!(act.waiting_from_hook, None);
+
+    // 2. PostToolUse with local chctl records change marker and forces local+global refresh.
+    super::on_hook_notification(
+        &mut s,
+        HookNotification {
+            session: sid.clone(),
+            label: "Claude Code · acme".into(),
+            event: HookEvent::from_claude_hook_json(
+                "PostToolUse",
+                &serde_json::json!({
+                    "tool_name": "Bash",
+                    "tool_input": { "command": "clickhousectl local start dev" },
+                    "tool_response": { "exitCode": 0 },
+                    "cwd": "/fixture/acme"
+                }),
+                "claude-code",
+            ),
+        },
+    );
+    let act = &s.bridge.hook_activity[&sid];
+    assert!(act.active_tool.is_none());
+    assert!(act.active_command.is_none());
+    assert_eq!(act.recent_chctl_changes.len(), 1);
+    assert_eq!(
+        act.recent_chctl_changes[0].chctl_args,
+        vec!["local", "start", "dev"]
+    );
+    assert_eq!(act.recent_chctl_changes[0].exit_status, Some(0));
+
+    let due_local = s.inventory.scheduler.due(1.0);
+    assert!(due_local.contains(&local_kind), "{due_local:?}");
+    assert!(due_local.contains(&global_kind), "{due_local:?}");
+    assert!(!due_local.contains(&cloud_kind), "{due_local:?}");
+    for k in &due_local {
+        s.inventory.scheduler.completed(k, Ok(()), 1.0);
+    }
+
+    // 3. PostToolUse with cloud chctl forces active org Cloud refresh.
+    super::on_hook_notification(
+        &mut s,
+        HookNotification {
+            session: sid.clone(),
+            label: "Claude Code · acme".into(),
+            event: HookEvent::from_claude_hook_json(
+                "PostToolUse",
+                &serde_json::json!({
+                    "tool_name": "Bash",
+                    "tool_input": { "command": "chctl cloud service scale svc-1 --min-memory 16" },
+                    "tool_response": { "exitCode": 0 }
+                }),
+                "claude-code",
+            ),
+        },
+    );
+    assert_eq!(s.bridge.hook_activity[&sid].recent_chctl_changes.len(), 2);
+    let due_cloud = s.inventory.scheduler.due(2.0);
+    assert!(due_cloud.contains(&cloud_kind), "{due_cloud:?}");
+
+    // 4. Notification and Stop mark exact waiting signals via hooks.
+    super::on_hook_notification(
+        &mut s,
+        HookNotification {
+            session: sid.clone(),
+            label: "Claude Code · acme".into(),
+            event: HookEvent::from_claude_hook_json(
+                "Notification",
+                &serde_json::json!({ "message": "Permission required" }),
+                "claude-code",
+            ),
+        },
+    );
+    assert_eq!(
+        s.bridge.hook_activity[&sid].waiting_from_hook,
+        Some(super::HookWait::Notification)
+    );
+
+    super::on_hook_notification(
+        &mut s,
+        HookNotification {
+            session: sid.clone(),
+            label: "Claude Code · acme".into(),
+            event: HookEvent::from_claude_hook_json(
+                "Stop",
+                &serde_json::json!({ "message": "Finished promoting schema" }),
+                "claude-code",
+            ),
+        },
+    );
+    let act = &s.bridge.hook_activity[&sid];
+    assert_eq!(act.waiting_from_hook, Some(super::HookWait::Stop));
+    assert_eq!(
+        act.last_stop_summary.as_deref(),
+        Some("Finished promoting schema")
+    );
+}

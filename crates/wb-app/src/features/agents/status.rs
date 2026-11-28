@@ -16,6 +16,8 @@
 
 use regex::Regex;
 
+use crate::features::bridge::HookWait;
+
 /// Seconds of stillness before a matching hint counts.
 pub const HINT_SETTLE: f64 = 1.0;
 /// The quiet heuristic's default (seconds without output).
@@ -27,6 +29,10 @@ pub const SHIM: &str = "wb-bridge-stdio";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WaitReason {
+    /// Exact hook signal: harness `Notification` hook fired (D-22 Layer 3).
+    HookNotification,
+    /// Exact hook signal: harness `Stop` hook fired (D-22 Layer 3).
+    HookStop,
     /// BEL, OSC 9 or OSC 777.
     Notified,
     /// The profile's waiting hint matches the cursor row.
@@ -81,11 +87,21 @@ pub struct StatusInputs<'a> {
     /// went quiet; `None` when not measured (never waiting by the quiet rule then).
     pub busy_children: Option<bool>,
     pub cursor_visible: bool,
+    /// Exact waiting signal from an ephemeral per-session harness hook (D-22 Layer 3).
+    pub hook_wait: Option<HookWait>,
 }
 
 pub fn status(i: &StatusInputs<'_>) -> AgentStatus {
     if let Some(code) = i.exited {
         return AgentStatus::Exited { code };
+    }
+    if let Some(hw) = i.hook_wait {
+        return AgentStatus::Waiting {
+            reason: match hw {
+                HookWait::Notification => WaitReason::HookNotification,
+                HookWait::Stop => WaitReason::HookStop,
+            },
+        };
     }
     if let Some(n) = i.last_notify
         && n > i.last_key
@@ -120,6 +136,10 @@ pub struct Sample {
     pub cursor_visible: bool,
     pub row_text: String,
     pub exited: Option<Option<i32>>,
+    /// Latest hook waiting signal from `s.bridge.hook_activity` (D-22 Layer 3).
+    pub hook_wait: Option<HookWait>,
+    /// Monotonic hook event sequence for this session.
+    pub hook_seq: u64,
 }
 
 /// The rows' versions folded into one number (FNV-1a).
@@ -141,6 +161,9 @@ pub struct Observer {
     keys: u64,
     /// When the children were last counted, and whether any was working.
     children: Option<(f64, bool)>,
+    hook_wait: Option<HookWait>,
+    hook_seq: u64,
+    last_sample_hook_wait: Option<HookWait>,
     pub status: AgentStatus,
 }
 
@@ -155,15 +178,24 @@ impl Observer {
             bells: 0,
             keys: 0,
             children: None,
+            hook_wait: None,
+            hook_seq: 0,
+            last_sample_hook_wait: None,
             status: AgentStatus::Running,
         }
     }
 
     /// Takes in what a poll at `now` saw.
     pub fn observe(&mut self, now: f64, s: &Sample) {
+        if s.hook_seq != self.hook_seq || s.hook_wait != self.last_sample_hook_wait {
+            self.hook_seq = s.hook_seq;
+            self.last_sample_hook_wait = s.hook_wait;
+            self.hook_wait = s.hook_wait;
+        }
         if s.keys != self.keys {
             self.keys = s.keys;
             self.last_key = now;
+            self.hook_wait = None;
         }
         if self.rows_sig != Some(s.rows_sig) {
             // The first look is the screen as it was, not new output.
@@ -193,6 +225,7 @@ impl Observer {
     pub fn wants_children(&self, now: f64, s: &Sample, quiet_after: f64) -> bool {
         let since = self.still_since();
         s.exited.is_none()
+            && self.hook_wait.is_none()
             && s.cursor_visible
             && now - since >= quiet_after
             && !self.children.is_some_and(|(at, _)| at >= since)
@@ -217,6 +250,7 @@ impl Observer {
             quiet_after,
             busy_children: self.children.filter(|(at, _)| *at >= since).map(|(_, b)| b),
             cursor_visible: s.cursor_visible,
+            hook_wait: self.hook_wait,
         }
     }
 }
@@ -227,9 +261,11 @@ pub fn busy_from<'a>(
     children: impl IntoIterator<Item = (&'a str, u64)>,
     harness_start: u64,
 ) -> bool {
-    children
-        .into_iter()
-        .any(|(name, start)| name != SHIM && start > harness_start + MCP_GRACE_SECS)
+    children.into_iter().any(|(name, start)| {
+        name != SHIM
+            && name != super::mcp_config::HOOK_BIN
+            && start > harness_start + MCP_GRACE_SECS
+    })
 }
 
 /// Counts `pid`'s children with `sysinfo` (tens of ms: call it off the UI thread). `None` when
@@ -281,6 +317,7 @@ mod tests {
             quiet_after: QUIET_AFTER,
             busy_children: Some(false),
             cursor_visible: true,
+            hook_wait: None,
         }
     }
 
@@ -517,5 +554,44 @@ mod tests {
     fn labels() {
         assert_eq!(AgentStatus::Exited { code: Some(1) }.label(), "exited 1");
         assert_eq!(waiting(WaitReason::Hint).label(), "needs input");
+        assert_eq!(waiting(WaitReason::HookNotification).label(), "needs input");
+        assert_eq!(waiting(WaitReason::HookStop).label(), "needs input");
+    }
+
+    #[test]
+    fn hook_wait_signals_immediately_and_clears_on_keystroke_or_pre_tool_use() {
+        let mut o = Observer::new(0.0);
+        let all = run(
+            &mut o,
+            0.0,
+            6,
+            |i, s| match i {
+                1 => {
+                    s.hook_wait = Some(HookWait::Notification);
+                    s.hook_seq = 1;
+                }
+                2 => {
+                    // Keystroke clears HookNotification immediately.
+                    s.keys = 1;
+                }
+                3 => {
+                    s.hook_wait = Some(HookWait::Stop);
+                    s.hook_seq = 2;
+                }
+                4 => {
+                    // PreToolUse clears hook_wait back to None.
+                    s.hook_wait = None;
+                    s.hook_seq = 3;
+                }
+                _ => {}
+            },
+            true,
+            None,
+        );
+        assert_eq!(all[0], AgentStatus::Running);
+        assert_eq!(all[1], waiting(WaitReason::HookNotification));
+        assert_eq!(all[2], AgentStatus::Running);
+        assert_eq!(all[3], waiting(WaitReason::HookStop));
+        assert_eq!(all[4], AgentStatus::Running);
     }
 }

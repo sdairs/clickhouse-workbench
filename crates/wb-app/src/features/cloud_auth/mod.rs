@@ -35,6 +35,8 @@ pub mod auth_aware;
 pub mod chip;
 pub mod key_dialog;
 pub mod oauth;
+pub mod org_pin;
+pub mod paste;
 pub mod scenes;
 pub mod section;
 pub mod state;
@@ -45,10 +47,13 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use rune::{Cx, Tx};
+use serde::Deserialize;
 use wb_chctl::Invocation;
 use wb_chctl::models::cloud_auth::AuthState;
 use wb_core::{JobState, Visibility};
 
+#[allow(unused_imports, reason = "re-exported for callers outside cloud_auth")]
+pub use paste::parse_key_paste;
 use state::{Check, Logout, Reason};
 pub use state::{CloudAuthState, WriteAbility};
 
@@ -118,7 +123,10 @@ pub static USE_API_KEY: Action = Action {
     section: "Cloud",
     keywords: &["login", "api key", "secret", "write"],
     command_preview: Some(|_| {
-        Some("clickhousectl cloud auth login --interactive --json".to_owned())
+        Some(
+            "clickhousectl cloud auth login --api-key '<redacted>' --api-secret '<redacted>' --json"
+                .to_owned(),
+        )
     }),
     run: |s, tx| {
         key_dialog::open(s);
@@ -126,6 +134,115 @@ pub static USE_API_KEY: Action = Action {
     },
     ..Action::BASE
 };
+
+#[allow(dead_code, reason = "registered in actions.rs after Wave 3")]
+pub static SIGNUP: Action = Action {
+    id: "cloud-auth.signup",
+    title: "Create ClickHouse Cloud account",
+    section: "Cloud",
+    keywords: &["signup", "register", "account", "new", "cloud"],
+    command_preview: Some(|_| Some(signup_invocation().display())),
+    run: |s, tx| {
+        start_signup(s);
+        tx.wake_after(Duration::ZERO);
+    },
+    ..Action::BASE
+};
+
+/// `clickhousectl cloud auth signup --json`: opens the ClickHouse Cloud sign-up page in the
+/// user's browser and reports `{ url, browser_opened }`.
+pub fn signup_invocation() -> Invocation {
+    Invocation::new(["cloud", "auth", "signup"])
+        .json()
+        .label("Create ClickHouse Cloud account")
+}
+
+#[derive(Default, Deserialize)]
+struct SignupReport {
+    #[serde(default)]
+    url: String,
+    #[serde(default)]
+    browser_opened: Option<bool>,
+}
+
+/// Runs `clickhousectl cloud auth signup --json` via `Chctl` so the user's browser opens the
+/// ClickHouse Cloud sign-up page, then toasts next steps to finish sign-up and sign in via OAuth.
+pub fn start_signup(s: &mut AppState) {
+    if s.cloud_auth.signup_call.is_some() {
+        return;
+    }
+    if s.cloud_auth.backend.is_none() {
+        s.cloud_auth.backend = status::backend(s);
+    }
+    let mut inv = signup_invocation();
+    if let Some(d) = cloud_cwd(s) {
+        inv = inv.cwd(d);
+    }
+    let Some(b) = s.cloud_auth.backend.as_ref() else {
+        s.toasts.push(ToastSpec {
+            key: "cloud_auth-signup".to_owned(),
+            title: "Couldn't open ClickHouse Cloud sign-up".to_owned(),
+            body: Some("clickhousectl isn't available yet.".to_owned()),
+            kind: ToastKind::Failure,
+            action: None,
+        });
+        s.cloud_auth.changed();
+        return;
+    };
+    s.cloud_auth.popover_open = false;
+    s.cloud_auth.signup_call = Some(b.run(inv));
+    s.cloud_auth.changed();
+}
+
+fn land_signup(s: &mut AppState) -> bool {
+    let Some(call) = s.cloud_auth.signup_call.as_mut() else {
+        return false;
+    };
+    let Some(result) = call.take() else {
+        return false;
+    };
+    s.cloud_auth.signup_call = None;
+    let (kind, title, body, action) = match result {
+        Ok(out) => {
+            let report = wb_chctl::decode::<SignupReport>(&out.stdout).ok();
+            match report {
+                Some(r) if r.browser_opened == Some(false) && !r.url.is_empty() => (
+                    ToastKind::Info,
+                    "Create a ClickHouse Cloud account",
+                    Some(format!(
+                        "Open {} to finish sign-up, then sign in via OAuth.",
+                        r.url
+                    )),
+                    Some((section::SIGN_IN, SIGN_IN.id)),
+                ),
+                _ => (
+                    ToastKind::Info,
+                    "Opened ClickHouse Cloud sign-up",
+                    Some(
+                        "Finish creating your account in the browser, then sign in via OAuth."
+                            .to_owned(),
+                    ),
+                    Some((section::SIGN_IN, SIGN_IN.id)),
+                ),
+            }
+        }
+        Err(e) => (
+            ToastKind::Failure,
+            "Couldn't open ClickHouse Cloud sign-up",
+            Some(e.to_string()),
+            None,
+        ),
+    };
+    s.toasts.push(ToastSpec {
+        key: "cloud_auth-signup".to_owned(),
+        title: title.to_owned(),
+        body,
+        kind,
+        action,
+    });
+    s.cloud_auth.changed();
+    true
+}
 
 /// Where every Cloud invocation runs: the active project, else `~/.clickhouse/workbench/home/`.
 pub fn cloud_cwd(s: &AppState) -> Option<PathBuf> {
@@ -347,6 +464,7 @@ fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     // An inline answer is there at once.
     changed |= status::land(s);
     changed |= land_logout(s);
+    changed |= land_signup(s);
     changed |= oauth::poll(s, now);
     changed |= key_dialog::poll(s, now);
     let watching = watch::poll(s, now);

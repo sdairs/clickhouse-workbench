@@ -30,6 +30,7 @@ pub struct AppState {
     pub jobs: crate::features::jobs::State,
     pub lineage: crate::features::lineage::State,
     pub lineage_metrics: crate::features::lineage::metrics::State,
+    pub live: crate::features::live::State,
     pub local_lifecycle: crate::features::local_lifecycle::State,
     pub local_postgres: crate::features::local_postgres::State,
     pub local_servers: crate::features::local_servers::State,

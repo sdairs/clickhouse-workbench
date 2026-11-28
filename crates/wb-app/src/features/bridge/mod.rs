@@ -36,7 +36,11 @@ use std::time::Duration;
 use rune::Tx;
 use tokio::sync::{mpsc, watch};
 use wb_bridge::context_file::{self, Debounce};
-use wb_bridge::{ActionRequest, BridgeServer, ContextSnapshot, SessionTokens, StartError};
+use wb_bridge::{
+    ActionRequest, BridgeServer, ContextSnapshot, HookKind, HookNotification, SessionTokens,
+    StartError,
+};
+use wb_core::RefreshKind;
 
 use crate::action::Action;
 use crate::feature::{Feature, TabSpec};
@@ -48,6 +52,50 @@ pub use provider::AppProvider;
 
 /// Seconds between snapshot publishes, at least.
 pub const PUBLISH_EVERY: f64 = 0.1;
+
+/// Maximum recent `clickhousectl` change markers retained per session.
+pub const MAX_CHANGE_MARKERS: usize = 20;
+
+/// Why an ephemeral harness hook reported the session is waiting for input (D-22 Layer 3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HookWait {
+    Notification,
+    Stop,
+}
+
+/// A recent `clickhousectl` command completed by an agent session (D-22 Layer 3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "fields read by tests and activity/timeline consumers"
+)]
+pub struct AgentChangeMarker {
+    pub command: String,
+    pub chctl_args: Vec<String>,
+    pub exit_status: Option<i32>,
+    pub cwd: Option<PathBuf>,
+    pub timestamp_ms: u64,
+}
+
+/// Per-session hook activity recorded from `wb-bridge-hook` notifications (D-22 Layer 3).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HookActivity {
+    pub active_tool: Option<String>,
+    pub active_command: Option<String>,
+    pub waiting_from_hook: Option<HookWait>,
+    #[allow(
+        dead_code,
+        reason = "read by tests and upcoming session summary tooltips"
+    )]
+    pub last_stop_summary: Option<String>,
+    #[allow(
+        dead_code,
+        reason = "read by tests and activity/timeline change indicators"
+    )]
+    pub recent_chctl_changes: Vec<AgentChangeMarker>,
+    /// Monotonic counter bumped on every hook notification for this session.
+    pub seq: u64,
+}
 
 pub static FEATURE: Feature = Feature {
     id: "bridge",
@@ -141,6 +189,10 @@ pub struct State {
     snap_tx: watch::Sender<Arc<ContextSnapshot>>,
     pub(crate) actions_tx: mpsc::Sender<ActionRequest>,
     actions_rx: mpsc::Receiver<ActionRequest>,
+    pub(crate) hooks_tx: mpsc::Sender<HookNotification>,
+    hooks_rx: mpsc::Receiver<HookNotification>,
+    /// Per-session hook state from `wb-bridge-hook` (D-22 Layer 3).
+    pub hook_activity: BTreeMap<wb_bridge::SessionId, HookActivity>,
     pub provider: Arc<AppProvider>,
     server: Option<BridgeServer>,
     starting: Option<std::sync::mpsc::Receiver<Result<BridgeServer, StartError>>>,
@@ -164,6 +216,7 @@ impl Default for State {
     fn default() -> Self {
         let (snap_tx, _) = watch::channel(Arc::new(ContextSnapshot::default()));
         let (actions_tx, actions_rx) = mpsc::channel(64);
+        let (hooks_tx, hooks_rx) = mpsc::channel(64);
         State {
             status: Status::Off,
             socket: None,
@@ -171,6 +224,9 @@ impl Default for State {
             snap_tx,
             actions_tx,
             actions_rx,
+            hooks_tx,
+            hooks_rx,
+            hook_activity: BTreeMap::new(),
             provider: Arc::new(AppProvider::default()),
             server: None,
             starting: None,
@@ -262,10 +318,11 @@ fn maybe_start(s: &mut AppState) {
     let snap = s.bridge.subscribe();
     let provider: Arc<dyn wb_bridge::ContextProvider> = s.bridge.provider.clone();
     let ui = s.bridge.actions_tx.clone();
+    let hooks_ui = s.bridge.hooks_tx.clone();
     let sessions = s.bridge.sessions.clone();
     let wake = crate::services::wake(&s.services);
-    // The bridge's actions go through a forwarder that wakes the UI thread for each, so an
-    // idle window drains them at once.
+    // The bridge's actions and hook notifications go through forwarders that wake the UI thread
+    // for each message, so an idle window drains them at once.
     let (actions, mut forward) = mpsc::channel::<ActionRequest>(64);
     let w = wake.clone();
     handle.spawn(async move {
@@ -276,8 +333,20 @@ fn maybe_start(s: &mut AppState) {
             w();
         }
     });
+    let (hooks, mut hooks_forward) = mpsc::channel::<HookNotification>(64);
+    let w_hooks = wake.clone();
     handle.spawn(async move {
-        let r = BridgeServer::start(path, snap, provider, actions, sessions).await;
+        while let Some(note) = hooks_forward.recv().await {
+            if hooks_ui.send(note).await.is_err() {
+                return;
+            }
+            w_hooks();
+        }
+    });
+    handle.spawn(async move {
+        let r =
+            BridgeServer::start_with_hooks(path, snap, provider, actions, sessions, Some(hooks))
+                .await;
         let _ = tx.send(r);
         wake();
     });
@@ -400,6 +469,168 @@ pub(crate) fn context_files(s: &mut AppState, now: f64, tx: Option<&mut Tx>) -> 
     changed
 }
 
+/// Extracts an explicit `--org-id` or `--org` value from redacted `chctl_args`.
+fn arg_org_id(args: &[String]) -> Option<String> {
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        if let Some(v) = a
+            .strip_prefix("--org-id=")
+            .or_else(|| a.strip_prefix("--org="))
+            && !v.is_empty()
+        {
+            return Some(v.to_owned());
+        } else if (a == "--org-id" || a == "--org")
+            && let Some(v) = it.next()
+            && !v.is_empty()
+        {
+            return Some(v.clone());
+        }
+    }
+    None
+}
+
+/// Resolves the watched project path associated with a local hook notification.
+fn hook_project_path(s: &AppState, note: &HookNotification) -> Option<PathBuf> {
+    let raw = note.event.cwd.as_deref().map(PathBuf::from).or_else(|| {
+        s.terminal
+            .sessions
+            .iter()
+            .find(|t| t.id.key() == note.session.0)
+            .map(|t| t.current_cwd().to_path_buf())
+    })?;
+    if let Some(open) = s
+        .projects
+        .projects
+        .open_projects()
+        .iter()
+        .find(|p| raw == p.path || raw.starts_with(&p.path))
+    {
+        return Some(open.path.clone());
+    }
+    Some(raw)
+}
+
+/// Applies one incoming [`HookNotification`] from `wb-bridge-hook`: updates per-session hook
+/// activity, triggers immediate targeted inventory refresh after a `clickhousectl` command, and
+/// marks waiting-for-input state on `Notification` / `Stop`.
+pub fn on_hook_notification(s: &mut AppState, note: HookNotification) {
+    let mut trigger_chctl_refresh = false;
+    {
+        let act = s
+            .bridge
+            .hook_activity
+            .entry(note.session.clone())
+            .or_default();
+        act.seq = act.seq.saturating_add(1);
+        match &note.event.kind {
+            HookKind::PreToolUse => {
+                act.active_tool = note.event.tool_name.clone();
+                act.active_command = note
+                    .event
+                    .bash_command
+                    .clone()
+                    .or_else(|| note.event.tool_input_summary.clone());
+                act.waiting_from_hook = None;
+            }
+            HookKind::PostToolUse => {
+                act.active_tool = None;
+                act.active_command = None;
+                if note.event.is_chctl {
+                    let command = note.event.bash_command.clone().unwrap_or_else(|| {
+                        if note.event.chctl_args.is_empty() {
+                            "clickhousectl".to_owned()
+                        } else {
+                            format!("clickhousectl {}", note.event.chctl_args.join(" "))
+                        }
+                    });
+                    act.recent_chctl_changes.push(AgentChangeMarker {
+                        command,
+                        chctl_args: note.event.chctl_args.clone(),
+                        exit_status: note.event.exit_status,
+                        cwd: note.event.cwd.as_deref().map(PathBuf::from),
+                        timestamp_ms: note.event.timestamp_ms,
+                    });
+                    if act.recent_chctl_changes.len() > MAX_CHANGE_MARKERS {
+                        let extra = act.recent_chctl_changes.len() - MAX_CHANGE_MARKERS;
+                        act.recent_chctl_changes.drain(..extra);
+                    }
+                    trigger_chctl_refresh = true;
+                }
+            }
+            HookKind::Notification => {
+                act.waiting_from_hook = Some(HookWait::Notification);
+            }
+            HookKind::Stop => {
+                act.active_tool = None;
+                act.active_command = None;
+                act.waiting_from_hook = Some(HookWait::Stop);
+                act.last_stop_summary = note.event.message.clone();
+            }
+            HookKind::SubagentStop => {
+                if note.event.message.is_some() {
+                    act.last_stop_summary = note.event.message.clone();
+                }
+            }
+            HookKind::Generic(_) => {}
+        }
+    }
+
+    if trigger_chctl_refresh {
+        let is_cloud = note
+            .event
+            .chctl_args
+            .first()
+            .is_some_and(|a| a.eq_ignore_ascii_case("cloud"));
+        if is_cloud {
+            let org = arg_org_id(&note.event.chctl_args)
+                .or_else(|| s.inventory.active_org().map(str::to_owned));
+            if let Some(org) = org {
+                s.inventory
+                    .scheduler
+                    .refresh_now(&RefreshKind::CloudServices { org: org.clone() });
+                s.inventory
+                    .scheduler
+                    .refresh_now(&RefreshKind::CloudPostgres { org });
+            }
+            if note
+                .event
+                .chctl_args
+                .get(1)
+                .is_some_and(|a| a.eq_ignore_ascii_case("org") || a.eq_ignore_ascii_case("auth"))
+            {
+                s.inventory.scheduler.refresh_now(&RefreshKind::CloudOrgs);
+            }
+        } else {
+            if let Some(proj) = hook_project_path(s, &note) {
+                s.inventory
+                    .scheduler
+                    .refresh_now(&RefreshKind::LocalProject(proj));
+            }
+            if let Some(active) = s.projects.active_path().map(Path::to_owned) {
+                s.inventory
+                    .scheduler
+                    .refresh_now(&RefreshKind::LocalProject(active));
+            }
+            s.inventory.scheduler.refresh_now(&RefreshKind::LocalGlobal);
+        }
+    }
+    s.agents.generation += 1;
+}
+
+fn drain_hooks(s: &mut AppState) -> bool {
+    let mut notes = Vec::new();
+    while let Ok(note) = s.bridge.hooks_rx.try_recv() {
+        notes.push(note);
+    }
+    if notes.is_empty() {
+        return false;
+    }
+    for note in notes {
+        on_hook_notification(s, note);
+    }
+    true
+}
+
 /// The `FEATURE` poll.
 pub fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     s.bridge.now = now;
@@ -407,6 +638,10 @@ pub fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     let mut changed = land_start(s);
     publish_now(s, now);
     changed |= drain::drain(s, tx);
+    if drain_hooks(s) {
+        changed = true;
+        tx.wake_after(Duration::ZERO);
+    }
     changed |= context_files(s, now, Some(&mut *tx));
     let g = s.bridge.sessions.generation();
     if g != s.bridge.sessions_seen {

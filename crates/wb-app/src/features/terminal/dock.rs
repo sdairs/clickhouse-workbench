@@ -2,6 +2,7 @@
 //! its dormant / failed / missing-profile state), the feature's `poll`, the session lifecycle
 //! (new, start, restart, activate, switch) and the focus-scoped chords.
 
+use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 use rune::{Cx, El, Key, KeyEvent, PhysicalKeyCode, Tx, col, row};
@@ -188,6 +189,12 @@ pub fn overlays(s: &AppState, _cx: &mut Cx<AppState>, vcx: &mut ViewCtx<'_>) {
 pub fn new_session(s: &mut AppState, profile: ProfileId) -> Option<SessionId> {
     let p = s.terminal.profiles.get(&profile)?.clone();
     let cwd = session::new_cwd(s, &p.cwd_rule);
+    new_session_in(s, profile, cwd)
+}
+
+/// A new session of `profile` rooted in `cwd`, made active and started; the dock opens on it.
+pub fn new_session_in(s: &mut AppState, profile: ProfileId, cwd: PathBuf) -> Option<SessionId> {
+    let _ = s.terminal.profiles.get(&profile)?;
     let t = TerminalSession::new(profile, cwd);
     let id = t.id;
     s.terminal.sessions.push(t);
@@ -195,6 +202,44 @@ pub fn new_session(s: &mut AppState, profile: ProfileId) -> Option<SessionId> {
     activate(s, id);
     start(s, id);
     Some(id)
+}
+
+impl TermView {
+    /// Injects `text` as a non-submitting draft paste using the terminal's live
+    /// bracketed-paste mode (`DEC ?2004`), never appending Enter (D-22).
+    pub fn paste_draft(&self, text: &str) -> std::io::Result<()> {
+        self.session.paste_draft(text)
+    }
+}
+
+/// Pastes a non-submitting draft into session `id` if it is currently running with an active
+/// [`TermView`]. Returns `true` if pasted immediately, or `false` if the session is not running
+/// yet (e.g. still starting, dormant, or exited).
+pub fn paste_draft(s: &mut AppState, id: SessionId, text: &str) -> bool {
+    let Some(t) = s.terminal.session_mut(id) else {
+        return false;
+    };
+    if !matches!(t.state, SessionState::Running) {
+        return false;
+    }
+    let Some(v) = t.view.as_mut() else {
+        return false;
+    };
+    if v.exit.is_some() {
+        return false;
+    }
+    if v.snap.display_offset > 0 {
+        v.session.with_backend(|b| b.scroll_to_bottom());
+    }
+    if v.is_live() {
+        return v.paste_draft(text).is_ok();
+    }
+    let bytes = wb_term::encode_draft_paste(text, v.session.bracketed_paste_mode());
+    if let super::Output::Capture(buf) = &mut v.out {
+        buf.extend(bytes);
+    }
+    let _ = v.paste_draft(text);
+    true
 }
 
 /// "New terminal" (the empty state, ⌘T in a terminal): the default profile.

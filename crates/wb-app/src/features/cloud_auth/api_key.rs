@@ -12,7 +12,7 @@
 //! `rune::Runtime` tests run the same driver without a real PTY.
 
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -22,7 +22,8 @@ use wb_chctl::error::map_exit;
 use wb_chctl::models::cloud_auth::{LoginReport, trailing_json};
 use wb_chctl::runner::{ACTOR_ENV, APP_ACTOR, INVOCATION_ID_ENV};
 use wb_chctl::{
-    ChctlError, CommandRecord, CommandSink, CommandTracker, FakeChctl, Invocation, Outcome, Secret,
+    Chctl, ChctlError, CommandRecord, CommandSink, CommandTracker, FakeChctl, Invocation, Outcome,
+    Output, Secret,
 };
 use wb_core::Wake;
 use wb_term::{ExitStatus, OutputSink, Pty, SpawnSpec, TermSize};
@@ -534,6 +535,160 @@ fn exit_code(e: &ChctlError) -> u32 {
             status: Some(c), ..
         } => u32::try_from(*c).unwrap_or(1),
         _ => 1,
+    }
+}
+
+/// Builds a direct (non-PTY) API-key login invocation:
+/// `clickhousectl cloud auth login --api-key <key> --api-secret <secret> --json`.
+///
+/// The secret value index is recorded in [`Invocation::secret_args`] so `wb-chctl`'s
+/// [`CommandRecord`], debug output and [`Invocation::display`] redact it automatically.
+pub fn direct_api_key_login_invocation(
+    key: &str,
+    secret: &Secret,
+    project_dir: Option<&Path>,
+) -> Invocation {
+    let inv = Invocation::new([
+        "cloud",
+        "auth",
+        "login",
+        "--api-key",
+        key,
+        "--api-secret",
+        secret.expose(),
+    ])
+    .json()
+    .mutating()
+    .secret_arg(6)
+    .label("Sign in with an API key");
+    match project_dir {
+        Some(dir) => inv.cwd(dir).project_dir(dir),
+        None => inv,
+    }
+}
+
+enum DirectBackend {
+    #[cfg_attr(not(test), allow(dead_code))]
+    Inline(Arc<FakeChctl>),
+    Tokio {
+        rt: tokio::runtime::Handle,
+        chctl: Arc<dyn Chctl>,
+        wake: Wake,
+    },
+}
+
+enum DirectRun {
+    #[cfg_attr(not(test), allow(dead_code))]
+    Inline(Box<Option<Result<Output, ChctlError>>>),
+    Tokio {
+        rx: mpsc::Receiver<Result<Output, ChctlError>>,
+        task: tokio::task::JoinHandle<()>,
+    },
+}
+
+impl Drop for DirectRun {
+    fn drop(&mut self) {
+        if let DirectRun::Tokio { task, .. } = self {
+            task.abort();
+        }
+    }
+}
+
+/// Non-PTY API-key login driver running [`direct_api_key_login_invocation`] through [`Chctl`].
+///
+/// Goes through the normal runner (Cloud request budget, timeouts, cancellation and redacted
+/// [`CommandRecord`] logging) without spawning a pseudo-terminal.
+pub struct DirectKeyLogin {
+    backend: DirectBackend,
+    run: Option<DirectRun>,
+}
+
+impl DirectKeyLogin {
+    /// Drives direct login on `chctl` using the Tokio runtime `rt`, waking the UI via `wake`.
+    pub fn new(rt: tokio::runtime::Handle, chctl: Arc<dyn Chctl>, wake: Wake) -> Self {
+        Self {
+            backend: DirectBackend::Tokio { rt, chctl, wake },
+            run: None,
+        }
+    }
+
+    /// Drives direct login synchronously against a [`FakeChctl`] (tests and headless runs).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn inline(fake: Arc<FakeChctl>) -> Self {
+        Self {
+            backend: DirectBackend::Inline(fake),
+            run: None,
+        }
+    }
+}
+
+fn direct_outcome(result: Result<Output, ChctlError>) -> KeyOutcome {
+    match result {
+        Ok(out) => match trailing_json(&out.stdout)
+            .and_then(|v| serde_json::from_value::<LoginReport>(v).ok())
+        {
+            Some(report) => login_outcome(report),
+            None => KeyOutcome::Failed {
+                message: "clickhousectl printed no login report.".to_owned(),
+            },
+        },
+        Err(ChctlError::AuthRequired { message, .. }) => KeyOutcome::Rejected { message },
+        Err(ChctlError::Runtime { message, .. }) => KeyOutcome::Failed { message },
+        Err(ChctlError::Timeout) => KeyOutcome::NoResponse {
+            last_line: String::new(),
+        },
+        Err(e) => KeyOutcome::Failed {
+            message: e.to_string(),
+        },
+    }
+}
+
+impl LoginDriver for DirectKeyLogin {
+    fn start(&mut self, req: KeyRequest, _now: f64) {
+        self.cancel();
+        let inv = direct_api_key_login_invocation(&req.key, &req.secret, req.cwd.as_deref());
+        match &self.backend {
+            DirectBackend::Inline(fake) => {
+                self.run = Some(DirectRun::Inline(Box::new(Some(fake.respond_now(&inv)))));
+            }
+            DirectBackend::Tokio { rt, chctl, wake } => {
+                let (tx, rx) = mpsc::channel();
+                let (chctl, wake) = (chctl.clone(), wake.clone());
+                let task = rt.spawn(async move {
+                    let _ = tx.send(chctl.run(inv).await);
+                    wake();
+                });
+                self.run = Some(DirectRun::Tokio { rx, task });
+            }
+        }
+    }
+
+    fn poll(&mut self, _now: f64) -> Option<KeyOutcome> {
+        let res = match self.run.as_mut()? {
+            DirectRun::Inline(r) => r.take(),
+            DirectRun::Tokio { rx, .. } => match rx.try_recv() {
+                Ok(r) => Some(r),
+                Err(mpsc::TryRecvError::Empty) => None,
+                Err(mpsc::TryRecvError::Disconnected) => Some(Err(ChctlError::Cancelled)),
+            },
+        }?;
+        self.run = None;
+        Some(direct_outcome(res))
+    }
+
+    fn deadline(&self) -> Option<f64> {
+        match &self.run {
+            Some(DirectRun::Inline(_)) => Some(0.0),
+            _ => None,
+        }
+    }
+
+    fn cancel(&mut self) {
+        self.run = None;
+    }
+
+    fn running(&self) -> bool {
+        self.run.is_some()
     }
 }
 

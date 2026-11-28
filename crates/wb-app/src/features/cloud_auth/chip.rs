@@ -369,6 +369,12 @@ fn popover_body(s: &AppState, k: &Kit, t: &theme::WbTokens) -> El {
                     "cloud_auth/popover/",
                     key_first,
                 ));
+                if matches!(ca.state(), Some(AuthState::SignedOut)) {
+                    actions = actions.child(super::section::create_account_button(
+                        k,
+                        "cloud_auth/popover/signup",
+                    ));
+                }
             }
         }
         // Unchecked: the spinner line says it; no disabled button under it.

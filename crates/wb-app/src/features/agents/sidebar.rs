@@ -160,6 +160,46 @@ static PLUS: rune::Icon = rune::Icon {
     body: r#"<path d="M8 3.5V12.5M3.5 8H12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" fill="none"/>"#,
 };
 
+/// Maximum Unicode characters kept in a sidebar active-tool subtitle.
+const MAX_TOOL_SUMMARY_CHARS: usize = 44;
+
+/// Compact activity subtitle for an agent session currently executing a tool (`PreToolUse`,
+/// D-22 Layer 3), e.g. `chctl cloud clickhouse scale` or `Read: schema.sql`.
+pub fn active_tool_summary(s: &AppState, id: SessionId) -> Option<String> {
+    let act = s
+        .bridge
+        .hook_activity
+        .get(&wb_bridge::SessionId(id.key()))?;
+    let raw = match (&act.active_tool, &act.active_command) {
+        (Some(tool), Some(cmd)) if !cmd.trim().is_empty() => {
+            if matches!(
+                tool.to_ascii_lowercase().as_str(),
+                "bash" | "shell" | "terminal" | "execute_command" | "run_shell_command"
+            ) {
+                cmd.trim().to_owned()
+            } else {
+                format!("{}: {}", tool.trim(), cmd.trim())
+            }
+        }
+        (None, Some(cmd)) if !cmd.trim().is_empty() => cmd.trim().to_owned(),
+        (Some(tool), _) if !tool.trim().is_empty() => tool.trim().to_owned(),
+        _ => return None,
+    };
+    Some(truncate_compact(&raw, MAX_TOOL_SUMMARY_CHARS))
+}
+
+fn truncate_compact(s: &str, max_chars: usize) -> String {
+    let single: String = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if single.chars().count() <= max_chars {
+        return single;
+    }
+    let keep = max_chars.saturating_sub(1);
+    match single.char_indices().nth(keep) {
+        Some((idx, _)) => format!("{}…", &single[..idx]),
+        None => single,
+    }
+}
+
 fn agent_row(s: &AppState, t: &TerminalSession, showing: bool, vcx: &ViewCtx<'_>) -> El {
     let th = vcx.th;
     let k = th.kit;
@@ -168,7 +208,13 @@ fn agent_row(s: &AppState, t: &TerminalSession, showing: bool, vcx: &ViewCtx<'_>
     let is_sel = showing && s.terminal.active == Some(id);
     let started = s.agents.observers.get(&id).map(|o| o.started_at);
     let until = s.agents.ended_at.get(&id).copied().unwrap_or(s.agents.now);
-    let detail = started.map(|a| elapsed(until - a)).unwrap_or_default();
+    let elapsed_text = started.map(|a| elapsed(until - a)).unwrap_or_default();
+    let activity = active_tool_summary(s, id);
+    let detail = match (&activity, elapsed_text.is_empty()) {
+        (Some(act), false) => format!("{act} · {elapsed_text}"),
+        (Some(act), true) => act.clone(),
+        (None, _) => elapsed_text,
+    };
     let dot = dot(th, &st);
     let mut r = SidebarRow::new(row_title(s, t))
         .avatar(dot)
@@ -181,13 +227,23 @@ fn agent_row(s: &AppState, t: &TerminalSession, showing: bool, vcx: &ViewCtx<'_>
     if let Some(b) = badge(th, &st) {
         r = r.trailing(b);
     }
-    shell::sidebar_row(th, r.build(k), is_sel)
+    let mut row_el = shell::sidebar_row(th, r.build(k), is_sel)
         .key(row_key(id))
         .on_secondary_press(move |s: &mut AppState, p: PointerPress, tx: &mut Tx| {
             s.agents.row_menu = Some((id, Some(p)));
             s.agents.generation += 1;
             tx.wake_after(Duration::ZERO);
-        })
+        });
+    if let Some(full_cmd) = s
+        .bridge
+        .hook_activity
+        .get(&wb_bridge::SessionId(id.key()))
+        .and_then(|a| a.active_command.as_deref().or(a.active_tool.as_deref()))
+        .filter(|c| !c.trim().is_empty())
+    {
+        row_el = row_el.help(format!("Running: {full_cmd}"));
+    }
+    row_el
 }
 
 /// A row's click: its tab, the dock open on it.

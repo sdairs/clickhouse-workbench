@@ -10,7 +10,9 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, Spinner, TextInput};
 use wb_chctl::Secret;
 use wb_chctl::models::cloud_auth::Whoami;
 
-use super::api_key::{KeyOutcome, KeyRequest, LoginDriver, PtyLogin, RealSpawner, ScriptedSpawner};
+use super::api_key::{
+    DirectKeyLogin, KeyOutcome, KeyRequest, LoginDriver, PtyLogin, RealSpawner, ScriptedSpawner,
+};
 use super::state::Reason;
 use super::status::{Backend, app_cloud_cwd};
 use crate::feature::ViewCtx;
@@ -30,6 +32,8 @@ pub struct KeyDialog {
     pub secret: TextEdit,
     pub error: Option<String>,
     pub driver: Option<Box<dyn LoginDriver>>,
+    /// When true on a real `Backend::Tokio`, fall back to the legacy interactive PTY login.
+    pub use_pty: bool,
 }
 
 impl Default for KeyDialog {
@@ -40,6 +44,7 @@ impl Default for KeyDialog {
             secret: TextEdit::new("").secure(),
             error: None,
             driver: None,
+            use_pty: false,
         }
     }
 }
@@ -72,7 +77,8 @@ pub fn close(s: &mut AppState) {
     s.cloud_auth.changed();
 }
 
-/// The driver for this app: a scripted PTY on a fake, else the real PTY on the located binary.
+/// The driver for this app: a scripted PTY on a fake (keeping existing scenario fixtures
+/// passing), else [`DirectKeyLogin`] over `Chctl` (or [`PtyLogin`] when `use_pty` is set).
 fn driver(s: &AppState) -> Result<Box<dyn LoginDriver>, String> {
     let none = || "clickhousectl isn't available yet.".to_owned();
     if let Some(fake) = s.services.fake() {
@@ -86,18 +92,45 @@ fn driver(s: &AppState) -> Result<Box<dyn LoginDriver>, String> {
     }
     match s.cloud_auth.backend.as_ref() {
         Some(Backend::Tokio {
-            bin: Some(bin),
+            rt,
+            chctl,
+            bin,
             wake,
             sink,
-            ..
-        }) => Ok(Box::new(PtyLogin::new(
-            Box::new(crate::services::budgeted_spawner(s, RealSpawner)),
-            bin.clone(),
-            Some(sink.clone()),
-            wake.clone(),
-        ))),
+        }) => {
+            if s.cloud_auth.key.use_pty {
+                let Some(bin) = bin else {
+                    return Err(none());
+                };
+                Ok(Box::new(PtyLogin::new(
+                    Box::new(crate::services::budgeted_spawner(s, RealSpawner)),
+                    bin.clone(),
+                    Some(sink.clone()),
+                    wake.clone(),
+                )))
+            } else {
+                Ok(Box::new(DirectKeyLogin::new(
+                    rt.clone(),
+                    chctl.clone(),
+                    wake.clone(),
+                )))
+            }
+        }
         _ => Err(none()),
     }
+}
+
+/// If the Key ID input holds a pasted `.env` block or `KEY:SECRET` pair, populates both
+/// fields and clears the raw pasted text from the visible Key ID field.
+pub fn apply_paste(s: &mut AppState) -> bool {
+    let Some((key, secret)) = super::paste::parse_key_paste(&s.cloud_auth.key.key_id.text) else {
+        return false;
+    };
+    s.cloud_auth.key.key_id = TextEdit::new(key);
+    s.cloud_auth.key.secret = TextEdit::new(secret.expose()).secure();
+    s.cloud_auth.key.error = None;
+    s.cloud_auth.changed();
+    true
 }
 
 /// Sign in: takes the secret out of its field (the field is wiped) and starts the login.
@@ -105,6 +138,7 @@ pub fn submit(s: &mut AppState) {
     if s.cloud_auth.key.busy() {
         return;
     }
+    apply_paste(s);
     let key = s.cloud_auth.key.key_id.text.trim().to_owned();
     if key.is_empty() {
         s.cloud_auth.key.error = Some("Enter the API key ID.".to_owned());
@@ -243,8 +277,11 @@ pub fn overlay(s: &AppState, vcx: &mut ViewCtx<'_>) {
     };
     let id_input = TextInput::new(&kd.key_id)
         .label("Key ID")
-        .placeholder("Key ID")
+        .placeholder("Key ID or paste .env")
         .on_edit(|s: &mut AppState| &mut s.cloud_auth.key.key_id)
+        .on_change(|s: &mut AppState, _tx: &mut Tx| {
+            apply_paste(s);
+        })
         .build(k)
         .w_full()
         .key("cloud_auth/key/id");

@@ -7,7 +7,7 @@
 use rune::{ElementInfo, Env, Runtime};
 
 use super::scenes;
-use super::section::{REJECTED, SIGN_IN, SIGNED_OUT, USE_KEY};
+use super::section::{CREATE_ACCOUNT, REJECTED, SIGN_IN, SIGNED_OUT, USE_KEY};
 use crate::state::AppState;
 
 const DT: f64 = 1.0 / 60.0;
@@ -64,8 +64,10 @@ fn a_spawn_failure_offers_retry_and_locate_not_sign_in() {
         for gone in [
             "cloud_auth/signin",
             "cloud_auth/use-key",
+            "cloud_auth/signup",
             "cloud_auth/popover/signin",
             "cloud_auth/popover/use-key",
+            "cloud_auth/popover/signup",
         ] {
             assert!(el(&rt, gone).is_none(), "{gone}");
         }
@@ -94,6 +96,14 @@ fn signed_out_popover_and_sidebar_carry_the_same_labels() {
     assert_eq!(
         label(&rt, "cloud_auth/popover/use-key").as_deref(),
         Some(USE_KEY)
+    );
+    assert_eq!(
+        label(&rt, "cloud_auth/signup").as_deref(),
+        Some(CREATE_ACCOUNT)
+    );
+    assert_eq!(
+        label(&rt, "cloud_auth/popover/signup").as_deref(),
+        Some(CREATE_ACCOUNT)
     );
     assert!(under(&rt, "cloud_auth/section").contains(SIGNED_OUT));
     assert!(under(&rt, "cloud_auth/popover").contains(SIGNED_OUT));

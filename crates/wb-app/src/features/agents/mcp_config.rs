@@ -28,9 +28,13 @@ use crate::features::terminal::profiles::spawn_spec;
 /// The server's name in every config (Claude's tool prefix is `mcp__clickhouse_workbench`).
 pub const SERVER: &str = "clickhouse_workbench";
 pub const CLAUDE_FILE: &str = "mcp.json";
+/// Claude Code's ephemeral per-session `--settings` file wiring `wb-bridge-hook` (D-22 Layer 3).
+pub const CLAUDE_SETTINGS_FILE: &str = "claude-settings.json";
 pub const GENERIC_FILE: &str = "workbench-mcp.json";
 pub const OPENCODE_FILE: &str = "opencode.json";
 pub const OWNER_FILE: &str = "owner";
+/// The hook forwarder binary sitting alongside `wb-bridge-stdio`.
+pub const HOOK_BIN: &str = "wb-bridge-hook";
 /// The sessions root under `$TMPDIR`.
 pub const ROOT: &str = "chwb-sessions";
 
@@ -84,6 +88,69 @@ pub fn claude_json(w: &Wiring<'_>) -> Value {
         "args": [],
         "env": env_object(w),
     }}})
+}
+
+/// Resolves the `wb-bridge-hook` binary next to `shim` (`wb-bridge-stdio`), falling back to
+/// `current_exe()`'s directory (and its parent for `target/<profile>/deps/` test binaries).
+pub fn locate_hook_bin(shim: &Path) -> PathBuf {
+    if let Some(dir) = shim.parent()
+        && !dir.as_os_str().is_empty()
+    {
+        let sibling = dir.join(HOOK_BIN);
+        if sibling.exists() || !shim.exists() {
+            return sibling;
+        }
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        let here = dir.join(HOOK_BIN);
+        if here.exists() {
+            return here;
+        }
+        if let Some(up) = dir.parent() {
+            let up_bin = up.join(HOOK_BIN);
+            if up_bin.exists() {
+                return up_bin;
+            }
+        }
+    }
+    shim.parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .map_or_else(|| PathBuf::from(HOOK_BIN), |d| d.join(HOOK_BIN))
+}
+
+/// Claude Code's ephemeral `--settings` JSON wiring `PreToolUse`, `PostToolUse`, `Notification`,
+/// and `Stop` hooks to `wb-bridge-hook` inside the session's private temp dir (never touching
+/// `~/.claude/`).
+pub fn claude_hooks_settings_json(hook_bin: &Path) -> Value {
+    let bin = wb_chctl::invocation::shell_quote(&s(hook_bin));
+    let cmd = |event: &str| format!("{bin} --harness claude-code --event {event}");
+    let matched = |event: &str| {
+        json!([{
+            "matcher": "*",
+            "hooks": [{
+                "type": "command",
+                "command": cmd(event),
+            }],
+        }])
+    };
+    let unmatched = |event: &str| {
+        json!([{
+            "hooks": [{
+                "type": "command",
+                "command": cmd(event),
+            }],
+        }])
+    };
+    json!({
+        "hooks": {
+            "PreToolUse": matched("PreToolUse"),
+            "PostToolUse": matched("PostToolUse"),
+            "Notification": matched("Notification"),
+            "Stop": unmatched("Stop"),
+        }
+    })
 }
 
 /// OpenCode's per-session config.
@@ -229,7 +296,15 @@ pub fn launch_spec(
     write_json(&dir.join(OPENCODE_FILE), &opencode_json(w))?;
     let mut args: Vec<String> = match p.mcp {
         McpWiring::ClaudeConfigFile => {
-            let mut a = vec!["--mcp-config".to_owned(), s(&dir.join(CLAUDE_FILE))];
+            let settings_path = dir.join(CLAUDE_SETTINGS_FILE);
+            let hook_bin = locate_hook_bin(w.shim);
+            write_json(&settings_path, &claude_hooks_settings_json(&hook_bin))?;
+            let mut a = vec![
+                "--mcp-config".to_owned(),
+                s(&dir.join(CLAUDE_FILE)),
+                "--settings".to_owned(),
+                s(&settings_path),
+            ];
             if p.preapprove {
                 a.extend(["--allowedTools".to_owned(), format!("mcp__{SERVER}")]);
             }

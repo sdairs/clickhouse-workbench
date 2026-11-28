@@ -235,3 +235,120 @@ fn cancel_records_cancelled() {
     assert!(!d.running());
     assert_eq!(sink.latest()[0].outcome, Outcome::Cancelled);
 }
+
+#[test]
+fn direct_api_key_login_invocation_sets_args_project_dir_and_redacts_secret() {
+    let dir = Path::new("/fixture/acme");
+    let inv = direct_api_key_login_invocation(KEY, &Secret::from(SECRET), Some(dir));
+    assert_eq!(
+        inv.args,
+        [
+            "cloud",
+            "auth",
+            "login",
+            "--api-key",
+            KEY,
+            "--api-secret",
+            SECRET,
+            "--json"
+        ]
+    );
+    assert!(inv.mutating);
+    assert!(inv.secret_args.contains(&6));
+    assert_eq!(inv.cwd.as_deref(), Some(dir));
+    assert!(
+        inv.env
+            .iter()
+            .any(|(k, v)| k == wb_chctl::PROJECT_DIR_ENV && v == "/fixture/acme")
+    );
+
+    let shown = inv.display();
+    assert!(!shown.contains(SECRET), "{shown}");
+    assert!(!shown.contains(KEY), "{shown}");
+    assert_eq!(
+        shown,
+        "clickhousectl cloud auth login --api-key '<redacted>' --api-secret '<redacted>' --json"
+    );
+
+    let dbg = format!("{inv:?}");
+    assert!(!dbg.contains(SECRET), "{dbg}");
+
+    let rec = CommandRecord::for_invocation(1, Uuid::new_v4(), &inv, APP_ACTOR);
+    assert_eq!(
+        rec.args,
+        [
+            "cloud",
+            "auth",
+            "login",
+            "--api-key",
+            "<redacted>",
+            "--api-secret",
+            "<redacted>",
+            "--json"
+        ]
+    );
+    let json = serde_json::to_string(&rec).unwrap();
+    assert!(!json.contains(SECRET), "{json}");
+}
+
+#[test]
+fn direct_key_login_handles_saved_unverified_rejected_and_redacts_log() {
+    let sink = VecSink::new();
+    let ok_toml = r#"
+name = "direct-ok"
+chctl_version = "0.6.1"
+
+[[rule]]
+argv = ["cloud", "auth", "login", "--api-key", "*", "--api-secret", "*", "--json"]
+stdout = "chctl/cloud-auth-login.key.txt"
+"#;
+    let sc = wb_chctl::fake::Scenario::parse(ok_toml, &wb_chctl::fake::fixtures_dir()).unwrap();
+    let fake = Arc::new(FakeChctl::new(sc, sink.clone()));
+    let mut d = DirectKeyLogin::inline(fake);
+    d.start(request(), 0.0);
+    assert!(d.running());
+    assert_eq!(d.deadline(), Some(0.0));
+    let Some(KeyOutcome::Saved(report)) = d.poll(0.0) else {
+        panic!("expected Saved");
+    };
+    assert!(report.saved.ends_with("credentials.json"));
+    assert!(!d.running());
+    let log = serde_json::to_string(&sink.records()).unwrap();
+    assert!(!log.contains(SECRET), "{log}");
+
+    let rej_toml = r#"
+name = "direct-rejected"
+chctl_version = "0.6.1"
+
+[[rule]]
+argv = ["cloud", "auth", "login", "--api-key", "*", "--api-secret", "*", "--json"]
+exit = 4
+stderr = "chctl/cloud-auth-login.key-rejected.txt"
+"#;
+    let sc = wb_chctl::fake::Scenario::parse(rej_toml, &wb_chctl::fake::fixtures_dir()).unwrap();
+    let fake = Arc::new(FakeChctl::new(sc, VecSink::new()));
+    let mut d = DirectKeyLogin::inline(fake);
+    d.start(request(), 0.0);
+    let Some(KeyOutcome::Rejected { message }) = d.poll(0.0) else {
+        panic!("expected Rejected");
+    };
+    assert!(message.contains("not saved"), "{message}");
+
+    let unverified_toml = r#"
+name = "direct-unverified"
+chctl_version = "0.6.1"
+
+[[rule]]
+argv = ["cloud", "auth", "login", "--api-key", "*", "--api-secret", "*", "--json"]
+stdout_inline = '{"saved":"/fixture/acme/.clickhouse/credentials.json","verification":"unverified","warning":"offline"}'
+"#;
+    let sc =
+        wb_chctl::fake::Scenario::parse(unverified_toml, &wb_chctl::fake::fixtures_dir()).unwrap();
+    let fake = Arc::new(FakeChctl::new(sc, VecSink::new()));
+    let mut d = DirectKeyLogin::inline(fake);
+    d.start(request(), 0.0);
+    let Some(KeyOutcome::SavedUnverified { warning, .. }) = d.poll(0.0) else {
+        panic!("expected SavedUnverified");
+    };
+    assert_eq!(warning, "offline");
+}

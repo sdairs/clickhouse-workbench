@@ -29,6 +29,7 @@ mod fu19_tests;
 pub mod mcp_config;
 pub mod profiles;
 pub mod scenes;
+pub mod send;
 pub mod sidebar;
 pub mod skills;
 pub mod status;
@@ -54,6 +55,21 @@ pub(crate) use banners::banner_row;
 pub use banners::{banners, session_body};
 use detect::{Detection, Prober};
 use profiles::AgentProfile;
+#[allow(
+    dead_code,
+    unused_imports,
+    reason = "registered in actions.rs and used by callers"
+)]
+pub use send::{
+    PROMOTE_TO_CLOUD, PendingDraft, SEND_ACTIVE_QUERY_ERROR, build_promote_to_cloud_context,
+    default_harness_id, send_to_agent,
+};
+#[allow(
+    dead_code,
+    unused_imports,
+    reason = "public helper for sidebar and tests"
+)]
+pub use sidebar::active_tool_summary;
 use status::{AgentStatus, Observer, Sample};
 
 pub const FEATURE_ID: &str = "agents";
@@ -208,6 +224,8 @@ pub struct State {
     pub menu_anchor: &'static str,
     pub row_menu: Option<(SessionId, Option<rune::PointerPress>)>,
     pub collapsed: bool,
+    /// Staged bracketed-paste drafts waiting for newly launched agent sessions to settle (D-22).
+    pub pending_drafts: Vec<PendingDraft>,
     pub toast_seq: u64,
     /// Moves when something drawn changed outside `observers`.
     pub generation: u64,
@@ -243,6 +261,7 @@ impl Default for State {
             menu_anchor: sidebar::NEW,
             row_menu: None,
             collapsed: false,
+            pending_drafts: Vec::new(),
             toast_seq: 0,
             generation: 0,
             seen: 0,
@@ -503,7 +522,9 @@ fn end_session(s: &mut AppState, id: SessionId) {
     let Some(w) = s.agents.wiring.remove(&id) else {
         return;
     };
-    s.bridge.sessions.revoke(&wb_bridge::SessionId(id.key()));
+    let bsid = wb_bridge::SessionId(id.key());
+    s.bridge.sessions.revoke(&bsid);
+    s.bridge.hook_activity.remove(&bsid);
     if let Some(dir) = &w.dir
         && let Err(e) = mcp_config::remove_dir(dir)
     {
@@ -516,11 +537,21 @@ fn end_session(s: &mut AppState, id: SessionId) {
 pub fn keystroke(s: &mut AppState) {
     if let Some(id) = s.terminal.active {
         *s.agents.keys.entry(id).or_default() += 1;
+        let bsid = wb_bridge::SessionId(id.key());
+        if let Some(act) = s.bridge.hook_activity.get_mut(&bsid) {
+            act.waiting_from_hook = None;
+        }
     }
 }
 
 /// What a poll reads off a session's view.
-fn sample(v: &TermView, keys: u64, exited: Option<Option<i32>>) -> Sample {
+fn sample(
+    v: &TermView,
+    keys: u64,
+    exited: Option<Option<i32>>,
+    hook_wait: Option<crate::features::bridge::HookWait>,
+    hook_seq: u64,
+) -> Sample {
     let snap = &v.snap;
     Sample {
         rows_sig: status::rows_sig(snap.rows.iter().map(|r| r.version)),
@@ -533,6 +564,8 @@ fn sample(v: &TermView, keys: u64, exited: Option<Option<i32>>) -> Sample {
             .map(|r| r.text())
             .unwrap_or_default(),
         exited: exited.or_else(|| v.exit.as_ref().map(|e| Some(e.exit_code() as i32))),
+        hook_wait,
+        hook_seq,
     }
 }
 
@@ -606,6 +639,7 @@ pub fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     sweep_once(s);
     let mut changed = land_detections(s);
     changed |= skills::poll(s);
+    changed |= send::drain_pending_drafts(s, now, tx);
     land_probe(s);
     // Sessions that ended or closed let go of their wiring.
     let ended: Vec<SessionId> = s
@@ -668,7 +702,12 @@ pub fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         let Some(v) = &t.view else {
             continue;
         };
-        let sm = sample(v, keys, exited);
+        let (hook_wait, hook_seq) = s
+            .bridge
+            .hook_activity
+            .get(&wb_bridge::SessionId(id.key()))
+            .map_or((None, 0), |a| (a.waiting_from_hook, a.seq));
+        let sm = sample(v, keys, exited, hook_wait, hook_seq);
         let pid = v.pid();
         let quiet = s.agents.quiet_after;
         let o = s

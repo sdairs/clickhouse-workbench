@@ -125,6 +125,7 @@ pub struct CloudAuthState {
     /// The sign-out choices are showing in the popover.
     pub logout_open: bool,
     pub(super) logout_call: Option<(Logout, Call)>,
+    pub(super) signup_call: Option<Call>,
     pub oauth: Option<OAuthDialog>,
     pub key: KeyDialog,
     /// The active project last seen (`None`: no project), to re-check on a switch.

@@ -311,7 +311,10 @@ const KEPT: &[&str] = &["start", "stop", "wake", "scale", "update", "get"];
 
 /// Whether `args` is a command whose stdout the tap keeps.
 pub fn wanted(args: &[String]) -> bool {
-    args.len() > 3 && args[0] == "cloud" && args[1] == "service" && KEPT.contains(&args[2].as_str())
+    args.len() > 3
+        && args[0] == "cloud"
+        && wb_chctl::invocation::is_cloud_clickhouse_group(&args[1])
+        && KEPT.contains(&args[2].as_str())
 }
 
 #[derive(Default)]
@@ -401,5 +404,31 @@ impl Driver for TapDriver {
     fn cancel(&mut self, id: u64) {
         self.pending.remove(&id);
         self.inner.cancel(id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn strs(xs: &[&str]) -> Vec<String> {
+        xs.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn wanted_recognizes_service_clickhouse_and_ch_groups() {
+        for group in ["service", "clickhouse", "ch"] {
+            for verb in KEPT {
+                assert!(
+                    wanted(&strs(&["cloud", group, verb, "svc-1", "--json"])),
+                    "{group} {verb}"
+                );
+            }
+            assert!(!wanted(&strs(&["cloud", group, "delete", "svc-1"])));
+            assert!(!wanted(&strs(&["cloud", group, "get"])));
+        }
+        assert!(!wanted(&strs(&["cloud", "postgres", "get", "pg-1"])));
+        assert!(!wanted(&strs(&["cloud", "org", "list", "o-1"])));
+        assert!(!wanted(&strs(&["local", "clickhouse", "get", "s-1"])));
     }
 }

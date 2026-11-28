@@ -127,14 +127,16 @@ fn claude_code_gets_its_mcp_config_file_and_its_actor() {
     let (spec, dir, _keep) = launch(&profile("claude-code"), &w);
     common(&spec, &dir, &w);
     let cfg = dir.join(mcp_config::CLAUDE_FILE);
+    let settings = dir.join(mcp_config::CLAUDE_SETTINGS_FILE);
     assert_eq!(
         spec.args,
         [
             "-l".to_owned(),
             "-c".to_owned(),
             format!(
-                "exec claude --mcp-config {}",
-                shell_quote(&cfg.to_string_lossy())
+                "exec claude --mcp-config {} --settings {}",
+                shell_quote(&cfg.to_string_lossy()),
+                shell_quote(&settings.to_string_lossy()),
             )
         ]
     );
@@ -143,6 +145,21 @@ fn claude_code_gets_its_mcp_config_file_and_its_actor() {
         read_json(&cfg)["mcpServers"]["clickhouse_workbench"]["command"],
         SHIM
     );
+    #[cfg(unix)]
+    assert_eq!(mode(&settings), 0o600);
+    let hooks_json = read_json(&settings);
+    let hooks = hooks_json["hooks"].as_object().expect("hooks object");
+    for event in ["PreToolUse", "PostToolUse", "Notification", "Stop"] {
+        let entries = hooks[event].as_array().expect("hook event array");
+        assert_eq!(entries.len(), 1, "{event}");
+        let cmd = entries[0]["hooks"][0]["command"]
+            .as_str()
+            .expect("hook command");
+        assert_eq!(
+            cmd,
+            format!("/fixture/app/wb-bridge-hook --harness claude-code --event {event}")
+        );
+    }
     assert_eq!(env_map(&spec)["CLICKHOUSECTL_ACTOR"], "agent:claude-code");
     assert_eq!(child_env(&spec)["CLICKHOUSECTL_ACTOR"], "agent:claude-code");
     // Pre-approval and the person's own args.
@@ -157,6 +174,24 @@ fn claude_code_gets_its_mcp_config_file_and_its_actor() {
         "{}",
         spec.args[2]
     );
+}
+
+#[test]
+fn claude_hooks_settings_shell_quotes_paths_with_spaces() {
+    let bin = Path::new("/Applications/ClickHouse Workbench.app/Contents/MacOS/wb-bridge-hook");
+    let v = mcp_config::claude_hooks_settings_json(bin);
+    for event in ["PreToolUse", "PostToolUse", "Notification", "Stop"] {
+        let cmd = v["hooks"][event][0]["hooks"][0]["command"]
+            .as_str()
+            .expect("command");
+        assert_eq!(
+            cmd,
+            format!(
+                "'/Applications/ClickHouse Workbench.app/Contents/MacOS/wb-bridge-hook' --harness claude-code --event {event}"
+            )
+        );
+    }
+    assert!(!v.to_string().contains(".claude"));
 }
 
 #[test]
@@ -488,5 +523,496 @@ fn every_agent_profile_is_registered_with_the_dock() {
             .get(&terminal::profiles::ProfileId::new(id))
             .expect("registered");
         assert_eq!(p.kind, terminal::ProfileKind::Agent, "{id}");
+    }
+}
+
+#[test]
+fn default_harness_id_checks_settings_then_detected_then_fallback() {
+    let mut s = AppState::default();
+    assert_eq!(super::send::default_harness_id(&s), "claude-code");
+
+    s.agents.detections.insert(
+        "codex".into(),
+        Detection::Installed {
+            path: "/fixture/bin/codex".into(),
+            version: Some("0.46.0".into()),
+        },
+    );
+    assert_eq!(super::send::default_harness_id(&s), "codex");
+
+    s.store.settings.extra = toml::from_str(
+        r#"
+        [terminal]
+        default_agent = "opencode"
+        "#,
+    )
+    .expect("toml");
+    assert_eq!(super::send::default_harness_id(&s), "opencode");
+}
+
+#[test]
+fn hook_notifications_drive_sidebar_activity_and_exact_waiting_status() {
+    let mut s = AppState::default();
+    super::scenes::sidebar_states(&mut s);
+    let mut rt = runtime(s);
+    let id = sid(1);
+    let bsid = wb_bridge::SessionId(id.key());
+
+    // PreToolUse exposes compact active tool summary and keeps status Running.
+    crate::features::bridge::on_hook_notification(
+        &mut rt.state,
+        wb_bridge::HookNotification {
+            session: bsid.clone(),
+            label: "Claude Code · acme".into(),
+            event: wb_bridge::HookEvent::from_claude_hook_json(
+                "PreToolUse",
+                &serde_json::json!({
+                    "tool_name": "Bash",
+                    "tool_input": { "command": "chctl cloud clickhouse scale svc-1" }
+                }),
+                "claude-code",
+            ),
+        },
+    );
+    rt.frame(DT);
+    assert_eq!(
+        super::sidebar::active_tool_summary(&rt.state, id).as_deref(),
+        Some("chctl cloud clickhouse scale svc-1")
+    );
+    let t = rt.state.terminal.session(id).expect("session");
+    assert_eq!(
+        super::sidebar::status_of(&rt.state, t),
+        AgentStatus::Running
+    );
+
+    // Notification marks exact HookNotification waiting immediately (no 3s silence wait).
+    crate::features::bridge::on_hook_notification(
+        &mut rt.state,
+        wb_bridge::HookNotification {
+            session: bsid.clone(),
+            label: "Claude Code · acme".into(),
+            event: wb_bridge::HookEvent::from_claude_hook_json(
+                "Notification",
+                &serde_json::json!({
+                    "notification_type": "permission_prompt",
+                    "message": "Claude needs approval"
+                }),
+                "claude-code",
+            ),
+        },
+    );
+    rt.frame(DT);
+    let t = rt.state.terminal.session(id).expect("session");
+    assert_eq!(
+        super::sidebar::status_of(&rt.state, t),
+        AgentStatus::Waiting {
+            reason: WaitReason::HookNotification
+        }
+    );
+
+    // Keystroke clears HookNotification immediately.
+    rt.state.terminal.active = Some(id);
+    super::keystroke(&mut rt.state);
+    rt.frame(DT);
+    let t = rt.state.terminal.session(id).expect("session");
+    assert_eq!(
+        super::sidebar::status_of(&rt.state, t),
+        AgentStatus::Running
+    );
+
+    // Stop marks exact HookStop waiting and clears active tool.
+    crate::features::bridge::on_hook_notification(
+        &mut rt.state,
+        wb_bridge::HookNotification {
+            session: bsid.clone(),
+            label: "Claude Code · acme".into(),
+            event: wb_bridge::HookEvent::from_claude_hook_json(
+                "Stop",
+                &serde_json::json!({ "message": "Turn complete" }),
+                "claude-code",
+            ),
+        },
+    );
+    rt.frame(DT);
+    assert!(super::sidebar::active_tool_summary(&rt.state, id).is_none());
+    let t = rt.state.terminal.session(id).expect("session");
+    assert_eq!(
+        super::sidebar::status_of(&rt.state, t),
+        AgentStatus::Waiting {
+            reason: WaitReason::HookStop
+        }
+    );
+
+    // Next PreToolUse clears HookStop back to Running.
+    crate::features::bridge::on_hook_notification(
+        &mut rt.state,
+        wb_bridge::HookNotification {
+            session: bsid,
+            label: "Claude Code · acme".into(),
+            event: wb_bridge::HookEvent::from_claude_hook_json(
+                "PreToolUse",
+                &serde_json::json!({
+                    "tool_name": "Read",
+                    "tool_input": { "file_path": "schema.sql" }
+                }),
+                "claude-code",
+            ),
+        },
+    );
+    rt.frame(DT);
+    assert_eq!(
+        super::sidebar::active_tool_summary(&rt.state, id).as_deref(),
+        Some("Read: schema.sql")
+    );
+    let t = rt.state.terminal.session(id).expect("session");
+    assert_eq!(
+        super::sidebar::status_of(&rt.state, t),
+        AgentStatus::Running
+    );
+}
+
+#[test]
+fn build_promote_to_cloud_context_assembles_inventory_schema_and_lineage() {
+    use wb_core::{
+        Endpoint, Engine, Location, Protocol, Scope, Source, Status, Target, TargetFacts, TargetId,
+        Update,
+    };
+
+    let mut s = AppState::default();
+    let proj = PathBuf::from("/fixture/acme");
+    crate::features::projects::fixture(&mut s, "/fixture/acme");
+
+    let ch_id = TargetId::LocalClickHouse {
+        project: proj.clone(),
+        name: "default".into(),
+    };
+    let pg_id = TargetId::LocalPostgres {
+        project: proj.clone(),
+        key: "orders-pg17".into(),
+    };
+    let cloud_id = TargetId::CloudService {
+        org: "org-acme".into(),
+        id: "svc-prod".into(),
+    };
+
+    s.inventory.store.apply(Update {
+        scope: Scope::LocalProject {
+            project: proj.clone(),
+            engine: Engine::ClickHouse,
+        },
+        targets: vec![Target {
+            id: ch_id.clone(),
+            display_name: "default".into(),
+            kind: Engine::ClickHouse,
+            location: Location::Local {
+                project: proj.clone(),
+            },
+            env: None,
+            status: Status::Running,
+            version: Some("25.8".into()),
+            endpoints: vec![Endpoint {
+                protocol: Protocol::Http,
+                host: "127.0.0.1".into(),
+                port: 8123,
+                tls: false,
+                username: None,
+            }],
+            facts: TargetFacts::default(),
+            last_refreshed: 0.0,
+            source: Source::LocalClickHouseList,
+        }],
+        at: 0.0,
+    });
+    s.inventory.store.apply(Update {
+        scope: Scope::LocalProject {
+            project: proj.clone(),
+            engine: Engine::Postgres,
+        },
+        targets: vec![Target {
+            id: pg_id,
+            display_name: "orders-pg".into(),
+            kind: Engine::Postgres,
+            location: Location::Local {
+                project: proj.clone(),
+            },
+            env: None,
+            status: Status::Running,
+            version: Some("17".into()),
+            endpoints: vec![Endpoint {
+                protocol: Protocol::Postgres,
+                host: "127.0.0.1".into(),
+                port: 5432,
+                tls: false,
+                username: None,
+            }],
+            facts: TargetFacts::default(),
+            last_refreshed: 0.0,
+            source: Source::LocalPostgresList,
+        }],
+        at: 0.0,
+    });
+    s.inventory.orgs.push(wb_chctl::models::cloud_orgs::Org {
+        id: "org-acme".into(),
+        name: "Acme Cloud".into(),
+        ..Default::default()
+    });
+    s.inventory.set_active_org("org-acme");
+    s.inventory.store.apply(Update {
+        scope: Scope::CloudOrg("org-acme".into()),
+        targets: vec![Target {
+            id: cloud_id,
+            display_name: "prod-eu".into(),
+            kind: Engine::ClickHouse,
+            location: Location::Cloud {
+                provider: "aws".into(),
+                region: "us-east-1".into(),
+            },
+            env: None,
+            status: Status::Running,
+            version: Some("25.8".into()),
+            endpoints: Vec::new(),
+            facts: TargetFacts::default(),
+            last_refreshed: 0.0,
+            source: Source::CloudServiceList,
+        }],
+        at: 0.0,
+    });
+
+    // Cached schema DDLs (table + MV) and Kafka table engine in schema state.
+    let ts = s.schema.target_mut(&ch_id);
+    ts.ddl.insert(
+        "obj/analytics/events".into(),
+        Ok("CREATE TABLE analytics.events (id UInt64) ENGINE = MergeTree ORDER BY id".into()),
+    );
+    ts.ddl.insert(
+        "obj/analytics/events_mv".into(),
+        Ok("CREATE MATERIALIZED VIEW analytics.events_mv TO mart.daily AS SELECT id FROM analytics.events".into()),
+    );
+    ts.catalog.set_objects(
+        "analytics",
+        wb_query::catalog::DbObjects::new(
+            vec![wb_query::catalog::TableInfo {
+                database: "analytics".into(),
+                name: "raw_kafka".into(),
+                engine: "Kafka".into(),
+                engine_full: "Kafka('broker:9092', 'orders', 'cg', 'JSONEachRow')".into(),
+                kind: wb_query::catalog::ObjectKind::Table,
+                badge: "Kafka",
+                uuid: String::new(),
+                total_rows: None,
+                total_bytes: None,
+                comment: String::new(),
+                partition_key: String::new(),
+                sorting_key: String::new(),
+                primary_key: String::new(),
+                sampling_key: String::new(),
+                refreshable: false,
+                mv_target: None,
+                modified: String::new(),
+            }],
+            std::collections::HashMap::new(),
+            Vec::new(),
+        ),
+    );
+
+    let item = super::send::build_promote_to_cloud_context(&s, &proj);
+    let wb_bridge::StagedItem::PromoteToCloud {
+        project_name,
+        local_servers,
+        local_postgres,
+        ddls,
+        materialized_views,
+        sources,
+        target_org,
+        target_region,
+        notes,
+    } = item
+    else {
+        panic!("expected PromoteToCloud");
+    };
+    assert_eq!(project_name, "acme");
+    assert_eq!(local_servers.len(), 1);
+    assert!(local_servers[0].contains("default"));
+    assert!(local_servers[0].contains("127.0.0.1:8123"));
+    assert_eq!(local_postgres.len(), 1);
+    assert!(local_postgres[0].contains("orders-pg"));
+    assert!(
+        ddls.iter()
+            .any(|d| d.contains("CREATE TABLE analytics.events"))
+    );
+    assert!(
+        materialized_views
+            .iter()
+            .any(|m| m.contains("CREATE MATERIALIZED VIEW analytics.events_mv"))
+    );
+    assert!(
+        sources
+            .iter()
+            .any(|src| src.contains("analytics.raw_kafka"))
+    );
+    assert_eq!(target_org.as_deref(), Some("Acme Cloud (org-acme)"));
+    assert_eq!(target_region.as_deref(), Some("aws/us-east-1"));
+    assert!(notes.as_deref().is_some_and(|n| n.contains("prod-eu")));
+}
+
+#[test]
+fn send_to_agent_stages_file_queues_fresh_session_and_pastes_existing_without_enter() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut s = AppState::default();
+    s.terminal.dry_spawn = true;
+    super::ensure_registered(&mut s);
+    let mut rt = runtime(s);
+
+    // 1. Fresh project with no agent session: stages file, launches default agent, queues draft.
+    let item1 = wb_bridge::StagedItem::PromoteToCloud {
+        project_name: "demo".into(),
+        local_servers: vec!["default (ClickHouse 25.8)".into()],
+        local_postgres: Vec::new(),
+        ddls: vec!["CREATE TABLE t (id UInt64) ENGINE = MergeTree ORDER BY id".into()],
+        materialized_views: Vec::new(),
+        sources: Vec::new(),
+        target_org: Some("acme".into()),
+        target_region: Some("us-east-1".into()),
+        notes: None,
+    };
+    let staged1 = super::send::send_to_agent(&mut rt.state, dir.path(), item1).expect("staged");
+    assert!(staged1.file_path.exists());
+    assert!(terminal::showing(&rt.state));
+    let sid1 = rt.state.terminal.active.expect("launched session");
+    assert_eq!(rt.state.terminal.sessions.len(), 1);
+    assert_eq!(
+        rt.state.terminal.session(sid1).map(|t| t.cwd.as_path()),
+        Some(dir.path())
+    );
+    // Fresh session queues PendingDraft instead of pasting immediately.
+    assert_eq!(rt.state.agents.pending_drafts.len(), 1);
+    assert!(
+        rt.state
+            .terminal
+            .session(sid1)
+            .and_then(|t| t.view.as_ref())
+            .expect("view")
+            .sent()
+            .is_empty()
+    );
+
+    // Advance clock past DRAFT_DELAY_SECS: poll drains PendingDraft without trailing Enter.
+    rt.frame(super::send::DRAFT_DELAY_SECS + 0.5);
+    assert!(rt.state.agents.pending_drafts.is_empty());
+    let sent1 = String::from_utf8(
+        rt.state
+            .terminal
+            .session(sid1)
+            .and_then(|t| t.view.as_ref())
+            .expect("view")
+            .sent()
+            .to_vec(),
+    )
+    .expect("utf8");
+    assert!(
+        sent1.contains(&format!("@{}", staged1.relative_ref)),
+        "{sent1}"
+    );
+    assert!(
+        !sent1.contains('\n') && !sent1.contains('\r'),
+        "must never auto-submit: {sent1:?}"
+    );
+
+    // 2. Existing running session with output + DEC ?2004 bracketed paste enabled:
+    //    reuses the tab and injects immediately wrapped in \x1b[200~ ... \x1b[201~ with no Enter.
+    if let Some(v) = rt
+        .state
+        .terminal
+        .session_mut(sid1)
+        .and_then(|t| t.view.as_mut())
+    {
+        v.feed(b"claude > \x1b[?2004h");
+    }
+    rt.frame(DT);
+    let prev_len = rt
+        .state
+        .terminal
+        .session(sid1)
+        .and_then(|t| t.view.as_ref())
+        .expect("view")
+        .sent()
+        .len();
+
+    let item2 = wb_bridge::StagedItem::QueryError {
+        target: "default".into(),
+        database: Some("analytics".into()),
+        sql: "SELECT * FROM missing".into(),
+        error_code: Some(60),
+        error_message: "Table missing does not exist".into(),
+    };
+    let staged2 = super::send::send_to_agent(&mut rt.state, dir.path(), item2).expect("staged2");
+    assert!(staged2.file_path.exists());
+    assert_eq!(rt.state.terminal.sessions.len(), 1, "reused existing agent");
+    assert!(
+        rt.state.agents.pending_drafts.is_empty(),
+        "pasted immediately"
+    );
+    let all_sent = rt
+        .state
+        .terminal
+        .session(sid1)
+        .and_then(|t| t.view.as_ref())
+        .expect("view")
+        .sent();
+    let delta = String::from_utf8(all_sent[prev_len..].to_vec()).expect("utf8");
+    assert!(delta.starts_with("\x1b[200~"), "{delta:?}");
+    assert!(delta.ends_with("\x1b[201~"), "{delta:?}");
+    assert!(
+        delta.contains(&format!("@{}", staged2.relative_ref)),
+        "{delta:?}"
+    );
+    assert!(!delta.contains('\r') && !delta.contains('\n'), "{delta:?}");
+}
+
+#[test]
+fn build_active_query_context_packages_error_from_active_query_tab() {
+    let mut s = AppState::default();
+    crate::features::projects::fixture(&mut s, "/fixture/acme");
+    let tab_id = crate::features::query::new_tab(&mut s);
+    let sql = "SELECT * FROM analytics.missing_table";
+    let tab = s.query.tab_mut(tab_id);
+    tab.database = Some("analytics".into());
+    tab.set_text(sql);
+    let mut entry = crate::features::results::ResultEntry::new(
+        sql.into(),
+        wb_query::split::StatementKind::Select,
+        0..sql.len(),
+    );
+    entry.state = crate::features::query::state::EntryState::Done(
+        crate::features::query::state::RunOutcome::Error,
+    );
+    entry.error = Some(wb_query::error::QueryError::Server(
+        wb_query::error::ServerError {
+            code: 60,
+            name: Some("UNKNOWN_TABLE".into()),
+            message: "Table analytics.missing_table does not exist".into(),
+            position: None,
+            during: wb_query::error::Phase::BeforeRows,
+            raw: "Code: 60. DB::Exception: Table analytics.missing_table does not exist. (UNKNOWN_TABLE)".into(),
+        },
+    ));
+    tab.results.entries.push(entry);
+
+    let (proj, item) = super::send::build_active_query_context(&s).expect("query context");
+    assert_eq!(proj, PathBuf::from("/fixture/acme"));
+    match item {
+        wb_bridge::StagedItem::QueryError {
+            database,
+            sql: staged_sql,
+            error_code,
+            error_message,
+            ..
+        } => {
+            assert_eq!(database.as_deref(), Some("analytics"));
+            assert_eq!(staged_sql, sql);
+            assert_eq!(error_code, Some(60));
+            assert!(error_message.contains("missing_table"));
+        }
+        other => panic!("expected QueryError, got {other:?}"),
     }
 }
