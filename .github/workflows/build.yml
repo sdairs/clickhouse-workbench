@@ -1,0 +1,87 @@
+name: Build
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-macos:
+    name: Build macOS (.app)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build and package ClickHouse Workbench.app
+        run: scripts/bundle-mac.sh --ci --zip
+
+      - name: Verify bundle and archive
+        run: |
+          test -f target/bundle/ClickHouse-Workbench.zip
+          ls -lh target/bundle/ClickHouse-Workbench.zip
+          ls -la "target/bundle/ClickHouse Workbench.app/Contents/MacOS"
+          for bin in chwb wb-bridge-stdio wb-bridge-hook; do
+            test -x "target/bundle/ClickHouse Workbench.app/Contents/MacOS/$bin"
+          done
+          unzip -l target/bundle/ClickHouse-Workbench.zip
+
+      - name: Upload macOS bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: clickhouse-workbench-macos
+          path: target/bundle/ClickHouse-Workbench.zip
+          retention-days: 14
+
+  check-linux:
+    name: Check Linux (fmt, clippy, test)
+    runs-on: ubuntu-24.04
+    env:
+      MESA_SHADER_CACHE_DIR: /tmp/mesa-shader-cache
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rune Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev \
+            libwayland-dev \
+            libx11-dev \
+            libxcursor-dev \
+            libxrandr-dev \
+            libxi-dev \
+            libfontconfig1-dev \
+            libvulkan-dev \
+            mesa-vulkan-drivers \
+            libdbus-1-dev \
+            libgtk-3-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Check formatting
+        run: cargo fmt --all --check
+
+      - name: Run clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run unit and integration tests
+        run: |
+          mkdir -p "$MESA_SHADER_CACHE_DIR"
+          cargo test -p wb-bridge -p wb-chctl -p wb-core -p wb-lineage -p wb-query -p wb-term
